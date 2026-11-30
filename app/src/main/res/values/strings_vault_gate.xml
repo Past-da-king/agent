@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">Payment</string>
+    <string name="vg_eyebrow_unlock">Remove a lock</string>
+    <string name="vg_eyebrow_enrol">Set up</string>
+    <string name="vg_title_use">Use %1$s?</string>
+    <string name="vg_title_pay">Pay %1$s %2$s to %3$s?</string>
+    <string name="vg_title_unlock">Remove the lock on %1$s?</string>
+    <string name="vg_title_enrol">Confirm Vault uses with your fingerprint</string>
+    <string name="vg_enrol_line">From now on, every use of a locked Vault item asks you here first.</string>
+    <string name="vg_unlock_line">Agents will then use it without asking you. Only do this if you meant to.</string>
+    <string name="vg_item">Item</string>
+    <string name="vg_action">What</string>
+    <string name="vg_site">Site</string>
+    <string name="vg_purpose">For</string>
+    <string name="vg_fields">Fields</string>
+    <string name="vg_asked_by">Asked by</string>
+    <string name="vg_expires">Expires in %1$d s</string>
+    <string name="vg_yes">Yes, confirm with fingerprint</string>
+    <string name="vg_yes_unlock">Remove the lock with fingerprint</string>
+    <string name="vg_yes_enrol">Set up with fingerprint</string>
+    <string name="vg_no">No</string>
+    <string name="vg_bio_title">Confirm it is you</string>
+    <string name="vg_bio_cancel">Cancel</string>
+    <string name="vg_done">Done</string>
+    <string name="vg_code_title">Check the code</string>
+    <string name="vg_code_line">Your computer shows a code now. Keep this phone only if it is %1$s.</string>
+    <string name="vg_no_biometric">This phone has no strong fingerprint or face set up.</string>
+    <string name="vg_note_title">Your agent asks to use the Vault</string>
+</resources>
