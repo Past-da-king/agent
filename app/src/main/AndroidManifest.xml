@@ -37,6 +37,7 @@
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <!-- Wake-ups: ring through Do Not Disturb, full screen over the lock screen and over other apps, until he answers. -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -89,6 +90,16 @@
                 <data android:scheme="agent" android:host="miniapp" />
             </intent-filter>
         </activity>
+
+        <!-- The Vault lock's confirmation sheet (desktop docs/vault-card-gate.md): only this app starts it, with the id of a
+             request the computer sent; it never takes what to sign from an intent. -->
+        <activity
+            android:name=".vaultgate.VaultGateActivity"
+            android:exported="false"
+            android:taskAffinity="com.past9.phoneaos.vaultgate"
+            android:excludeFromRecents="true"
+            android:launchMode="standard"
+            android:theme="@style/Theme.Share" />
 
         <!-- Share sheet: links, text, photos, videos, voice notes and files from any app. A see-through sheet over the app you shared from; never opens the main app. -->
         <activity
