@@ -118,6 +118,8 @@ class LiveSession(
     @Volatile private var resumeHandle: String? = null
     /** Turned off if this model rejects the resumption fields, so a call still works without them. */
     @Volatile private var resumeFields = true
+    /** The 1007 retry after warm-up: rebuild the setup without the watching tools, so a model that refuses them still gets a call. */
+    @Volatile private var minimalTools = false
     @Volatile private var retries = 0
     @Volatile private var everReady = false
     /** Turned off if this model rejects the turn-taking or vocabulary fields, so a call still starts with the server's defaults. */
@@ -274,13 +276,14 @@ class LiveSession(
                 Log.i(TAG, "socket closed $code $reason")
                 // 1007: this model refused a setup field. Try once more without the resumption fields.
                 // First the turn-taking and vocabulary fields go (the call still works with the server's defaults), then resumption.
-                if (code == 1007 && !ready.get() && (proactiveFields || tuneFields || resumeFields)) {
+                if (code == 1007 && !ready.get() && (minimalTools && tools != null || proactiveFields || tuneFields || resumeFields)) {
                     // The newest fields go first: proactive watching, then turn-taking, then resumption. A call is worth
                     // more than any one of them, so the session always ends up with the most it is allowed.
-                    if (proactiveFields) proactiveFields = false
+                    if (!minimalTools && tools != null) minimalTools = true
+                    else if (proactiveFields) proactiveFields = false
                     else if (tuneFields) tuneFields = false else { resumeFields = false; resumeHandle = null }
                     maxFirstRetries = 2
-                    Log.w(TAG, "setup refused ($reason): retrying with ${if (!proactiveFields) "no proactive fields" else if (!tuneFields && resumeFields) "default turn-taking" else "no resumption"}")
+                    Log.w(TAG, "setup refused ($reason): retrying with ${if (minimalTools) "the plain tool set" else if (!proactiveFields) "no proactive fields" else if (!tuneFields && resumeFields) "default turn-taking" else "no resumption"}")
                     if (tryReconnect("setup refused: $reason")) return
                 }
                 if (!tryReconnect("closed $code $reason")) {
@@ -332,6 +335,26 @@ class LiveSession(
         return sendClient(text, false)
     }
 
+
+    /** The same tools with watch_for and stop_watching taken out, for a model that refuses the setup. */
+    private fun toolsWithoutWatch(all: JSONArray): JSONArray {
+        val out = JSONArray()
+        for (i in 0 until all.length()) {
+            val entry = all.optJSONObject(i) ?: continue
+            val fns = entry.optJSONArray("functionDeclarations")
+            if (fns == null) { out.put(entry); continue }
+            val kept = JSONArray()
+            for (k in 0 until fns.length()) {
+                val fn = fns.optJSONObject(k) ?: continue
+                val name = fn.optString("name")
+                if (name == "watch_for" || name == "stop_watching") continue
+                kept.put(fn)
+            }
+            out.put(JSONObject().put("functionDeclarations", kept))
+        }
+        return out
+    }
+
     /** The setup frame this session would send (internal so a test can read the exact wire shape). */
     internal fun setupMessage(): JSONObject {
         // AUDIO even for dictation. The live model REFUSES text-only:
@@ -370,7 +393,7 @@ class LiveSession(
             setup.put("proactivity", LiveProactive.json(LiveProactive.supportsVideo(model)))
             if (tuneFields) setup.getJSONObject("realtimeInputConfig").put("turnCoverage", tune.turnCoverage)
         }
-        if (tools != null && !dictation) setup.put("tools", tools)
+        if (tools != null && !dictation) setup.put("tools", if (minimalTools) toolsWithoutWatch(tools) else tools)
         if (resumable && resumeFields) {
             setup.put("sessionResumption", JSONObject().apply { resumeHandle?.let { put("handle", it) } })
             // Without compression an audio session ends at ~15 minutes however often we reconnect.
