@@ -42,10 +42,24 @@ object LiveAuth {
     fun isOldComputer(error: String?): Boolean = error?.contains("not available on this device", ignoreCase = true) == true
 
     /** The call's words for voice.callSave: "in" is the person, "out" the agent. */
-    fun record(startedAt: Long, endedAt: Long, lines: List<Triple<String, String, Long>>): JSONObject = JSONObject()
+    fun record(startedAt: Long, endedAt: Long, lines: List<Triple<String, String, Long>>, model: String = ""): JSONObject = JSONObject()
         .put("startedAt", startedAt)
         .put("durationMs", (endedAt - startedAt).coerceAtLeast(0))
+        // Which model answered this call, after the token or a fallback picked one (gemini-4-live today): kept so the
+        // record proves it rather than leaving it to be inferred later.
+        .put("model", model)
         .put("lines", org.json.JSONArray().apply {
             lines.forEach { (who, text, at) -> put(JSONObject().put("who", if (who == "in") "you" else "agent").put("text", text).put("at", at)) }
         })
+
+    /**
+     * The meta of one call row in this phone's chat: the same facts [record] carries, including the model, so a call made
+     * on this phone and one made through the computer's voice.callSave say the same thing.
+     */
+    fun callMeta(record: JSONObject, sessionId: String): JSONObject = callMeta(sessionId, record.optString("model"))
+
+    /** The same meta when the model is already known (a turn written before the call's record is assembled). */
+    fun callMeta(sessionId: String, model: String): JSONObject = JSONObject()
+        .put("call", true).put("live", true).put("session", sessionId)
+        .put("model", model)
 }

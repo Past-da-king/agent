@@ -16,6 +16,9 @@
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Real-time seeing: the Live agent watches the screen (MediaProjection) or the camera while he scrolls other apps. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Reminders and routines ring on time even in Doze: exact alarms. USE_EXACT_ALARM is granted at install on 13+. -->
@@ -588,6 +591,9 @@
             android:enabled="false" android:exported="true" android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
         <service android:name=".voice.CallService" android:exported="false" android:foregroundServiceType="microphone|mediaPlayback" />
         <service android:name=".assist.LiveService" android:exported="false" android:foregroundServiceType="microphone|mediaPlayback" />
+        <!-- The pictures the Live agent watches: the screen or the camera, in the foreground so they keep coming while he
+             scrolls other apps. Nothing is recorded; a frame goes into the session and is dropped. -->
+        <service android:name=".assist.SeeService" android:exported="false" android:foregroundServiceType="mediaProjection|camera" />
         <!-- Wake word: hears "Hey <the agent's name>" on the phone itself (docs/wake-word.md). Off until switched on in Settings. -->
         <service android:name=".wakeword.WakeWordService" android:exported="false" android:foregroundServiceType="microphone" />
         <service android:name=".voice.DictationService" android:exported="false" android:foregroundServiceType="microphone" />

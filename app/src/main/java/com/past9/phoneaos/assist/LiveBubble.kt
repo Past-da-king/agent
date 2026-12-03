@@ -7,6 +7,15 @@ import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,13 +77,51 @@ class LiveBubble(private val context: Context) {
             dv.setContent {
                 AppTheme(accent = st.accent, mascot = st.mascot) {
                     val view by LiveHost.view.collectAsState()
+                    val feed by LiveHost.feed.collectAsState()
                     LiveBubbleContent(view, onMute = { LiveHost.mute(it) }, onClose = { LiveHost.end("") },
-                        modifier = Modifier.pointerInput(Unit) { detectTapGestures(onTap = { LiveHost.expand(context) }) })
+                        modifier = Modifier.pointerInput(Unit) { detectTapGestures(onTap = { openFeed() }) }, progress = feed.headline)
                 }
             }
         }
         bubble = v
         runCatching { wm.addView(v, bubbleParams) }.onFailure { bubble = null }
+    }
+
+    private var sheet: ComposeView? = null
+
+    /** The slide-up action feed over the app he is in. The bubble steps aside while it is up. */
+    private fun openFeed() {
+        if (sheet != null) return
+        val st = App.graph(context).settings.state.value
+        val v = ComposeView(context).apply {
+            setViewTreeLifecycleOwner(owner); setViewTreeSavedStateRegistryOwner(owner); setViewTreeViewModelStoreOwner(owner)
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            setContent {
+                AppTheme(accent = st.accent, mascot = st.mascot) {
+                    val view by LiveHost.view.collectAsState()
+                    val feed by LiveHost.feed.collectAsState()
+                    val shown = remember { MutableTransitionState(false).apply { targetState = true } }
+                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f)).pointerInput(Unit) { detectTapGestures { closeFeed() } }, contentAlignment = Alignment.BottomCenter) {
+                        AnimatedVisibility(shown, enter = slideInVertically { it }) {
+                            LiveFeedSheet(view, feed, onDismiss = { closeFeed() }, onOpen = { closeFeed(); LiveHost.expand(context) }, onEnd = { closeFeed(); LiveHost.end("") },
+                                modifier = Modifier.pointerInput(Unit) { detectTapGestures { } })
+                        }
+                    }
+                }
+            }
+        }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT,
+        )
+        sheet = v
+        runCatching { wm.addView(v, params) }.onSuccess { bubble?.visibility = android.view.View.GONE }.onFailure { sheet = null }
+    }
+
+    private fun closeFeed() {
+        sheet?.let { runCatching { wm.removeView(it) } }
+        sheet = null
+        bubble?.visibility = android.view.View.VISIBLE
     }
 
     /** Moves the bubble to ([x], [y]) on screen, kept fully visible, and works out whether it is over the dismiss circle. */
@@ -105,6 +152,7 @@ class LiveBubble(private val context: Context) {
     }
 
     fun hide() {
+        closeFeed()
         hideTarget()
         bubble?.let { runCatching { wm.removeView(it) } }
         bubble = null

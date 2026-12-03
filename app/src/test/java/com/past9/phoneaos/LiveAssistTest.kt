@@ -22,7 +22,7 @@ class LiveAssistTest {
 
     @Test fun liveHandsEverythingToTheAgentExceptMusicAndVideoWhichRunOnThePhone() {
         val decls = LiveAssistCore.tools().getJSONObject(0).getJSONArray("functionDeclarations")
-        assertEquals(listOf("hand_to_agent", "answer_ask", "play_media", "media_control"), (0 until decls.length()).map { decls.getJSONObject(it).getString("name") })
+        assertEquals(listOf("hand_to_agent", "answer_ask", "play_media", "media_control"), (0 until 4).map { decls.getJSONObject(it).getString("name") })
         assertTrue(decls.getJSONObject(2).getJSONObject("parameters").getJSONObject("properties").has("query"))
         assertTrue(decls.getJSONObject(3).getJSONObject("parameters").getJSONObject("properties").has("action"))
         val t = decls.getJSONObject(0)

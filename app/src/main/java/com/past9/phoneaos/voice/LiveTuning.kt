@@ -26,6 +26,13 @@ data class LiveTuning(
     val vocabulary: List<String> = emptyList(),
     /** Conversation length, in tokens, at which the oldest turns are dropped (sliding window). */
     val compressionTriggerTokens: Int = DEFAULT_TRIGGER,
+    /**
+     * What the model's turn is made of (`realtimeInputConfig.turnCoverage`). It must include every video frame for
+     * proactive watching to see the scene: Google's proactive-video note names TURN_INCLUDES_AUDIO_ACTIVITY_AND_ALL_VIDEO
+     * (the default on Gemini 4 Live) or TURN_INCLUDES_ALL_INPUT.
+     * https://ai.google.dev/gemini-api/docs/live-api/capabilities#proactive-video
+     */
+    val turnCoverage: String = LiveProactive.TURN_COVERAGE,
 ) {
     enum class Patience(val key: String, val silenceMs: Int, val prefixMs: Int, val endLow: Boolean) {
         /** Server default feel: about 0.8 s of quiet ends the turn. */
@@ -50,7 +57,7 @@ data class LiveTuning(
                 .put("prefixPaddingMs", patience.prefixMs)
                 .put("silenceDurationMs", patience.silenceMs)
         }
-        return JSONObject().put("automaticActivityDetection", vad)
+        return JSONObject().put("automaticActivityDetection", vad).put("turnCoverage", turnCoverage)
     }
 
     /** `inputAudioTranscription`, with custom vocabulary when there is any. */

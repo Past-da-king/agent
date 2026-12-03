@@ -51,9 +51,18 @@ class LiveFrames(
     /** The user's turn started: look now, so "look at this" sees what is on screen at this moment. */
     fun userTurnStarted() { forced = true }
 
+    @Volatile private var quietUntil = 0L
+
+    /** While Live drives the background screen his own screen is not streamed, so it never takes one for the other. */
+    fun pause(ms: Long) { quietUntil = clock() + ms }
+
     private suspend fun tick() {
+        if (clock() < quietUntil) return
         val s = session() ?: return
         if (!s.isReady) return
+        // A watch is armed: SeeLive owns the video stream then (it runs at the API's 1 fps cap). Two senders would push
+        // frames faster than the API allows and pay for both, so this one stands down until the watch stops.
+        if (SeeLive.watch.armed) { set(Seeing.SEEING); return }
         if (!FrameGate.enabled(AssistPrefs.readScreen(context), AssistPrefs.liveSees(context))) { set(Seeing.OFF); return }
         val now = clock(); val force = forced
         if (!throttle.due(now, force)) return
@@ -89,6 +98,35 @@ class LiveFrames(
             }
         }
     }
+
+    /** One look he asked for. */
+    sealed interface Look {
+        data class Seen(val jpeg: ByteArray, val app: String, val words: String) : Look
+        /** Why there is no picture, in words for the voice. */
+        data class No(val why: String) : Look
+    }
+
+    /** One fresh look, sent into the session as one frame. The same gates as streaming: never a money app or a protected window. */
+    suspend fun look(): Look {
+        if (!AssistPrefs.readScreen(context)) return Look.No("\"Let the assistant read the screen\" is off in the assistant's settings.")
+        val ctx = AssistScreenNow.captureFrame(context, asked = true)
+            ?: return Look.No("The phone gave no picture. The agent must be the phone's digital assistant to see the screen.")
+        val top = ctx.pkg
+        if (top.isNotBlank() && top != context.packageName) lastOther = top
+        val app = FrameGate.appToJudge(top, context.packageName, lastOther.ifBlank { AssistHub.screen.value?.pkg.orEmpty() })
+        val label = if (app == top) ctx.label else ""
+        return when (FrameGate.verdict(ctx, app, label) { p, l -> blocked(p, l) }) {
+            FrameGate.Verdict.SEND -> {
+                val f = encode(ctx.screenshot) ?: return Look.No("The picture could not be read.")
+                session()?.takeIf { it.isReady }?.sendImage(f.base64, "image/jpeg")
+                Look.Seen(f.jpeg, label.ifBlank { app }, ctx.text.take(1_500))
+            }
+            FrameGate.Verdict.PRIVATE -> { drop(ctx); Look.No("The screen is private right now (a banking or money app, or a protected window).") }
+            FrameGate.Verdict.NOTHING -> { drop(ctx); Look.No("Nothing readable came back from the screen.") }
+        }
+    }
+
+    private fun drop(ctx: ScreenContext) { ctx.screenshot.takeIf { it.isNotBlank() }?.let { runCatching { File(it).delete() } } }
 
     private fun set(s: Seeing) { if (s != seeing) { seeing = s; onSeeing(s) } }
 

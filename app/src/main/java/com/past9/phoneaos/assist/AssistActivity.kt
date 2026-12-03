@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -152,6 +153,8 @@ class AssistActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        // He went somewhere else during a Live call: the call carries on and floats over the other app.
+        if (liveMode && LiveHost.active && !isChangingConfigurations && !askingPermission) LiveHost.minimise()
         // He went somewhere else: the sheet does not linger behind other apps. The turn carries on in the chat.
         if (!isChangingConfigurations && !askingPermission && !core.waitingForUnlock) finish()
     }
@@ -316,6 +319,12 @@ class AssistActivity : ComponentActivity() {
         val visible = remember { MutableTransitionState(false).apply { targetState = true } }
         var dragY by remember { mutableFloatStateOf(0f) }
         val screen by AssistHub.screen.collectAsState()
+        // Real-time seeing: what is being watched, whether the screen/camera is shared, and how many times it spoke up.
+        val see by SeeLive.view.collectAsState()
+        // The system's own screen-share dialog: only an activity can ask for it, and only he can allow it.
+        val shareScreen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+            SeeLive.screenConsentResult(this@AssistActivity, r.resultCode, r.data)
+        }
         val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.78f).dp
         fun dismiss() { closing = true; finish() }
         BackHandler { dismiss() }
@@ -348,7 +357,10 @@ class AssistActivity : ComponentActivity() {
                             onAnswer = { id, option -> g.runtime.answer(id, option) },
                             onPickAsk = { k, a -> LiveHost.pickAsk(k, a) },
                             onDismissChoice = { LiveHost.dismissChoice() },
-                        ))
+                            onShareScreen = { runCatching { shareScreen.launch(SeeLive.screenConsentIntent(this@AssistActivity)) } },
+                            onShareCamera = { runCatching { SeeService.camera(this@AssistActivity) } },
+                            onWatchStop = { SeeLive.stop(SeeStop.SAID_STOP, this@AssistActivity) },
+                        ), see = see)
                         else AssistSheetBody(view, agentName, AssistWords.screenLine(screen, AssistPrefs.readScreen(this@AssistActivity), this@AssistActivity), AssistActions(
                             onMic = { g.stopSpeaking(); core.listen(); refresh(); beginListening() },
                             onDoneSpeaking = { dictation?.finish() ?: heard(core.words) },

@@ -55,8 +55,18 @@ class LiveSession(
     private val renew: (() -> String?)? = null,
     /** How turns are taken and a long conversation kept (patience, wait-for-me, language, vocabulary). Dictation ignores it. */
     tuning: LiveTuning = LiveTuning(),
+    /** True: his other sound keeps playing and only dips while the agent speaks ([DuckFocus]). False: a call that takes over the audio. */
+    private val shareAudio: Boolean = false,
     private val onEvent: (Event) -> Unit,
 ) : LiveLink {
+    @Volatile private var duck: DuckFocus? = null
+    private var echo: android.media.audiofx.AcousticEchoCanceler? = null
+    /**
+     * The model this session is actually connected with, after the token or a fallback chose one. The finished call's
+     * record keeps it, so the next real call proves which model answered instead of leaving it to be inferred.
+     */
+    val modelUsed: String get() = model
+
     sealed class Event {
         object Connected : Event()
         object SetupComplete : Event()
@@ -74,6 +84,12 @@ class LiveSession(
         /** [code] is the WebSocket close code when the server closed it (0 when not known). */
         data class Closed(val reason: String, val code: Int = 0) : Event()
         data class Failed(val error: String) : Event()
+        /**
+         * How far the server has got with what it is doing: [status] is IN_PROGRESS while it is still working (including
+         * background reasoning, which is what a proactive answer looks like before it speaks) and IDLE when it has
+         * finished. Arrives with turnComplete (serverContent.interactionStatus).
+         */
+        data class Interaction(val status: String) : Event()
     }
 
     private val http = OkHttpClient.Builder()
@@ -89,6 +105,8 @@ class LiveSession(
     /** Other sound steps aside for the call and comes back after (see [MediaHold]). Given by the caller, or made on first use. */
     @Volatile private var media: MediaHold? = null
     private val running = AtomicBoolean(false)
+    /** Every video frame that really went out (see [videoFrames]). */
+    private val framesSent = java.util.concurrent.atomic.AtomicInteger(0)
     private val ready = AtomicBoolean(false)
     private val micOpen = AtomicBoolean(false)
     @Volatile private var muted = false
@@ -104,10 +122,17 @@ class LiveSession(
     @Volatile private var resumeHandle: String? = null
     /** Turned off if this model rejects the resumption fields, so a call still works without them. */
     @Volatile private var resumeFields = true
+    /** The 1007 retry after warm-up: rebuild the setup without the watching tools, so a model that refuses them still gets a call. */
+    @Volatile private var minimalTools = false
     @Volatile private var retries = 0
     @Volatile private var everReady = false
     /** Turned off if this model rejects the turn-taking or vocabulary fields, so a call still starts with the server's defaults. */
     @Volatile private var tuneFields = true
+    /**
+     * Proactive watching (`proactivity` + the turn coverage frames need), on for a call. Turned off if a model refuses
+     * those fields, so a phone on an older model still gets a call. See [LiveProactive].
+     */
+    @Volatile private var proactiveFields = true
     /** Tries before the first setup completes: one quick retry, two when a refused field was just dropped. */
     @Volatile private var maxFirstRetries = 1
 
@@ -255,10 +280,14 @@ class LiveSession(
                 Log.i(TAG, "socket closed $code $reason")
                 // 1007: this model refused a setup field. Try once more without the resumption fields.
                 // First the turn-taking and vocabulary fields go (the call still works with the server's defaults), then resumption.
-                if (code == 1007 && !ready.get() && (tuneFields || resumeFields)) {
-                    if (tuneFields) tuneFields = false else { resumeFields = false; resumeHandle = null }
+                if (code == 1007 && !ready.get() && (minimalTools && tools != null || proactiveFields || tuneFields || resumeFields)) {
+                    // The newest fields go first: proactive watching, then turn-taking, then resumption. A call is worth
+                    // more than any one of them, so the session always ends up with the most it is allowed.
+                    if (!minimalTools && tools != null) minimalTools = true
+                    else if (proactiveFields) proactiveFields = false
+                    else if (tuneFields) tuneFields = false else { resumeFields = false; resumeHandle = null }
                     maxFirstRetries = 2
-                    Log.w(TAG, "setup refused ($reason): retrying with ${if (!tuneFields && resumeFields) "default turn-taking" else "no resumption"}")
+                    Log.w(TAG, "setup refused ($reason): retrying with ${if (minimalTools) "the plain tool set" else if (!proactiveFields) "no proactive fields" else if (!tuneFields && resumeFields) "default turn-taking" else "no resumption"}")
                     if (tryReconnect("setup refused: $reason")) return
                 }
                 if (!tryReconnect("closed $code $reason")) {
@@ -310,7 +339,28 @@ class LiveSession(
         return sendClient(text, false)
     }
 
-    private fun setupMessage(): JSONObject {
+
+    /** The same tools with watch_for and stop_watching taken out, for a model that refuses the setup. */
+    private fun toolsWithoutWatch(all: JSONArray): JSONArray {
+        val out = JSONArray()
+        for (i in 0 until all.length()) {
+            val entry = all.optJSONObject(i) ?: continue
+            val fns = entry.optJSONArray("functionDeclarations")
+            if (fns == null) { out.put(entry); continue }
+            val kept = JSONArray()
+            for (k in 0 until fns.length()) {
+                val fn = fns.optJSONObject(k) ?: continue
+                val name = fn.optString("name")
+                if (name == "watch_for" || name == "stop_watching") continue
+                kept.put(fn)
+            }
+            out.put(JSONObject().put("functionDeclarations", kept))
+        }
+        return out
+    }
+
+    /** The setup frame this session would send (internal so a test can read the exact wire shape). */
+    internal fun setupMessage(): JSONObject {
         // AUDIO even for dictation. The live model REFUSES text-only:
         //   1007 The requested combination of response modalities (TEXT) is not supported by the
         //   model. models/gemini-3.1-flash-live-preview
@@ -340,7 +390,14 @@ class LiveSession(
             .put("realtimeInputConfig", if (dictation || !tuneFields) JSONObject().put("automaticActivityDetection", JSONObject()) else tune.realtimeInputConfig())
         // Only the call needs to hear ITSELF back; dictation only ever wants his own words.
         if (!dictation) setup.put("outputAudioTranscription", JSONObject())
-        if (tools != null && !dictation) setup.put("tools", tools)
+        // Proactive watching: the model speaks unprompted when a frame matches what it was told to watch for. Set on
+        // every call and harmless when no frames flow (it costs nothing until a frame arrives): the turn coverage is what
+        // "the model's turn includes all video" means, and proactiveVideo is what lets a frame start a turn by itself.
+        if (!dictation && proactiveFields) {
+            setup.put("proactivity", LiveProactive.json(LiveProactive.supportsVideo(model)))
+            if (tuneFields) setup.getJSONObject("realtimeInputConfig").put("turnCoverage", tune.turnCoverage)
+        }
+        if (tools != null && !dictation) setup.put("tools", if (minimalTools) toolsWithoutWatch(tools) else tools)
         if (resumable && resumeFields) {
             setup.put("sessionResumption", JSONObject().apply { resumeHandle?.let { put("handle", it) } })
             // Without compression an audio session ends at ~15 minutes however often we reconnect.
@@ -421,6 +478,8 @@ class LiveSession(
                     }
                 }
             }
+            sc.optString("interactionStatus").takeIf { it.isNotBlank() && it != "INTERACTION_STATUS_UNSPECIFIED" }
+                ?.let { onEvent(Event.Interaction(it)) }
             if (sc.optBoolean("turnComplete")) hold.model(false, System.currentTimeMillis())
             if (sc.optBoolean("turnComplete") || sc.optBoolean("generationComplete")) {
                 val q = speaker
@@ -465,6 +524,28 @@ class LiveSession(
     }
 
     /**
+     * One video frame for the model to watch: `realtimeInput.video`, a JPEG. The Live API takes at most ONE frame a
+     * second (https://ai.google.dev/gemini-api/docs/live-api/capabilities#send-video), so the caller's governor is what
+     * decides the rate; this only refuses to send when the socket is not there.
+     *
+     * False when nothing went (not connected, or the socket refused it), so a caller can count what really got out.
+     */
+    fun sendVideo(base64: String, mimeType: String = "image/jpeg"): Boolean {
+        if (!ready.get() || base64.isEmpty()) return false
+        val ok = ws?.send(
+            JSONObject().put(
+                "realtimeInput",
+                JSONObject().put("video", JSONObject().put("data", base64).put("mimeType", mimeType))
+            ).toString()
+        ) == true
+        if (ok) framesSent.incrementAndGet()
+        return ok
+    }
+
+    /** Video frames this session has actually put on the wire, for the stats the watch bar shows. */
+    fun videoFrames(): Int = framesSent.get()
+
+    /**
      * Stop LISTENING without ending the session — for when he is talking to someone else in the room
      * and does not want the agent answering every sentence. The socket, the voice and any tool still
      * running carry on; only his microphone stops being sent.
@@ -507,8 +588,11 @@ class LiveSession(
         // hands-free agent, not a phone held to the ear. It used to force the loudspeaker always,
         // which is why it talked out of the phone with earphones in — see AudioRoute.
         if (am != null) {
-            requestFocus(am)
-            router = AudioRouter(am) { onEvent(Event.Route(it)) }.also { it.start() }
+            if (shareAudio) duck = DuckFocus.android(am)
+            else {
+                requestFocus(am)
+                router = AudioRouter(am) { onEvent(Event.Route(it)) }.also { it.start() }
+            }
         }
         startPlayback()
         startCapture()
@@ -521,7 +605,7 @@ class LiveSession(
             )
             track = AudioTrack.Builder()
                 .setAudioAttributes(
-                    AudioAttributes.Builder()
+                    if (shareAudio) DuckFocus.attributes() else AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build()
@@ -541,7 +625,7 @@ class LiveSession(
             speaker = PlaybackQueue(object : PlaybackQueue.Sink {
                 override fun write(pcm: ByteArray) { out?.write(pcm, 0, pcm.size) }
                 override fun flush() { runCatching { out?.pause(); out?.flush(); out?.play() } }
-            }, { on -> onEvent(Event.Speaking(on)) }, { v -> onEvent(Event.Level(false, v)) }).also { it.start() }
+            }, { on -> duck?.speaking(on); onEvent(Event.Speaking(on)) }, { v -> onEvent(Event.Level(false, v)) }).also { it.start() }
         } catch (e: Exception) {
             Log.w(TAG, "playback failed: ${e.message}")
             onEvent(Event.Failed("speaker unavailable: ${e.message}"))
@@ -569,6 +653,7 @@ class LiveSession(
                 return
             }
             recorder = rec
+            if (shareAudio) echo = runCatching { android.media.audiofx.AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true } }.getOrNull()
             rec.startRecording()
             LiveTiming.mark("mic_started")
             onEvent(Event.MicReady)
@@ -642,6 +727,10 @@ class LiveSession(
         external = null
         router?.stop()
         router = null
+        duck?.release()
+        duck = null
+        runCatching { echo?.release() }
+        echo = null
         speaker?.close()
         speaker = null
         runCatching { media?.release() }

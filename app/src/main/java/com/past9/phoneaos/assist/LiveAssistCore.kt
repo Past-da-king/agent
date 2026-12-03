@@ -136,8 +136,8 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
      * The session as the call record the app already keeps for voice calls (voice.callSave on a linked computer, call
      * rows in the chat otherwise): the same shape, marked kind "live_assistant", with each hand-off listed inside it.
      */
-    fun record(startedAt: Long, endedAt: Long): JSONObject =
-        com.past9.phoneaos.voice.LiveAuth.record(startedAt, endedAt, lines.map { Triple(it.who, it.text, it.at) })
+    fun record(startedAt: Long, endedAt: Long, model: String = ""): JSONObject =
+        com.past9.phoneaos.voice.LiveAuth.record(startedAt, endedAt, lines.map { Triple(it.who, it.text, it.at) }, model)
             .put("kind", KIND).put("source", SOURCE).put("session", sessionId)
             .put("handoffs", JSONArray().apply {
                 handoffs.forEach { put(JSONObject().put("at", it.at).put("request", it.request).put("spoken", it.spoken).put("include_screen", it.includeScreen)) }
@@ -214,6 +214,9 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
     /** The tracker follows the chat from row [after] on, for the whole call: a later reply or a helper's result is still the answer. */
     private fun arm(after: Long) { hand = AssistCore().also { it.listen(); it.finished("job"); it.sent(after) } }
 
+    /** Follow the chat from the start of the call, so a reply or a question that lands with no hand-off of this call is told too. */
+    fun follow(lastIdBefore: Long) { if (hand == null) { base = lastIdBefore; arm(lastIdBefore) } }
+
     private fun isCallRow(i: ChatItem) = runCatching { JSONObject(i.meta) }.getOrNull()?.let { it.optBoolean("call") || it.optBoolean("live") } ?: false
 
     /** True once, when the agent has not said anything for [LiveTruth.LATE_MS] after a hand-off: the voice says so once and keeps listening. */
@@ -234,7 +237,7 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
             AssistPhase.APPROVAL, AssistPhase.ASKING -> {
                 val card = v.card
                 if (card != null) {
-                    if (told.add(card.id)) { touch(); out += cardPrompt(card) }
+                    if (card.id !in toldAsk && told.add(card.id)) { touch(); out += cardPrompt(card) }
                     publish { it.copy(card = card, label = "Needs you") }
                     return out
                 }
@@ -246,13 +249,16 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
                 val fresh = rows.filter { it.kind == "agent" && it.text.isNotBlank() && it.id > base && !isCallRow(it) && it.id !in told }
                 if (fresh.isEmpty()) return out
                 touch()
-                fresh.forEach { told += it.id; out += com.past9.phoneaos.voice.SpokenResult.frame(it.text) }
+                // With nothing of this call's out, it is news the voice weighs before saying anything.
+                val asked = jobs > 0 || handoffs.isNotEmpty()
+                fresh.forEach { told += it.id; out += if (asked) com.past9.phoneaos.voice.SpokenResult.frame(it.text) else update(it.text) }
                 jobs = maxOf(0, jobs - 1); replyDelivered = true; sentAt = clock(); lateTold = false
                 base = fresh.last().id; arm(base)
                 publish { it.copy(card = null, label = "") }
                 return out
             }
             AssistPhase.ERROR -> {
+                if (jobs == 0) { base = rows.maxOfOrNull { it.id } ?: base; arm(base); return out }
                 touch()
                 out += "[The agent could not do it: ${v.problem.take(300)}. Tell the user in one short line.]"
                 jobs = maxOf(0, jobs - 1); replyDelivered = true
@@ -319,7 +325,7 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
         c.agents.forEach { a ->
             val was = agentState.put(a.name, a.state)
             if (was != null && was != a.state && out.size < 4) when (a.state) {
-                CtxAgent.DONE -> out += "[${a.name} finished" + (if (a.doing.isNotBlank()) ": ${a.doing}" else "") + ". Mention it only if it matters to what they are doing.]"
+                CtxAgent.DONE -> out += "[${a.name} finished" + (if (a.doing.isNotBlank()) ": ${a.doing}" else "") + ". Mention it only if they asked about it or it matters to what they are doing now; otherwise say nothing.]"
                 CtxAgent.WAITING -> out += "[${a.name} is now waiting on the user" + (if (a.waitingOn.isNotBlank()) ": ${a.waitingOn}" else "") + ".]"
             }
         }
@@ -331,9 +337,15 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
         /** Quiet for this long and the session ends by itself. */
         const val IDLE_MS = 45_000L
         /** Minimised to a bubble he is busy in another app, so it waits longer before letting go. */
-        const val IDLE_MINIMISED_MS = 180_000L
+        const val IDLE_MINIMISED_MS = 900_000L
         /** A job out this long with no reply no longer holds the session open. */
         const val OUTSTANDING_CAP_MS = 600_000L
+
+        /** A message that landed in the main chat that this call did not ask for. */
+        fun update(text: String): String =
+            "[A new message from the main agent landed in the chat. Tell them once, in a sentence or two, ONLY if it is an outcome, a question for them, or something they need to know now. If it is routine progress, say nothing.]\n" + text.take(2_000)
+
+        const val SCREEN_RULES = "\nYou can use apps on this phone yourself with the screen_ tools, on a background screen (their own screen is never touched). Work in real time: screen_open_app, then tap, type, swipe, and look again; each answer lists what is there with tap points and sends you a picture. Say in a few words what you are doing, not every step. Never type a password, PIN or card number. Anything that sends, pays or deletes is not yours to approve. If three tries fail or the job is too complex, call hand_to_agent with what you were doing and what you tried, and say one line that you handed it over. Call screen_close when done."
 
         const val TOOL = "hand_to_agent"
         /** Answers a question an agent is waiting on (see [AssistRouter]). */
@@ -347,8 +359,14 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
         const val PLAY_MEDIA = "play_media"
         const val MEDIA_CONTROL = "media_control"
 
+        /** Watching for something he named: the model keeps its eyes open and speaks the moment it sees it. */
+        const val WATCH = "watch_for"
+
+        /** He wants it to stop watching. */
+        const val UNWATCH = "stop_watching"
+
         /** Live's instructions. The name comes from settings; nothing here is about one person. */
-        fun systemPrompt(agentName: String, userName: String, linked: Boolean, context: AssistContext? = null, previousCall: String = ""): String {
+        fun systemPrompt(agentName: String, userName: String, linked: Boolean, context: AssistContext? = null, previousCall: String = "", screen: Boolean = false): String {
             val who = userName.ifBlank { "the user" }
             val where = if (linked) "on their computer, with everything you have there" else "on this phone"
             return """
@@ -360,10 +378,14 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
                 For real work, call hand_to_agent with the full request and every detail they gave (names, who to, what to say, when): anything to be done or found beyond answering from what you see, such as sending, changing, opening, searching, remembering, their messages, mail, calendar, files, apps, contacts, the web, or anything on their computer. The same agent they type to does it, $where. Say ONE very short "on it" and nothing more: the job is NOT done at that point, so never say done, uploaded, sent, confirmed or any result yourself, and never guess one. Only the agent's own reply tells the outcome, and you read it out as written when it arrives (it can take minutes, and later messages from the agent about the same job are read out too). If they ask meanwhile what happened, say there is no result yet. Pass their words on faithfully: keep what they said, never turn a word you are unsure of into a name, a person or a place (leave it as you heard it; the agent knows who and what they mean). The words on their screen go along with a hand-off; set include_screen to true only when the agent itself must see the picture to do the job.
                 NEVER say you can't do something or that they must do it themselves: hand it to the agent.
                 ${com.past9.phoneaos.voice.SpokenResult.RULE} Never invent a result; if no agent reply has reached you, say there is no result yet.
+                You have your own tools and use them straight away, without handing off: look_at_screen, phone_location, read_notifications, read_web_page, open_on_phone, installed_apps, play_media, media_control. Hand off only real work you cannot do with them.
+                When they say "this", "that" or "here" ("handle this", "research this", "what is this"), call look_at_screen first and work out what they mean. Then do it yourself, or call hand_to_agent with include_screen true and a request that names the thing you saw.
+                When you hand off, say it in one short line; the phone shows them the agent's progress live, so never narrate it.
+                Before you speak about any update or message that arrives, ask yourself: does it make sense for them to be told this now? Speak only outcomes, questions for them, things that need them and things they asked about, once and briefly. Routine progress and noise: say nothing at all.
                 When the agent needs something from them, ask it out loud in one short line. If it needs their OK, say what it wants to do and tell them the approve button is on the screen and they hold it to approve. Never approve for them and never say it is approved. If they answer a question, hand their answer to the agent with hand_to_agent.
                 Wait until they have clearly finished before you answer. People pause mid-sentence, think aloud and mix languages in one sentence: a pause is not the end of their turn. Never fill a silence with a guess; if they trail off, wait, or ask them to go on.
                 When they say thanks, that's all, or goodbye, say one short friendly goodbye and stop.
-            """.trimIndent() + contextBlock(context, linked) + previousCall
+            """.trimIndent() + (if (screen) SCREEN_RULES else "") + contextBlock(context, linked) + previousCall
         }
 
         /**
@@ -380,36 +402,74 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
             return "\n\n" + context.prompt() + fresh + (if (route.isEmpty()) "" else "\n" + route) + aim
         }
 
+        /**
+         * What the voice is told about watching, and how to behave while it is. Only the BEHAVIOUR is here: the frames, the
+         * rate and the stop paths are the client's ([SeeLive], [SeeGovernor], [WatchState]).
+         *
+         * Why it is written this way: proactive video makes the model speak ON ITS OWN when a frame looks worth it. That is
+         * only useful if it also knows what it is looking for and when to keep quiet, so this block is the whole "watch
+         * for" behaviour: confirm once, then silence until the thing appears, then one short line, then quiet again.
+         */
+        fun watchBlock(watching: Boolean, condition: String, source: SeeSource, caught: Int): String {
+            if (!watching) return "\n\nWatching for something: they can ask you to keep an eye out for something while they scroll or look around, and be told the moment you see it (\"tell me when you see a red button\"). Call " + WATCH + " with what to watch for, in their own words; it stays on until they stop it. Never describe the screen instead of watching it."
+            val where = if (source == SeeSource.CAMERA) "through the camera" else "on the screen"
+            val again = if (caught > 0) " You have already told them once for this one." else ""
+            return "\n\nYOU ARE WATCHING FOR: \"" + condition + "\", " + where + ". They asked once, so keep watching and tell them the moment you see it; do not wait to be asked again." + again +
+                "\n- The moment a picture shows it: say it in ONE short line, plainly (\"There is the red button.\"), then stop talking. Never ask whether they see it, never describe anything else." +
+                "\n- Until then stay completely silent. Do not narrate the pictures, do not say you are still looking, do not comment on anything else on screen, however much it changes." +
+                "\n- Once you have said it, stay quiet about it unless it goes away and comes back, or they ask. Do not repeat it every picture." +
+                "\n- It is off if you are not sure. Never say you saw something you did not; wait for a clearer picture." +
+                "\n- If they say stop, never mind or that is enough, or they ask you to watch for something else, call " + UNWATCH + " first (or " + WATCH + " again with the new thing), and answer in one short line."
+        }
+
         /** The one tool Live has. */
-        fun tools(): JSONArray = JSONArray().put(JSONObject().put("functionDeclarations", JSONArray()
-            .put(JSONObject().put("name", TOOL)
-                .put("description", "Give a job to the user's main agent: the same one they type to, with all its tools and apps. Use it for real work: anything that needs doing or looking up, anything about their own things, and for passing on an answer they gave to a question. Do NOT use it just to describe or read what is on their screen: you can see it yourself. The words on their screen go along with it. Then say a short \"on it\" and carry on; the reply comes back to you.")
-                .put("parameters", JSONObject().put("type", "OBJECT").put("properties", JSONObject()
-                    .put("request", JSONObject().put("type", "STRING").put("description", "The job in the user's OWN words, with every detail they gave (who, what, where, wording, when). Never replace a word you are unsure of with a name or a guess: keep it as heard."))
-                    .put("include_screen", JSONObject().put("type", "BOOLEAN").put("description", "True only when the agent must see a picture of the screen to do the job. Default false."))
-                    .put("context", JSONObject().put("type", "STRING").put("description", "Anything else from the conversation the agent needs, or empty"))
-                    .put("target", JSONObject().put("type", "STRING").put("description", "Only when they aim it at a named project, project chat or helper from the list you were given: its name as they said it. Leave out for the main chat.")))
-                    .put("required", JSONArray().put("request"))))
-            .put(JSONObject().put("name", ANSWER_ASK)
-                .put("description", "Answer a question one of the user's agents is waiting on (listed under Waiting on the user): a code they read out, one of its options, or their own words. It goes straight to the agent that asked. Never use it for an approval.")
-                .put("parameters", JSONObject().put("type", "OBJECT").put("properties", JSONObject()
-                    .put("ref", JSONObject().put("type", "STRING").put("description", "The ref of the question, like A1. Leave out only if you cannot tell which one it is."))
-                    .put("answer", JSONObject().put("type", "STRING").put("description", "The answer: one of the question's options, or exactly what they said (a code without spaces)"))
-                    .put("user_said", JSONObject().put("type", "STRING").put("description", "Their own words that gave the answer, as they said them")))
-                    .put("required", JSONArray().put("answer"))))
-            .put(JSONObject().put("name", PLAY_MEDIA)
-                .put("description", "Play music or a video on the phone right now, in the app they use. Use it at once when they ask to play, put on or listen to something, instead of handing it off. Answers what is playing.")
-                .put("parameters", JSONObject().put("type", "OBJECT").put("properties", JSONObject()
-                    .put("query", JSONObject().put("type", "STRING").put("description", "What to play, in their words: a song, an artist, an album, a playlist, a podcast or a video"))
-                    .put("kind", JSONObject().put("type", "STRING").put("description", "song, artist, album, playlist, podcast or video. Song when unsure."))
-                    .put("app", JSONObject().put("type", "STRING").put("description", "Only when they name an app to use")))
-                    .put("required", JSONArray().put("query"))))
-            .put(JSONObject().put("name", MEDIA_CONTROL)
-                .put("description", "Pause, play, skip to the next or previous, or say what is playing, in whatever app is playing on the phone. Use it at once for those requests.")
-                .put("parameters", JSONObject().put("type", "OBJECT").put("properties", JSONObject()
-                    .put("action", JSONObject().put("type", "STRING").put("description", "play, pause, next, previous or now_playing"))
-                    .put("app", JSONObject().put("type", "STRING").put("description", "Only when they name an app")))
-                    .put("required", JSONArray().put("action"))))))
+                /** Every call's tools: ONE declarations entry. A bare function object here is what made the server refuse
+         * the whole setup on 3 Dec 2026 (1007 Unknown name "name" at setup.tools[1]), so watch_for and
+         * stop_watching are declared beside the rest, never as their own entry. */
+        fun tools(screen: Boolean = false): JSONArray {
+            val declarations = JSONArray()
+                .put(JSONObject().put("name", TOOL)
+                    .put("description", "Give a job to the user's main agent: the same one they type to, with all its tools and apps. Use it for real work: anything that needs doing or looking up, anything about their own things, and for passing on an answer they gave to a question. Do NOT use it just to describe or read what is on their screen: you can see it yourself. The words on their screen go along with it. Then say a short \"on it\" and carry on; the reply comes back to you.")
+                    .put("parameters", JSONObject().put("type", "OBJECT").put("properties", JSONObject()
+                        .put("request", JSONObject().put("type", "STRING").put("description", "The job in the user's OWN words, with every detail they gave (who, what, where, wording, when). Never replace a word you are unsure of with a name or a guess: keep it as heard."))
+                        .put("include_screen", JSONObject().put("type", "BOOLEAN").put("description", "True only when the agent must see a picture of the screen to do the job. Default false."))
+                        .put("context", JSONObject().put("type", "STRING").put("description", "Anything else from the conversation the agent needs, or empty"))
+                        .put("target", JSONObject().put("type", "STRING").put("description", "Only when they aim it at a named project, project chat or helper from the list you were given: its name as they said it. Leave out for the main chat.")))
+                        .put("required", JSONArray().put("request"))))
+                .put(JSONObject().put("name", ANSWER_ASK)
+                    .put("description", "Answer a question one of the user's agents is waiting on (listed under Waiting on the user): a code they read out, one of its options, or their own words. It goes straight to the agent that asked. Never use it for an approval.")
+                    .put("parameters", JSONObject().put("type", "OBJECT").put("properties", JSONObject()
+                        .put("ref", JSONObject().put("type", "STRING").put("description", "The ref of the question, like A1. Leave out only if you cannot tell which one it is."))
+                        .put("answer", JSONObject().put("type", "STRING").put("description", "The answer: one of the question's options, or exactly what they said (a code without spaces)"))
+                        .put("user_said", JSONObject().put("type", "STRING").put("description", "Their own words that gave the answer, as they said them")))
+                        .put("required", JSONArray().put("answer"))))
+                .put(JSONObject().put("name", PLAY_MEDIA)
+                    .put("description", "Play music or a video on the phone right now, in the app they use. Use it at once when they ask to play, put on or listen to something, instead of handing it off. Answers what is playing.")
+                    .put("parameters", JSONObject().put("type", "OBJECT").put("properties", JSONObject()
+                        .put("query", JSONObject().put("type", "STRING").put("description", "What to play, in their words: a song, an artist, an album, a playlist, a podcast or a video"))
+                        .put("kind", JSONObject().put("type", "STRING").put("description", "song, artist, album, playlist, podcast or video. Song when unsure."))
+                        .put("app", JSONObject().put("type", "STRING").put("description", "Only when they name an app to use")))
+                        .put("required", JSONArray().put("query"))))
+                .put(JSONObject().put("name", MEDIA_CONTROL)
+                    .put("description", "Pause, play, skip to the next or previous, or say what is playing, in whatever app is playing on the phone. Use it at once for those requests.")
+                    .put("parameters", JSONObject().put("type", "OBJECT").put("properties", JSONObject()
+                        .put("action", JSONObject().put("type", "STRING").put("description", "play, pause, next, previous or now_playing"))
+                        .put("app", JSONObject().put("type", "STRING").put("description", "Only when they name an app")))
+                        .put("required", JSONArray().put("action"))))
+                .put(JSONObject().put("name", WATCH)
+                    .put("description", "Start watching for something and tell the user the moment it appears, without being asked again. Use it when they ask you to watch for, look out for, tell them when you see, or let them know once something is on the screen or in front of the camera. The pictures keep coming by themselves: you do not ask again and you do not narrate them.")
+                    .put("parameters", JSONObject().put("type", "OBJECT").put("properties", JSONObject()
+                        .put("what", JSONObject().put("type", "STRING").put("description", "What to watch for, in their own words and as precisely as they said it (a red button, the words Payment failed, the petrol light). Keep every word they used."))
+                        .put("source", JSONObject().put("type", "STRING").put("description", "screen (default) to watch what is on their screen, camera to watch through the camera.")))
+                        .put("required", JSONArray().put("what"))))
+                .put(JSONObject().put("name", UNWATCH)
+                    .put("description", "Stop watching for something: they said stop, never mind or that is enough, or they asked you to watch for something else.")
+                    .put("parameters", JSONObject().put("type", "OBJECT").put("properties", JSONObject())))
+            LiveTools.declarations().forEach { declarations.put(it) }
+            if (screen) LiveScreen.declarations().forEach { declarations.put(it) }
+            return JSONArray().put(JSONObject().put("functionDeclarations", declarations))
+        }
+
 
         /** What the user said, ready for the agent: the request and the voice's notes, then the usual sheet note and screen. */
         fun message(request: String, context: String, source: String, screen: ScreenContext?, spoken: String = ""): String =

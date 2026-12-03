@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -41,8 +42,13 @@ object AssistScreenNow {
      * One look for Live: the words' app and a picture, through the assistant path, kept apart from [AssistHub] so it never
      * changes what the sheet or a hand-off thinks is on screen. Null when nothing came back. Only with Live's frames allowed.
      */
-    suspend fun captureFrame(context: Context): ScreenContext? {
-        if (!FrameGate.enabled(AssistPrefs.readScreen(context), AssistPrefs.liveSees(context))) return null
+    suspend fun captureFrame(context: Context, asked: Boolean = false): ScreenContext? = frameLock.withLock { frame(context, asked) }
+
+    private val frameLock = kotlinx.coroutines.sync.Mutex()
+
+    /** [asked]: he asked for this one look, so it needs only "read the screen", not the constant "Live sees your screen". */
+    private suspend fun frame(context: Context, asked: Boolean): ScreenContext? {
+        if (!FrameGate.enabled(AssistPrefs.readScreen(context), asked || AssistPrefs.liveSees(context))) return null
         val svc = AssistService.live ?: return null
         AssistFrameHub.begin()
         val flags = VoiceInteractionSession.SHOW_WITH_ASSIST or VoiceInteractionSession.SHOW_WITH_SCREENSHOT
