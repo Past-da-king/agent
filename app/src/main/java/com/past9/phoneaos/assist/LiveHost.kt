@@ -68,6 +68,9 @@ object LiveHost {
         else (own.value + FeedItem("l" + ownN++, step, state, "Live")).takeLast(Feed.MAX_ITEMS)
     }
 
+    /** "Listen with me" came on (with the sound to mix in) or went off. */
+    fun listening(mix: com.past9.phoneaos.voice.PlaybackMix?) { assistant?.listenAlong(mix) }
+
     /** Live handed a job off. */
     fun job(request: String) { job.value = FeedJob(request) }
 
@@ -148,6 +151,7 @@ object LiveHost {
         follow?.cancel(); follow = null
         contextJob?.cancel(); contextJob = null
         feedJob?.cancel(); feedJob = null
+        ListenService.stop(app)
         RemoteHub.session.value?.setHelpersOpen(false)
         _minimised.value = false
         AssistEntry.setListening(false)

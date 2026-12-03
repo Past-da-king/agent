@@ -1,5 +1,6 @@
 package com.past9.phoneaos.assist
 
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.res.stringResource
 import com.past9.phoneaos.R
 import androidx.compose.animation.core.RepeatMode
@@ -52,6 +53,8 @@ data class LiveActions(
     val onAnswer: (Long, String) -> Unit = { _, _ -> },
     /** Shrink the sheet to a floating bubble; the session keeps going. */
     val onMinimise: () -> Unit = {},
+    /** "Listen with me" on or off. */
+    val onListen: (Boolean) -> Unit = {},
     /** He picked which waiting question his words answer (the choice sheet), or closed it. */
     val onPickAsk: (CtxAsk, String) -> Unit = { _, _ -> },
     val onDismissChoice: () -> Unit = {},
@@ -179,6 +182,20 @@ fun LiveSheetBody(
             Button(onClick = actions.onTurn, enabled = view.phase != LivePhase.CONNECTING, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).semantics { contentDescription = turnLabel },
                 colors = if (view.talking) ButtonDefaults.buttonColors(containerColor = cs.primary) else ButtonDefaults.filledTonalButtonColors()) {
                 Icon(if (view.talking) Icons.Rounded.Check else Icons.Rounded.Mic, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(turnLabel)
+            }
+        }
+        // Listen with me: Live also hears what he is playing, and stays quiet unless asked.
+        if (android.os.Build.VERSION.SDK_INT >= 29 && view.phase != LivePhase.CONNECTING && view.phase != LivePhase.ERROR) {
+            val listening by ListenService.on.collectAsState()
+            val listenLabel = stringResource(R.string.live_listen)
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(listening, role = androidx.compose.ui.semantics.Role.Switch) { actions.onListen(it) }, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(listenLabel, style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.live_listen_hint), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(checked = listening, onCheckedChange = null)
             }
         }
         Spacer(Modifier.height(16.dp))

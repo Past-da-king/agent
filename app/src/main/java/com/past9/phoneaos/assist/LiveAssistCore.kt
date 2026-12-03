@@ -347,6 +347,9 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
 
         const val SCREEN_RULES = "\nYou can use apps on this phone yourself with the screen_ tools, on a background screen (their own screen is never touched). Work in real time: screen_open_app, then tap, type, swipe, and look again; each answer lists what is there with tap points and sends you a picture. Say in a few words what you are doing, not every step. Never type a password, PIN or card number. Anything that sends, pays or deletes is not yours to approve. If three tries fail or the job is too complex, call hand_to_agent with what you were doing and what you tried, and say one line that you handed it over. Call screen_close when done."
 
+        const val LISTENING_ON = "[Listen with me is ON: you now also hear what is playing on their phone (videos, music). Those voices are NOT them. Stay completely silent: no commentary, no reactions, no answers to anything the media says. Speak only when they themselves ask you something, then you may use what you heard.]"
+        const val LISTENING_OFF = "[Listen with me is OFF: you no longer hear what their phone plays.]"
+
         const val TOOL = "hand_to_agent"
         /** Answers a question an agent is waiting on (see [AssistRouter]). */
         const val ANSWER_ASK = "answer_ask"
