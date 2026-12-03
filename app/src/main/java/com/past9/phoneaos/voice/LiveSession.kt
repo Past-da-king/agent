@@ -44,6 +44,11 @@ class LiveSession(
     private val language: String = "en-US",
     private val tools: JSONArray?,
     /**
+     * The models to step through when the API says the one we asked for does not exist there (see [LiveModels]).
+     * Empty means "ask for [model] and nothing else". Never used to replace a model the computer's token named first.
+     */
+    fallbacks: List<String> = emptyList(),
+    /**
      * DICTATION mode: text out instead of audio, and no voice or tools.
      *
      * Voice notes stream through this same client so the transcript arrives WHILE he speaks rather
@@ -110,6 +115,8 @@ class LiveSession(
     @Volatile private var tuneFields = true
     /** Tries before the first setup completes: one quick retry, two when a refused field was just dropped. */
     @Volatile private var maxFirstRetries = 1
+    /** Models to step down to when this one is not on the key at all; emptied as each is used. */
+    @Volatile private var fallbacks: List<String> = fallbacks
 
     /** The turn-taking and vocabulary the next setup carries; replaced when the voice learns the names it will hear. */
     @Volatile var tune: LiveTuning = tuning
@@ -181,6 +188,7 @@ class LiveSession(
     /** Connects a prepared session (see [prepare]). A blank [newModel] or [newVoice] keeps what was given at the start. */
     fun connectTo(newUrl: String, newModel: String, newVoice: String) {
         url = newUrl
+        // A model named here (a computer's token, locked to the model ITS key reaches) is asked for as given.
         if (newModel.isNotBlank()) model = newModel
         if (newVoice.isNotBlank()) voice = newVoice
         if (running.get()) connect()
@@ -242,6 +250,7 @@ class LiveSession(
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if (webSocket !== ws) return
                 Log.w(TAG, "socket failed: ${t.message}")
+                if (tryModelFallback(t.message, response?.code)) return
                 if (!tryReconnect("failed: ${t.message}")) { onEvent(Event.Failed(t.message ?: "connection failed")); stop() }
             }
 
@@ -253,6 +262,8 @@ class LiveSession(
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 if (webSocket !== ws) return
                 Log.i(TAG, "socket closed $code $reason")
+                // A model that is not on this key at all is not a refused setup field: step down to the next model first.
+                if (tryModelFallback(reason, code)) return
                 // 1007: this model refused a setup field. Try once more without the resumption fields.
                 // First the turn-taking and vocabulary fields go (the call still works with the server's defaults), then resumption.
                 if (code == 1007 && !ready.get() && (tuneFields || resumeFields)) {
@@ -267,6 +278,32 @@ class LiveSession(
                 }
             }
         })
+    }
+
+    /**
+     * The API said the model we asked for is not there (see [LiveModels.unavailable]): ask for the next one in
+     * [fallbacks] instead of telling him the call failed. Once only per model, on the first connection, and never for a
+     * key, quota or network error. True when a fresh connection was opened with the next model.
+     */
+    private fun tryModelFallback(reason: String?, code: Int?): Boolean {
+        if (!running.get() || everReady) return false
+        if (!LiveModels.unavailable(code, reason)) return false
+        if (fallbacks.isEmpty()) return false
+        val next = LiveModels.after(model)?.takeIf { it in fallbacks } ?: return false
+        fallbacks = fallbacks.filter { it != model }  // each model gets one go: no loop back
+        Log.w(TAG, "$model is not available on this key ($reason): asking for $next")
+        // What the old model refused says nothing about the next one.
+        tuneFields = true; resumeFields = true; resumeHandle = null
+        retries = 0; maxFirstRetries = 1
+        ready.set(false)
+        gate.close()
+        val old = ws; ws = null
+        runCatching { old?.cancel() }
+        thread(name = "aos-live-model", isDaemon = true) {
+            model = next
+            if (running.get()) connect()
+        }
+        return true
     }
 
     /** The call is still wanted but the connection went: open a new one on the same session. False when giving up. */
@@ -354,7 +391,7 @@ class LiveSession(
             val m = JSONObject(raw)
             if (m.has("setupComplete")) {
                 LiveTiming.mark("setup_complete")
-                Log.i(TAG, "setup complete${if (everReady) " (reconnected)" else ""}")
+                Log.i(TAG, "setup complete on $model${if (everReady) " (reconnected)" else ""}")
                 ready.set(true); retries = 0
                 gate.open { ws?.send(it) }
                 // A reconnect in the middle of his turn: the new connection needs to know the turn is open.
