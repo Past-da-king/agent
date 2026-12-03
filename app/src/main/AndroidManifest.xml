@@ -590,6 +590,8 @@
         <provider android:name="rikka.shizuku.ShizukuProvider" android:authorities="${applicationId}.shizuku" android:multiprocess="false"
             android:enabled="false" android:exported="true" android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
         <service android:name=".voice.CallService" android:exported="false" android:foregroundServiceType="microphone|mediaPlayback" />
+        <!-- "Listen with me": what other apps play, captured under the screen capture consent, mixed into the Live session. -->
+        <service android:name=".assist.ListenService" android:exported="false" android:foregroundServiceType="mediaProjection" />
         <service android:name=".assist.LiveService" android:exported="false" android:foregroundServiceType="microphone|mediaPlayback" />
         <!-- The pictures the Live agent watches: the screen or the camera, in the foreground so they keep coming while he
              scrolls other apps. Nothing is recorded; a frame goes into the session and is dropped. -->

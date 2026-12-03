@@ -84,6 +84,11 @@ class AssistActivity : ComponentActivity() {
     private var liveView by mutableStateOf(LiveView())
     /** Minimise needs "display over other apps": the slide-up sheet that asks for it. */
     private var overlaySheet by mutableStateOf(false)
+    private val listenConsent = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
+        askingPermission = false
+        val data = r.data
+        if (r.resultCode == RESULT_OK && data != null) ListenService.start(this, data)
+    }
     private var pendingMinimise = false
 
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -353,6 +358,7 @@ class AssistActivity : ComponentActivity() {
                             onMute = { m -> LiveHost.mute(m) },
                             onTurn = { LiveHost.turn() },
                             onMinimise = { minimise() },
+                            onListen = { on -> if (on) { askingPermission = true; runCatching { listenConsent.launch(ListenService.consentIntent(this@AssistActivity)) } } else ListenService.stop(this@AssistActivity) },
                             onOpenApp = { openApp() },
                             onAnswer = { id, option -> g.runtime.answer(id, option) },
                             onPickAsk = { k, a -> LiveHost.pickAsk(k, a) },

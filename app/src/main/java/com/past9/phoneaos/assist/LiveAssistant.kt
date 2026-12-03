@@ -536,6 +536,13 @@ class LiveAssistant(
         session?.announce(text)
     }
 
+    /** What is playing now goes to Live too, and it keeps quiet about it. */
+    fun listenAlong(mix: com.past9.phoneaos.voice.PlaybackMix?) {
+        val s = session ?: return
+        s.playbackMix = mix
+        s.note(if (mix != null) LiveAssistCore.LISTENING_ON else LiveAssistCore.LISTENING_OFF)
+    }
+
     fun mute(on: Boolean) { session?.setMuted(on); core.muted(on); push() }
 
     /** Wait-for-me: his tap starts his turn, the next one ends it and Live answers. */

@@ -59,6 +59,8 @@ class LiveSession(
     private val shareAudio: Boolean = false,
     private val onEvent: (Event) -> Unit,
 ) : LiveLink {
+    /** Non-null while "Listen with me" is on: what the phone plays goes to the model with the microphone. */
+    @Volatile var playbackMix: PlaybackMix? = null
     @Volatile private var duck: DuckFocus? = null
     private var echo: android.media.audiofx.AcousticEchoCanceler? = null
     /**
@@ -663,11 +665,15 @@ class LiveSession(
                     val n = rec.read(buf, 0, buf.size)
                     // An error read returns at once: wait a moment so a dead microphone never spins a core.
                     if (n <= 0) { runCatching { Thread.sleep(20) }; continue }
-                    if (muted) continue
+                    val mix = playbackMix
+                    // Muted but listening along: his voice is blanked, what is playing still goes.
+                    if (muted) { if (mix == null) continue; buf.fill(0) }
                     onEvent(Event.Level(true, loudness(buf, n)))
                     // Wait-for-me: nothing is sent between his taps, so nothing can end his turn early.
                     if (manual && !turnOpen) continue
+                    // Judged on the microphone alone, before anything playing is mixed in.
                     heard(buf, n)
+                    mix?.mixInto(buf, n)
                     val b64 = Base64.encodeToString(buf.copyOf(n), Base64.NO_WRAP)
                     val msg = JSONObject().put(
                         "realtimeInput",

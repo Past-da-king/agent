@@ -32,4 +32,7 @@
     <string name="live_feed_empty">Nothing handed to your agent yet.</string>
     <string name="live_feed_not_sent">Not sent: %1$s</string>
     <string name="live_feed_open">Open the call</string>
+    <string name="live_listen">Listen with me</string>
+    <string name="live_listen_hint">Hears your videos and music, and stays quiet until you ask. Not calls.</string>
+    <string name="live_listen_on">Your agent hears what is playing.</string>
 </resources>
