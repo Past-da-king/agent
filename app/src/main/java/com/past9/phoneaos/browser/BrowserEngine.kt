@@ -373,7 +373,7 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
             auth = auth,
             open = { url, model, voice, system, tools, onEvent ->
                 val s = g.settings.state.value
-                com.past9.phoneaos.voice.LiveSession(url, model, s.ttsVoice.takeIf { s.ttsProvider == "gemini" && it.isNotBlank() } ?: voice, system, tools = tools, fallbacks = com.past9.phoneaos.voice.LiveModels.ORDER,
+                com.past9.phoneaos.voice.LiveSession(url, model, s.ttsVoice.takeIf { s.ttsProvider == "gemini" && it.isNotBlank() } ?: voice, system, tools = tools,
                     renew = { (kotlinx.coroutines.runBlocking { runCatching { auth() }.getOrNull() } as? com.past9.phoneaos.voice.LiveAuth.Token.Ok)?.url }, onEvent = onEvent)
             },
             save = { began, ended, lines ->
