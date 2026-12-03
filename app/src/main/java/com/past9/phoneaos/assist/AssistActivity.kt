@@ -153,6 +153,8 @@ class AssistActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        // He went somewhere else during a Live call: the call carries on and floats over the other app.
+        if (liveMode && LiveHost.active && !isChangingConfigurations && !askingPermission) LiveHost.minimise()
         // He went somewhere else: the sheet does not linger behind other apps. The turn carries on in the chat.
         if (!isChangingConfigurations && !askingPermission && !core.waitingForUnlock) finish()
     }

@@ -214,6 +214,9 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
     /** The tracker follows the chat from row [after] on, for the whole call: a later reply or a helper's result is still the answer. */
     private fun arm(after: Long) { hand = AssistCore().also { it.listen(); it.finished("job"); it.sent(after) } }
 
+    /** Follow the chat from the start of the call, so a reply or a question that lands with no hand-off of this call is told too. */
+    fun follow(lastIdBefore: Long) { if (hand == null) { base = lastIdBefore; arm(lastIdBefore) } }
+
     private fun isCallRow(i: ChatItem) = runCatching { JSONObject(i.meta) }.getOrNull()?.let { it.optBoolean("call") || it.optBoolean("live") } ?: false
 
     /** True once, when the agent has not said anything for [LiveTruth.LATE_MS] after a hand-off: the voice says so once and keeps listening. */
@@ -234,7 +237,7 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
             AssistPhase.APPROVAL, AssistPhase.ASKING -> {
                 val card = v.card
                 if (card != null) {
-                    if (told.add(card.id)) { touch(); out += cardPrompt(card) }
+                    if (card.id !in toldAsk && told.add(card.id)) { touch(); out += cardPrompt(card) }
                     publish { it.copy(card = card, label = "Needs you") }
                     return out
                 }
@@ -246,13 +249,16 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
                 val fresh = rows.filter { it.kind == "agent" && it.text.isNotBlank() && it.id > base && !isCallRow(it) && it.id !in told }
                 if (fresh.isEmpty()) return out
                 touch()
-                fresh.forEach { told += it.id; out += com.past9.phoneaos.voice.SpokenResult.frame(it.text) }
+                // With nothing of this call's out, it is news the voice weighs before saying anything.
+                val asked = jobs > 0 || handoffs.isNotEmpty()
+                fresh.forEach { told += it.id; out += if (asked) com.past9.phoneaos.voice.SpokenResult.frame(it.text) else update(it.text) }
                 jobs = maxOf(0, jobs - 1); replyDelivered = true; sentAt = clock(); lateTold = false
                 base = fresh.last().id; arm(base)
                 publish { it.copy(card = null, label = "") }
                 return out
             }
             AssistPhase.ERROR -> {
+                if (jobs == 0) { base = rows.maxOfOrNull { it.id } ?: base; arm(base); return out }
                 touch()
                 out += "[The agent could not do it: ${v.problem.take(300)}. Tell the user in one short line.]"
                 jobs = maxOf(0, jobs - 1); replyDelivered = true
@@ -319,7 +325,7 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
         c.agents.forEach { a ->
             val was = agentState.put(a.name, a.state)
             if (was != null && was != a.state && out.size < 4) when (a.state) {
-                CtxAgent.DONE -> out += "[${a.name} finished" + (if (a.doing.isNotBlank()) ": ${a.doing}" else "") + ". Mention it only if it matters to what they are doing.]"
+                CtxAgent.DONE -> out += "[${a.name} finished" + (if (a.doing.isNotBlank()) ": ${a.doing}" else "") + ". Mention it only if they asked about it or it matters to what they are doing now; otherwise say nothing.]"
                 CtxAgent.WAITING -> out += "[${a.name} is now waiting on the user" + (if (a.waitingOn.isNotBlank()) ": ${a.waitingOn}" else "") + ".]"
             }
         }
@@ -331,9 +337,15 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
         /** Quiet for this long and the session ends by itself. */
         const val IDLE_MS = 45_000L
         /** Minimised to a bubble he is busy in another app, so it waits longer before letting go. */
-        const val IDLE_MINIMISED_MS = 180_000L
+        const val IDLE_MINIMISED_MS = 900_000L
         /** A job out this long with no reply no longer holds the session open. */
         const val OUTSTANDING_CAP_MS = 600_000L
+
+        /** A message that landed in the main chat that this call did not ask for. */
+        fun update(text: String): String =
+            "[A new message from the main agent landed in the chat. Tell them once, in a sentence or two, ONLY if it is an outcome, a question for them, or something they need to know now. If it is routine progress, say nothing.]\n" + text.take(2_000)
+
+        const val SCREEN_RULES = "\nYou can use apps on this phone yourself with the screen_ tools, on a background screen (their own screen is never touched). Work in real time: screen_open_app, then tap, type, swipe, and look again; each answer lists what is there with tap points and sends you a picture. Say in a few words what you are doing, not every step. Never type a password, PIN or card number. Anything that sends, pays or deletes is not yours to approve. If three tries fail or the job is too complex, call hand_to_agent with what you were doing and what you tried, and say one line that you handed it over. Call screen_close when done."
 
         const val TOOL = "hand_to_agent"
         /** Answers a question an agent is waiting on (see [AssistRouter]). */
@@ -354,7 +366,7 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
         const val UNWATCH = "stop_watching"
 
         /** Live's instructions. The name comes from settings; nothing here is about one person. */
-        fun systemPrompt(agentName: String, userName: String, linked: Boolean, context: AssistContext? = null, previousCall: String = ""): String {
+        fun systemPrompt(agentName: String, userName: String, linked: Boolean, context: AssistContext? = null, previousCall: String = "", screen: Boolean = false): String {
             val who = userName.ifBlank { "the user" }
             val where = if (linked) "on their computer, with everything you have there" else "on this phone"
             return """
@@ -366,10 +378,14 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
                 For real work, call hand_to_agent with the full request and every detail they gave (names, who to, what to say, when): anything to be done or found beyond answering from what you see, such as sending, changing, opening, searching, remembering, their messages, mail, calendar, files, apps, contacts, the web, or anything on their computer. The same agent they type to does it, $where. Say ONE very short "on it" and nothing more: the job is NOT done at that point, so never say done, uploaded, sent, confirmed or any result yourself, and never guess one. Only the agent's own reply tells the outcome, and you read it out as written when it arrives (it can take minutes, and later messages from the agent about the same job are read out too). If they ask meanwhile what happened, say there is no result yet. Pass their words on faithfully: keep what they said, never turn a word you are unsure of into a name, a person or a place (leave it as you heard it; the agent knows who and what they mean). The words on their screen go along with a hand-off; set include_screen to true only when the agent itself must see the picture to do the job.
                 NEVER say you can't do something or that they must do it themselves: hand it to the agent.
                 ${com.past9.phoneaos.voice.SpokenResult.RULE} Never invent a result; if no agent reply has reached you, say there is no result yet.
+                You have your own tools and use them straight away, without handing off: look_at_screen, phone_location, read_notifications, read_web_page, open_on_phone, installed_apps, play_media, media_control. Hand off only real work you cannot do with them.
+                When they say "this", "that" or "here" ("handle this", "research this", "what is this"), call look_at_screen first and work out what they mean. Then do it yourself, or call hand_to_agent with include_screen true and a request that names the thing you saw.
+                When you hand off, say it in one short line; the phone shows them the agent's progress live, so never narrate it.
+                Before you speak about any update or message that arrives, ask yourself: does it make sense for them to be told this now? Speak only outcomes, questions for them, things that need them and things they asked about, once and briefly. Routine progress and noise: say nothing at all.
                 When the agent needs something from them, ask it out loud in one short line. If it needs their OK, say what it wants to do and tell them the approve button is on the screen and they hold it to approve. Never approve for them and never say it is approved. If they answer a question, hand their answer to the agent with hand_to_agent.
                 Wait until they have clearly finished before you answer. People pause mid-sentence, think aloud and mix languages in one sentence: a pause is not the end of their turn. Never fill a silence with a guess; if they trail off, wait, or ask them to go on.
                 When they say thanks, that's all, or goodbye, say one short friendly goodbye and stop.
-            """.trimIndent() + contextBlock(context, linked) + previousCall
+            """.trimIndent() + (if (screen) SCREEN_RULES else "") + contextBlock(context, linked) + previousCall
         }
 
         /**
@@ -410,7 +426,7 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
                 /** Every call's tools: ONE declarations entry. A bare function object here is what made the server refuse
          * the whole setup on 3 Dec 2026 (1007 Unknown name "name" at setup.tools[1]), so watch_for and
          * stop_watching are declared beside the rest, never as their own entry. */
-        fun tools(): JSONArray {
+        fun tools(screen: Boolean = false): JSONArray {
             val declarations = JSONArray()
                 .put(JSONObject().put("name", TOOL)
                     .put("description", "Give a job to the user's main agent: the same one they type to, with all its tools and apps. Use it for real work: anything that needs doing or looking up, anything about their own things, and for passing on an answer they gave to a question. Do NOT use it just to describe or read what is on their screen: you can see it yourself. The words on their screen go along with it. Then say a short \"on it\" and carry on; the reply comes back to you.")
@@ -449,6 +465,8 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
                 .put(JSONObject().put("name", UNWATCH)
                     .put("description", "Stop watching for something: they said stop, never mind or that is enough, or they asked you to watch for something else.")
                     .put("parameters", JSONObject().put("type", "OBJECT").put("properties", JSONObject())))
+            LiveTools.declarations().forEach { declarations.put(it) }
+            if (screen) LiveScreen.declarations().forEach { declarations.put(it) }
             return JSONArray().put(JSONObject().put("functionDeclarations", declarations))
         }
 

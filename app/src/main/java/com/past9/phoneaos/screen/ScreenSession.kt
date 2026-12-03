@@ -558,6 +558,13 @@ class ScreenSession(
         "$last.\n" + read()
     } }
 
+    /** Whether typing there would go into a password field: the one named, or, with none named, any on the screen. */
+    fun passwordField(element: Int?, words: String): Boolean = when {
+        element != null -> elements.firstOrNull { it.id == element }?.let { 'p' in it.flags } == true
+        words.isNotBlank() -> (ScreenTree.find(elements.filter { it.editable }, words) ?: ScreenTree.find(elements, words))?.let { 'p' in it.flags } == true
+        else -> elements.any { 'p' in it.flags }
+    }
+
     suspend fun type(ctx: ToolContext, text: String, element: Int?, words: String, append: Boolean, submit: Boolean, secret: Boolean = false): String = mutex.withLock { safely {
         blocked(ctx, needOpen = true)?.let { return it }
         helper()?.let { return it }

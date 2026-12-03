@@ -137,3 +137,13 @@ assistant sheet with "Live voice in the assistant" off had no way into Live at a
 - Voice notes play by themselves again (`voice/VoiceAutoPlay`, Settings > Voice, on by default, speaker or earphones,
   music dipped): a linked computer's note waits for its audio and has it fetched on mobile data, instead of being marked
   heard before its audio arrived. Runs from the app's scope, in front or not.
+
+## Out of the app, own tools, screen control (0.15.87, 3 Dec 2026)
+
+- Leaving the sheet no longer ends the call: it floats. The bubble shows the newest line of what the agent is doing; a tap
+  slides up the live action feed (`LiveFeed`, `LiveFeedSheet`) over the app he is in.
+- Audio: Live speaks as `USAGE_ASSISTANT` and other sound only ducks while it speaks (`DuckFocus`). No communication mode and
+  no Bluetooth call link, so with Bluetooth earbuds the phone's own microphone listens.
+- Live's own tools (`LiveTools`): look_at_screen, location, notifications, read a page, open a link or app.
+- Screen control (`LiveScreen`): the agents' background-screen tools, same gates, never passwords, hand over after 3 failures.
+- `hand_to_agent` is answered at once and delivered behind the voice, waiting for the link when it is reconnecting.

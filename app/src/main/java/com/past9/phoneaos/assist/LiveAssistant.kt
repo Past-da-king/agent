@@ -20,6 +20,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -71,6 +73,7 @@ class LiveAssistant(
     private var rows: List<ChatItem> = emptyList()
     private val lastId: Long get() = rows.lastOrNull()?.id ?: 0L
     private var startedAt = 0L
+    private var followed = false
     private var frames: LiveFrames? = null
     @Volatile private var lastLoud = 0L
     /** The model the session actually connected with (the token's, or the default): the call record keeps it. */
@@ -105,13 +108,14 @@ class LiveAssistant(
         val st = g.settings.state.value
         val name = st.agentName.takeIf { it.isNotBlank() && it != "Your agent" } ?: "your agent"
         val phoneVoice = st.ttsVoice.takeIf { st.ttsProvider == "gemini" && it.isNotBlank() }
-        val live = LiveSession("", DEFAULT_MODEL, phoneVoice ?: "Kore", LiveAssistCore.systemPrompt(name, st.userName, linked(), null, LiveTruth.previousCall(LiveHistory.load(context))), tools = LiveAssistCore.tools(),
+        val screen = com.past9.phoneaos.screen.Screens.on(context)
+        val live = LiveSession("", DEFAULT_MODEL, phoneVoice ?: "Kore", LiveAssistCore.systemPrompt(name, st.userName, linked(), null, LiveTruth.previousCall(LiveHistory.load(context)), screen), tools = LiveAssistCore.tools(screen),
             tuning = AssistPrefs.liveTuning(context, listOf(name, st.userName)),
-            renew = { kotlinx.coroutines.runBlocking { LiveToken.mint(context) as? LiveAuth.Token.Ok }?.url }) { e -> if (!ended) onEvent(e) }
+            renew = { kotlinx.coroutines.runBlocking { LiveToken.mint(context) as? LiveAuth.Token.Ok }?.url }, shareAudio = true) { e -> if (!ended) onEvent(e) }
         // Every setup (the first, and a fresh reconnect) is built from what is true then.
         val previous = LiveTruth.previousCall(LiveHistory.load(context))
         live.systemFrom {
-            LiveAssistCore.systemPrompt(name, g.settings.state.value.userName, linked(), core.context, previous) +
+            LiveAssistCore.systemPrompt(name, g.settings.state.value.userName, linked(), core.context, previous, screen) +
                 LiveAssistCore.watchBlock(SeeLive.watch.armed, SeeLive.watch.condition, SeeLive.watch.source, SeeLive.watch.caught)
         }
         session = live
@@ -120,11 +124,8 @@ class LiveAssistant(
         core.manual(live.tune.waitForMe)
         // The microphone and speaker open now, in parallel with the token: nothing he says is lost.
         val am = context.getSystemService(AudioManager::class.java)
-        // Music or a video he had on pauses now, and is checked again a moment later (see MediaHold); it comes back after.
-        val hold = am?.let { com.past9.phoneaos.voice.MediaHold.android(context, it) }
-        hold?.let { live.holdMedia(it) }
+        // Whatever he is playing keeps playing: it only dips while the agent speaks (LiveSession shareAudio).
         live.prepare(am)
-        hold?.let { h -> scope.launch { delay(com.past9.phoneaos.voice.MediaHold.ENFORCE_AFTER_MS); if (!ended) { val o = h.enforce(); Log.i(TAG, "media hold: focus=${o.focus} paused=${o.paused} sessions=${o.canSeeSessions}") } } }
         scope.launch {
             LiveTiming.mark("token_req")
             val auth = runCatching { LiveToken.take(context) }.getOrElse { LiveAuth.Token.No(it.message ?: "Live voice could not start.", false) }
@@ -166,6 +167,7 @@ class LiveAssistant(
     fun onRows(r: List<ChatItem>, w: Boolean) {
         rows = r
         if (ended) return
+        if (!followed && r.isNotEmpty()) { followed = true; core.follow(r.last().id) }
         core.rows(r, w).forEach { tell(it) }
         push()
     }
@@ -355,6 +357,15 @@ class LiveAssistant(
             return
         }
         if (e.name == LiveAssistCore.ANSWER_ASK) { answerAsk(e); return }
+        if (e.name in LiveScreen.NAMES) { drive(e); return }
+        if (e.name == LiveTools.LOOK) { lookAtScreen(e); return }
+        if (e.name in LiveTools.PHONE) {
+            scope.launch {
+                val out = LiveTools.run(context, g, e.name, e.args)
+                result(e, JSONObject().put(if (out.startsWith("failed")) "error" else "result", out))
+            }
+            return
+        }
         if (e.name == LiveAssistCore.WATCH) { watchFor(e); return }
         if (e.name == LiveAssistCore.UNWATCH) { unwatch(e); return }
         if (e.name != LiveAssistCore.TOOL) { result(e, JSONObject().put("error", "unknown tool")); return }
@@ -363,24 +374,73 @@ class LiveAssistant(
         val wantPicture = e.args.optBoolean("include_screen")
         // Aimed at a named project or helper (linked to a computer only): it goes there, as a voice call's hand-off does.
         val target = e.args.optString("target").trim().takeIf { it.isNotBlank() && !it.equals("main", true) && RemoteHub.session.value != null }
+        // Answered at once: the model is blocked until its tool is answered, so the send never keeps the voice waiting.
+        val handingOver = droveAt > 0 && clock() - droveAt < HANDOVER_MS
+        val tried = if (handingOver) "\nLive already tried on the phone's background screen: " + strikes.summary() else ""
+        val driven = droveShot.takeIf { handingOver }
+        if (handingOver) { LiveHost.did("Handed over to your agent", FeedState.DONE); strikes.clear(); droveAt = 0 }
+        core.handOff(request, lastId, wantPicture || driven != null, track = target == null)
+        push()
+        LiveHost.job(request)
+        result(e, JSONObject().put("status", "sent_not_done").put("done", false).put("sent_to", target ?: "your main chat")
+            .put("note", LiveTruth.ack(target == null, target.orEmpty())))
         scope.launch {
-            // Minimised: he is in another app now, so what the sheet saw when it opened is out of date. Read the screen as it is at this moment.
-            val screen0 = if (minimised()) AssistScreenNow.capture(context) else AssistHub.screen.value
-            // The words on screen go along; the picture only when the job needs it (include_screen).
-            val screen = if (wantPicture) screen0 else screen0?.copy(screenshot = "")
-            val jpeg = if (wantPicture && screen0?.blocked != true) frames?.latestJpeg() else null
             val spoken = core.spokenNow()
-            val text = LiveAssistCore.message(request, e.args.optString("context"), source(), screen, spoken)
-            core.handOff(request, lastId, wantPicture && jpeg != null, track = target == null)
-            push()
-            val sent = runCatching { deliver(text, request, spoken, jpeg, target ?: "main") }
-            sent.onSuccess { where -> result(e, JSONObject().put("status", "sent_not_done").put("done", false).put("sent_to", where.ifBlank { "your main chat" })
-                .put("note", LiveTruth.ack(target == null, where.ifBlank { target.orEmpty() }))) }
+            val sent = runCatching {
+                // The picture and the words are read NOW (he may be in another app), and never hold the send up for long.
+                val look = if (wantPicture) withTimeoutOrNull(LOOK_MS) { frames?.look() } as? LiveFrames.Look.Seen else null
+                val screen0 = if (minimised()) withTimeoutOrNull(LOOK_MS) { AssistScreenNow.capture(context) } else AssistHub.screen.value
+                val screen = screen0?.copy(screenshot = "")
+                val jpeg = driven ?: if (screen0?.blocked != true) look?.jpeg else null
+                deliver(LiveAssistCore.message(request, e.args.optString("context") + tried, source(), screen, spoken), request, spoken, jpeg, target ?: "main")
+            }
+            sent.onSuccess { Log.i(TAG, "hand-off delivered to ${it.ifBlank { "main" }}"); LiveHost.jobSent(request, true) }
                 .onFailure { err ->
-                    core.handOffFailed(); push()
-                    if (err is WhichOne) { result(e, JSONObject().put("status", "which_one").put("options", JSONArray(err.names)).put("note", "Not sent: ask the user out loud which one they mean (${err.names.joinToString(" or ")}), then call hand_to_agent again with that exact name as target.")); return@onFailure }
-                    result(e, JSONObject().put("status", "failed").put("error", "It did not go: ${err.message.orEmpty().ifBlank { "the link to the computer dropped" }}. Tell the user and offer to try again."))
+                    Log.w(TAG, "hand-off failed: ${err.message}")
+                    core.handOffFailed(); push(); LiveHost.jobSent(request, false)
+                    if (err is WhichOne) tell("[Not sent: ask them out loud which one they mean (${err.names.joinToString(" or ")}), then call hand_to_agent again with that exact name as target.]")
+                    else tell("[The job did NOT go: ${err.message.orEmpty().ifBlank { "the link to the computer dropped" }}. Tell them in one short line and offer to try again.]")
                 }
+        }
+    }
+
+    private val strikes = LiveScreen.Strikes()
+    private val driving = kotlinx.coroutines.sync.Mutex()
+    /** The last picture of the app Live was driving, so a hand-over carries it. */
+    @Volatile private var droveAt = 0L
+    @Volatile private var droveShot: ByteArray? = null
+
+    /** One step on the background screen, then the new list and picture go back into the session. */
+    private fun drive(e: LiveSession.Event.ToolCall) {
+        scope.launch {
+            driving.withLock {
+                val step = LiveScreen.step(e.name, e.args)
+                LiveHost.did(step, FeedState.RUNNING)
+                droveAt = clock()
+                frames?.pause(DRIVE_QUIET_MS)
+                val out = withTimeoutOrNull(60_000) { withContext(Dispatchers.Default) { LiveScreen.run(context, e.name, e.args) } }
+                    ?: LiveScreen.Result("failed: it took too long.", null)
+                val ok = !LiveScreen.failed(e.name, out.text)
+                val stuck = strikes.note(step, ok)
+                LiveHost.did(step, if (ok) FeedState.DONE else FeedState.FAILED)
+                out.picture?.let { p -> LiveFrames.encode(p)?.let { f -> droveShot = f.jpeg; session?.sendImage(f.base64, "image/jpeg") } }
+                droveAt = clock()
+                val body = JSONObject().put(if (ok) "screen" else "error", out.text)
+                if (stuck) body.put("note", "Three tries have failed. Stop trying: call hand_to_agent now with the job and what you tried, and tell them in one line that you handed it over.")
+                result(e, body)
+            }
+        }
+    }
+
+    private fun lookAtScreen(e: LiveSession.Event.ToolCall) {
+        scope.launch {
+            val look = withTimeoutOrNull(6_000) { frames?.look() }
+            result(e, when (look) {
+                is LiveFrames.Look.Seen -> JSONObject().put("status", "seen").put("app", look.app).put("words_on_screen", look.words)
+                    .put("note", "The picture you were just sent is their screen now. Answer from it.")
+                is LiveFrames.Look.No -> JSONObject().put("error", look.why)
+                null -> JSONObject().put("error", "The look did not come back in time.")
+            })
         }
     }
 
@@ -390,11 +450,14 @@ class LiveAssistant(
      * hand-off ("On it: ..." in the chat, no user bubble). The picture, when the job needs one, goes with it.
      */
     private suspend fun deliver(text: String, request: String, spoken: String, jpeg: ByteArray?, target: String = "main"): String {
-        val r = RemoteHub.session.value
+        var r = RemoteHub.session.value
+        // Linked but the session is between connections: wait for it, never quietly give the job to the phone's own agent.
+        if (r == null && RemoteHub.link.value?.on == true) r = withTimeoutOrNull(LINK_MS) { RemoteHub.session.filterNotNull().first() }
+            ?: throw IllegalStateException("Your computer could not be reached.")
         if (r != null) {
             val args = LiveAssistCore.handoffMeta(request, spoken, jpeg != null, core.sessionId).put("target", target).put("message", text).put("newChat", false)
             if (jpeg != null) args.put("images", JSONArray().put(JSONObject().put("mime", "image/jpeg").put("data", Base64.encodeToString(jpeg, Base64.NO_WRAP))))
-            val res = try { r.call("voice.callHandoff", listOf(args), 30_000) as? JSONObject } catch (ex: Exception) {
+            val res = try { sendWhenConnected { r.call("voice.callHandoff", listOf(args), 30_000) as? JSONObject } } catch (ex: Exception) {
                 // A computer older than voice.callHandoff: the message still goes, the old way.
                 if (LiveAuth.isOldComputer(ex.message)) { g.runtime.sendAccepted(if (target == "main") text else "For $target: $text", listOfNotNull(jpeg?.let { tempPicture(it) })); return "" }
                 throw ex
@@ -409,6 +472,17 @@ class LiveAssistant(
         }
         g.runtime.send(text, images = listOfNotNull(jpeg?.let { tempPicture(it) }), fromCall = request)
         return ""
+    }
+
+    /** A send refused because the socket was down never left the phone, so it is safe to try again while the link comes back. */
+    private suspend fun <T> sendWhenConnected(send: suspend () -> T): T {
+        repeat(5) {
+            try { return send() } catch (ex: Exception) {
+                if (ex.message?.startsWith("Not connected") != true) throw ex
+                delay(1_500)
+            }
+        }
+        return send()
     }
 
     /** More than one project, chat or helper fits the name the user said. */
@@ -527,6 +601,10 @@ class LiveAssistant(
         private const val QUIET_MS = 1_500L
         /** The context is read while the token is fetched; the setup waits for it no longer than this (the mic never waits). */
         private const val CONTEXT_WAIT_MS = 3_500L
+        private const val LOOK_MS = 4_000L
+        private const val DRIVE_QUIET_MS = 15_000L
+        private const val HANDOVER_MS = 180_000L
+        private const val LINK_MS = 10_000L
         /** Quiet context updates: let a burst of changes settle, and never send more often than the gap. */
         private const val NOTE_DEBOUNCE_MS = 1_200L
         private const val NOTE_GAP_MS = 4_000L

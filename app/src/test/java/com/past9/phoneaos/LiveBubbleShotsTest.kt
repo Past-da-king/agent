@@ -76,6 +76,29 @@ open class LiveBubbleShotsTest(private val dark: Boolean) {
         rule.onRoot().captureRoboImage(file(name))
     }
 
+    private val feed = com.past9.phoneaos.assist.Feed(
+        com.past9.phoneaos.assist.FeedJob("Research the earphones in this video and find the price in rand", true),
+        listOf(
+            com.past9.phoneaos.assist.FeedItem("1", "Looked at the picture from your screen", com.past9.phoneaos.assist.FeedState.DONE),
+            com.past9.phoneaos.assist.FeedItem("2", "Searched the web for the model", com.past9.phoneaos.assist.FeedState.DONE, "Researcher"),
+            com.past9.phoneaos.assist.FeedItem("3", "Comparing prices at three South African shops", com.past9.phoneaos.assist.FeedState.RUNNING, "Researcher"),
+        ),
+        working = true,
+    )
+
+    private fun sheet(name: String, f: com.past9.phoneaos.assist.Feed, words: String) = floating(name, LiveView(LivePhase.WORKING), content = {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { com.past9.phoneaos.assist.LiveFeedSheet(LiveView(LivePhase.WORKING), f, {}, {}, {}) }
+    }, after = { rule.onNodeWithText(words, substring = true).assertIsDisplayed() })
+
+    @Test fun feedSheetWorking() = sheet("13-feed-working", feed, "Open the call")
+    @Test fun feedSheetDone() = sheet("14-feed-done", feed.copy(working = false, result = "The earphones are the Nothing Ear (a), about R1,999 at Takealot."), "Nothing Ear")
+    @Test fun bubbleWithProgress() {
+        rule.mainClock.autoAdvance = false
+        rule.setContent { AppTheme(dark = dark) { Surface(Modifier.fillMaxSize()) { Box(Modifier.padding(16.dp)) { LiveBubbleContent(LiveView(LivePhase.WORKING), onMute = {}, onClose = {}, animate = false, progress = feed.headline) } } } }
+        rule.mainClock.advanceTimeBy(700)
+        rule.onRoot().captureRoboImage(file("15-bubble-progress"))
+    }
+
     @Test fun bubbleListening() = floating("01-bubble-listening", LiveView(LivePhase.LISTENING), after = { rule.onNodeWithText("LIVE").assertIsDisplayed(); rule.onNodeWithContentDescription("Mute").assertIsDisplayed() })
     @Test fun bubbleSpeaking() = floating("02-bubble-speaking", LiveView(LivePhase.SPEAKING, level = 0.7f))
     @Test fun bubbleListeningOtherFace() = floating("10-bubble-listening-bun", LiveView(LivePhase.LISTENING), mascot = "bun")

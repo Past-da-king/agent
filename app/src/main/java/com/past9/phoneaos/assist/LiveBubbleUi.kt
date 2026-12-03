@@ -86,7 +86,7 @@ fun LiveFace(view: LiveView, modifier: Modifier = Modifier, size: Dp = 40.dp, an
  * a close button. Tapping the body opens the sheet again and dragging it moves it (the overlay window handles both).
  */
 @Composable
-fun LiveBubbleContent(view: LiveView, onMute: (Boolean) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier, animate: Boolean = rememberAnimate(view.phase)) {
+fun LiveBubbleContent(view: LiveView, onMute: (Boolean) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier, animate: Boolean = rememberAnimate(view.phase), progress: String = "") {
     val cs = MaterialTheme.colorScheme
     val needs = view.phase == LivePhase.NEEDS_YOU
     val bubbleDesc = stringResource(R.string.live_bubble_desc); val muteDesc = if (view.muted) stringResource(R.string.voice_unmute) else stringResource(R.string.voice_mute); val endDesc = stringResource(R.string.live_end_session)
@@ -102,7 +102,7 @@ fun LiveBubbleContent(view: LiveView, onMute: (Boolean) -> Unit, onClose: () -> 
         Row(Modifier.padding(start = 8.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             LiveFace(view, size = 42.dp, animate = animate)
             Spacer(Modifier.width(10.dp))
-            Column(Modifier.widthIn(max = 104.dp), verticalArrangement = Arrangement.Center) {
+            Column(Modifier.widthIn(max = if (progress.isEmpty()) 104.dp else 168.dp), verticalArrangement = Arrangement.Center) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(7.dp).alpha(if (view.phase == LivePhase.CONNECTING) 0.5f else pulse).clip(CircleShape).background(cs.error))
                     Spacer(Modifier.width(5.dp))
@@ -114,7 +114,7 @@ fun LiveBubbleContent(view: LiveView, onMute: (Boolean) -> Unit, onClose: () -> 
                             stringResource(if (view.seeing == Seeing.SEEING) R.string.live_sees_screen else R.string.live_screen_private), Modifier.size(13.dp), tint = cs.onSurfaceVariant)
                     }
                 }
-                Text(LiveWords.caption(view), style = MaterialTheme.typography.labelLarge, color = if (needs) cs.onTertiaryContainer else cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(progress.ifEmpty { LiveWords.caption(view) }, style = MaterialTheme.typography.labelLarge, color = if (needs) cs.onTertiaryContainer else cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.width(4.dp))
             IconButton(onClick = { onMute(!view.muted) }, modifier = Modifier.size(40.dp).semantics { contentDescription = muteDesc }) {

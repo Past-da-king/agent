@@ -55,8 +55,12 @@ class LiveSession(
     private val renew: (() -> String?)? = null,
     /** How turns are taken and a long conversation kept (patience, wait-for-me, language, vocabulary). Dictation ignores it. */
     tuning: LiveTuning = LiveTuning(),
+    /** True: his other sound keeps playing and only dips while the agent speaks ([DuckFocus]). False: a call that takes over the audio. */
+    private val shareAudio: Boolean = false,
     private val onEvent: (Event) -> Unit,
 ) : LiveLink {
+    @Volatile private var duck: DuckFocus? = null
+    private var echo: android.media.audiofx.AcousticEchoCanceler? = null
     /**
      * The model this session is actually connected with, after the token or a fallback chose one. The finished call's
      * record keeps it, so the next real call proves which model answered instead of leaving it to be inferred.
@@ -584,8 +588,11 @@ class LiveSession(
         // hands-free agent, not a phone held to the ear. It used to force the loudspeaker always,
         // which is why it talked out of the phone with earphones in — see AudioRoute.
         if (am != null) {
-            requestFocus(am)
-            router = AudioRouter(am) { onEvent(Event.Route(it)) }.also { it.start() }
+            if (shareAudio) duck = DuckFocus.android(am)
+            else {
+                requestFocus(am)
+                router = AudioRouter(am) { onEvent(Event.Route(it)) }.also { it.start() }
+            }
         }
         startPlayback()
         startCapture()
@@ -598,7 +605,7 @@ class LiveSession(
             )
             track = AudioTrack.Builder()
                 .setAudioAttributes(
-                    AudioAttributes.Builder()
+                    if (shareAudio) DuckFocus.attributes() else AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build()
@@ -618,7 +625,7 @@ class LiveSession(
             speaker = PlaybackQueue(object : PlaybackQueue.Sink {
                 override fun write(pcm: ByteArray) { out?.write(pcm, 0, pcm.size) }
                 override fun flush() { runCatching { out?.pause(); out?.flush(); out?.play() } }
-            }, { on -> onEvent(Event.Speaking(on)) }, { v -> onEvent(Event.Level(false, v)) }).also { it.start() }
+            }, { on -> duck?.speaking(on); onEvent(Event.Speaking(on)) }, { v -> onEvent(Event.Level(false, v)) }).also { it.start() }
         } catch (e: Exception) {
             Log.w(TAG, "playback failed: ${e.message}")
             onEvent(Event.Failed("speaker unavailable: ${e.message}"))
@@ -646,6 +653,7 @@ class LiveSession(
                 return
             }
             recorder = rec
+            if (shareAudio) echo = runCatching { android.media.audiofx.AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true } }.getOrNull()
             rec.startRecording()
             LiveTiming.mark("mic_started")
             onEvent(Event.MicReady)
@@ -719,6 +727,10 @@ class LiveSession(
         external = null
         router?.stop()
         router = null
+        duck?.release()
+        duck = null
+        runCatching { echo?.release() }
+        echo = null
         speaker?.close()
         speaker = null
         runCatching { media?.release() }

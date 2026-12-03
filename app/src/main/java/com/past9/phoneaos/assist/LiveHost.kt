@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -51,6 +52,28 @@ object LiveHost {
 
     val active: Boolean get() = assistant?.active == true
 
+    private val _feed = MutableStateFlow(Feed())
+    /** What the agent is doing, for the overlay while he is in another app. */
+    val feed: StateFlow<Feed> = _feed
+    private val job = MutableStateFlow<FeedJob?>(null)
+    private var feedJob: Job? = null
+
+    private val own = MutableStateFlow<List<FeedItem>>(emptyList())
+    private var ownN = 0
+
+    /** A step Live took itself: a running line is replaced by how it ended. */
+    fun did(step: String, state: FeedState) {
+        val last = own.value.lastOrNull()
+        own.value = if (state != FeedState.RUNNING && last?.state == FeedState.RUNNING && last.text == step) own.value.dropLast(1) + last.copy(state = state)
+        else (own.value + FeedItem("l" + ownN++, step, state, "Live")).takeLast(Feed.MAX_ITEMS)
+    }
+
+    /** Live handed a job off. */
+    fun job(request: String) { job.value = FeedJob(request) }
+
+    /** Whether it reached the agent. */
+    fun jobSent(request: String, ok: Boolean) { if (job.value?.request == request) job.value = FeedJob(request, ok) }
+
     /** Starts the session if none is running. Needs the microphone permission already. */
     fun start(context: Context, from: String) {
         if (active) return
@@ -74,6 +97,29 @@ object LiveHost {
         contextJob?.cancel()
         contextJob = scope.launch { AssistContextSource.updates(app, g, a.core.refs).distinctUntilChanged().conflate().collect { assistant?.onContext(it) } }
         a.start()
+        followFeed(g)
+    }
+
+    /** The feed follows the same chat rows and helper cards the app draws, from the start of this call on. */
+    private fun followFeed(g: com.past9.phoneaos.Graph) {
+        feedJob?.cancel()
+        job.value = null
+        own.value = emptyList()
+        _feed.value = Feed()
+        feedJob = scope.launch {
+            var after: Long? = null
+            var old: Set<String>? = null
+            val rows = RemoteHub.session.flatMapLatest { (it?.db ?: g.db).chat().all() }
+            val working = RemoteHub.session.flatMapLatest { it?.status ?: g.runtime.status }
+            // On mobile data the computer streams the helper cards only while somebody is watching them.
+            val cards = RemoteHub.session.flatMapLatest { s -> s?.setHelpersOpen(true); s?.cards ?: flowOf(null) }
+            combine(rows, working, cards, job, own) { r, w, c, j, mine ->
+                val from = after ?: (r.lastOrNull()?.id ?: 0L).also { if (r.isNotEmpty()) after = it }
+                val before = old ?: c?.filter { !it.working }?.map { it.row }?.toSet()?.also { old = it }
+                val f = Feed.build(j, r, c.orEmpty(), from, before.orEmpty(), w.working)
+                f.copy(items = (mine + f.items).takeLast(Feed.MAX_ITEMS), working = f.working || mine.lastOrNull()?.state == FeedState.RUNNING)
+            }.collect { _feed.value = it }
+        }
     }
 
     /** After the call: the agent's late replies are notified (the next call reads them out). */
@@ -101,6 +147,8 @@ object LiveHost {
         assistant = null
         follow?.cancel(); follow = null
         contextJob?.cancel(); contextJob = null
+        feedJob?.cancel(); feedJob = null
+        RemoteHub.session.value?.setHelpersOpen(false)
         _minimised.value = false
         AssistEntry.setListening(false)
         LiveService.stop(app)
