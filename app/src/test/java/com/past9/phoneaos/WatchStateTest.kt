@@ -80,7 +80,8 @@ class WatchStateTest {
         w.arm("x", SeeSource.SCREEN, 0)
         assertTrue(w.spoke(500))
         assertEquals(1, w.caught)
-        assertEquals(1, w.lastCaughtAt)
+        assertEquals(500L, w.lastCaughtAt)
+        assertTrue(w.spoken)
     }
 
     @Test

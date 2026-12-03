@@ -136,8 +136,8 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
      * The session as the call record the app already keeps for voice calls (voice.callSave on a linked computer, call
      * rows in the chat otherwise): the same shape, marked kind "live_assistant", with each hand-off listed inside it.
      */
-    fun record(startedAt: Long, endedAt: Long): JSONObject =
-        com.past9.phoneaos.voice.LiveAuth.record(startedAt, endedAt, lines.map { Triple(it.who, it.text, it.at) })
+    fun record(startedAt: Long, endedAt: Long, model: String = ""): JSONObject =
+        com.past9.phoneaos.voice.LiveAuth.record(startedAt, endedAt, lines.map { Triple(it.who, it.text, it.at) }, model)
             .put("kind", KIND).put("source", SOURCE).put("session", sessionId)
             .put("handoffs", JSONArray().apply {
                 handoffs.forEach { put(JSONObject().put("at", it.at).put("request", it.request).put("spoken", it.spoken).put("include_screen", it.includeScreen)) }

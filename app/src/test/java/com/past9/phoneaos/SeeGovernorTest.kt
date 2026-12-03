@@ -16,7 +16,7 @@ class SeeGovernorTest {
     fun nothing_armed_means_no_frames_and_no_looks() {
         val g = SeeGovernor()
         assertFalse(g.lookDue(1_000, armed = false, visible = true, battery = 80, charging = false))
-        assertFalse(g.send(changed = true, now = 1_000, lastSentAt = -1L, battery = 80, charging = false))
+        assertFalse(g.send(armed = false, changed = true, now = 1_000, lastSentAt = -1L, battery = 80, charging = false))
     }
 
     @Test
@@ -38,9 +38,9 @@ class SeeGovernorTest {
     fun a_changed_picture_goes_at_the_api_maximum_one_per_second() {
         val g = SeeGovernor()
         g.looked(1_000, changed = true)
-        assertTrue(g.send(changed = true, now = 1_000, lastSentAt = -1L, battery = 80, charging = false))
-        assertFalse("two frames inside a second would break the 1 fps cap", g.send(true, 1_400, 1_000, 80, false))
-        assertTrue(g.send(true, 2_000, 1_000, 80, false))
+        assertTrue(g.send(true, changed = true, now = 1_000, lastSentAt = -1L, battery = 80, charging = false))
+        assertFalse("two frames inside a second would break the 1 fps cap", g.send(true, true, 1_400, 1_000, 80, false))
+        assertTrue(g.send(true, true, 2_000, 1_000, 80, false))
     }
 
     @Test
@@ -50,7 +50,7 @@ class SeeGovernorTest {
         g.looked(now, changed = true)
         // Six still looks: the first few are dropped outright, not even a keepalive.
         repeat(5) { now += 1_000; g.looked(now, changed = false) }
-        assertFalse("a still screen inside the keepalive window must cost nothing", g.send(false, now, 1_000, 80, false))
+        assertFalse("a still screen inside the keepalive window must cost nothing", g.send(true, false, now, 1_000, 80, false))
     }
 
     @Test
@@ -58,19 +58,21 @@ class SeeGovernorTest {
         val g = SeeGovernor()
         var now = 0L
         g.looked(now, changed = true)
-        repeat(6) { now += 1_000; g.looked(now, changed = false) }
-        // Six still looks have passed and eight seconds since the last frame went out: one goes, then quiet again.
-        assertTrue(g.send(false, now, 1_000, 80, false))
-        assertFalse(g.send(false, now + 1_000, now, 80, false))
+        repeat(9) { now += 1_000; g.looked(now, changed = false) }
+        // Nine still looks have passed and eight seconds since the last frame went out: one goes, then quiet again.
+        assertTrue(g.send(true, false, now, 1_000, 80, false))
+        assertFalse(g.send(true, false, now + 1_000, now, 80, false))
     }
 
     @Test
     fun low_battery_thins_the_frames_out() {
         val g = SeeGovernor()
         g.looked(1_000, changed = true)
-        assertFalse("10% and not charging: not a frame a second", g.send(true, 2_000, 1_000, battery = 10, charging = false))
-        assertTrue("four seconds after the last one is allowed at 10%", g.send(true, 5_000, 1_000, battery = 10, charging = false))
-        assertTrue("charging: back to the normal rate", g.send(true, 5_500, 5_000, battery = 10, charging = true))
+        assertFalse("10% and not charging: not a frame a second", g.send(true, true, 2_000, 1_000, battery = 10, charging = false))
+        assertTrue("four seconds after the last one is allowed at 10%", g.send(true, true, 5_000, 1_000, battery = 10, charging = false))
+        // Charging again: the normal 1 fps cap applies, so 0.5 s is still refused and 1.1 s is allowed.
+        assertFalse(g.send(true, true, 5_500, 5_000, battery = 10, charging = true))
+        assertTrue("charging: back to the normal rate", g.send(true, true, 6_100, 5_000, battery = 10, charging = true))
     }
 
     @Test
@@ -78,7 +80,7 @@ class SeeGovernorTest {
         // The battery broadcast can be unreadable (-1) on a fresh boot; that must not look like an empty battery.
         val g = SeeGovernor()
         g.looked(1_000, changed = true)
-        assertTrue(g.send(true, 2_000, 1_000, battery = -1, charging = false))
+        assertTrue(g.send(true, true, 2_000, 1_000, battery = -1, charging = false))
     }
 
     @Test

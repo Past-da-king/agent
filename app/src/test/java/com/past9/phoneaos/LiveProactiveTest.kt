@@ -74,7 +74,7 @@ class LiveProactiveTest {
 
     @Test
     fun dictation_gets_no_proactivity_and_no_video_needs() {
-        val d = LiveSession("", "gemini-4-live", "Kore", "i", dictation = true, onEvent = {})
+        val d = LiveSession("", "gemini-4-live", "Kore", "i", tools = null, dictation = true, onEvent = {})
         val setup = d.setupMessage().getJSONObject("setup")
         assertFalse("a dictation clip must never start watching", setup.has("proactivity"))
     }

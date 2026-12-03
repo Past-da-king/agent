@@ -142,9 +142,11 @@ class SeeGovernor(
     }
 
     /**
-     * Should this look go to the model? [lastSentAt] is when the last frame actually went (-1 for never).
+     * Should this look go to the model? [lastSentAt] is when the last frame actually went (-1 for never). Nothing armed
+     * means nothing goes, whatever the picture did: that is the cost rule, and it is checked here so no caller can forget.
      */
-    fun send(changed: Boolean, now: Long, lastSentAt: Long, battery: Int = 100, charging: Boolean = true): Boolean {
+    fun send(armed: Boolean, changed: Boolean, now: Long, lastSentAt: Long, battery: Int = 100, charging: Boolean = true): Boolean {
+        if (!armed) return false
         val since = if (lastSentAt < 0) Long.MAX_VALUE else now - lastSentAt
         if (battery in 0..lowBattery && !charging) return since >= lowBatteryMs
         if (changed) return since >= lookMs

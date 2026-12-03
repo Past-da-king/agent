@@ -73,6 +73,8 @@ class LiveAssistant(
     private var startedAt = 0L
     private var frames: LiveFrames? = null
     @Volatile private var lastLoud = 0L
+    /** The model the session actually connected with (the token's, or the default): the call record keeps it. */
+    @Volatile private var modelUsed = ""
     /** Whether the current model turn started from his voice. A turn that did not, while a watch is armed, is the catch. */
     @Volatile private var turnHadInput = false
     private var lastChecked = ""
@@ -265,6 +267,8 @@ class LiveAssistant(
             }
             is LiveSession.Event.SetupComplete -> {
                 setupDone = true
+                // Only now is it certain which model answered: the token's, or the one asked for.
+                session?.modelUsed?.let { if (it.isNotBlank()) modelUsed = it }
                 readAwayReplies()
                 // Live can see the screen from now on (when the switches allow it).
                 if (frames == null) frames = LiveFrames(context, scope, { session }, { s -> core.seeing(s); push() }, { tell(it) }, clock).also { it.start() }
@@ -324,7 +328,7 @@ class LiveAssistant(
                     runCatching { r.call("voice.callTurn", listOf(JSONObject().put("session", core.sessionId).put("startedAt", startedAt).put("index", i).put("who", if (l.who == "in") "you" else "agent").put("text", l.text).put("at", l.at)), 10_000) }
                         .onFailure { Log.i(TAG, "callTurn not taken: ${it.message?.take(80)}") }
                 } else runCatching {
-                    val meta = JSONObject().put("call", true).put("live", true).put("session", core.sessionId).put("turn", i).toString()
+                    val meta = LiveAuth.callMeta(core.sessionId, modelUsed).put("turn", i).toString()
                     val have = localRows[i]
                     if (have == null) localRows[i] = g.db.chat().insert(ChatItem(kind = if (l.who == "in") "user" else "agent", text = l.text, meta = meta, createdAt = l.at))
                     else g.db.chat().get(have)?.let { g.db.chat().update(it.copy(text = l.text)) }
@@ -482,6 +486,7 @@ class LiveAssistant(
         // Seeing goes with the call: the share is taken down and no frame is ever sent to a dead session.
         runCatching { SeeLive.stopCapture(SeeStop.SHEET_CLOSED) }
         SeeLive.unbind()
+        session?.modelUsed?.takeIf { it.isNotBlank() }?.let { modelUsed = it }
         runCatching { session?.stop() }
         session = null
         // A hand-off may still be out: its later reply is notified and read at the start of the next call.
@@ -497,7 +502,7 @@ class LiveAssistant(
     private fun saveCall() {
         val lines = core.transcript; val hands = core.handOffs
         if (lines.isEmpty() && hands.isEmpty()) return
-        val record = core.record(startedAt, clock())
+        val record = core.record(startedAt, clock(), modelUsed)
         runCatching { LiveHistory.save(context, lines) }
         val r = RemoteHub.session.value
         if (r != null) { scope.launch { runCatching { r.call("voice.callSave", listOf(record), 30_000) } }; return }
@@ -506,7 +511,7 @@ class LiveAssistant(
             lines.forEachIndexed { i, l -> localRows[i]?.let { id -> runCatching { g.db.chat().get(id)?.let { row -> if (row.text != l.text) g.db.chat().update(row.copy(text = l.text)) } } } }
             val entries = (lines.mapIndexedNotNull { i, l -> if (localRows.containsKey(i)) null else Triple(l.at, l.who, l.text) to null } + hands.map { Triple(it.at, "hand", it.request) to it }).sortedBy { it.first.first }
             entries.forEach { (e, h) ->
-                val meta = JSONObject().put("call", true).put("live", true).put("session", core.sessionId)
+                val meta = LiveAuth.callMeta(record, core.sessionId)
                 if (h != null) meta.put("handoff", true).put("spoken", h.spoken).put("include_screen", h.includeScreen)
                 g.db.chat().insert(ChatItem(kind = if (e.second == "in") "user" else "agent", text = e.third, meta = meta.toString(), createdAt = e.first))
             }

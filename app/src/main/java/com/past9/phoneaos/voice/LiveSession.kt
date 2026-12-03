@@ -57,6 +57,12 @@ class LiveSession(
     tuning: LiveTuning = LiveTuning(),
     private val onEvent: (Event) -> Unit,
 ) : LiveLink {
+    /**
+     * The model this session is actually connected with, after the token or a fallback chose one. The finished call's
+     * record keeps it, so the next real call proves which model answered instead of leaving it to be inferred.
+     */
+    val modelUsed: String get() = model
+
     sealed class Event {
         object Connected : Event()
         object SetupComplete : Event()

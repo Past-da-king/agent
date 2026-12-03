@@ -102,7 +102,7 @@ object SeeLive {
         if (changed && grid != null) lastGrid = grid
         governor.looked(now, changed)
         stats.looked()
-        if (!governor.send(changed, now, lastSent, battery, charging)) return
+        if (!governor.send(watch.armed, changed, now, lastSent, battery, charging)) return
         val session = bind()?.takeIf { it.isReady } ?: return
         val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
         if (!session.sendVideo(b64)) return
