@@ -54,6 +54,9 @@ class LiveFrames(
     private suspend fun tick() {
         val s = session() ?: return
         if (!s.isReady) return
+        // A watch is armed: SeeLive owns the video stream then (it runs at the API's 1 fps cap). Two senders would push
+        // frames faster than the API allows and pay for both, so this one stands down until the watch stops.
+        if (SeeLive.watch.armed) { set(Seeing.SEEING); return }
         if (!FrameGate.enabled(AssistPrefs.readScreen(context), AssistPrefs.liveSees(context))) { set(Seeing.OFF); return }
         val now = clock(); val force = forced
         if (!throttle.due(now, force)) return

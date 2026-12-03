@@ -8,4 +8,21 @@
     <string name="answer_order_unavailable">%1$s has not answered the latest check from this phone; using the next device</string>
     <string name="answer_order_answering">%1$s is answering: %2$s.</string>
     <string name="answer_order_tied">Order has tied positions; using pairing order, then device id.</string>
+
+    <!-- Real-time seeing: the Live agent watches for something he named and speaks up the moment it sees it. -->
+    <string name="see_channel">Watching for you</string>
+    <string name="see_channel_desc">Shown while the agent can see your screen or camera</string>
+    <string name="see_notif_title">Watching your screen</string>
+    <string name="see_notif_watching">Looking for: %1$s</string>
+    <string name="see_notif_idle">Sharing your screen with the agent</string>
+    <string name="see_stop">Stop</string>
+    <string name="see_share_screen">Share screen</string>
+    <string name="see_share_camera">Use camera</string>
+    <string name="see_watching">Watching for %1$s</string>
+    <string name="see_watching_generic">Watching</string>
+    <string name="see_sharing_idle">Screen shared, watching nothing</string>
+    <string name="see_caught_once">Saw it once</string>
+    <string name="see_caught">Saw it %1$d times</string>
+    <string name="see_stop_watching">Stop watching</string>
+    <string name="see_need_screen">Share your screen and I will tell you the moment I see it</string>
 </resources>

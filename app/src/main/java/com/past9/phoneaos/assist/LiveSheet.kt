@@ -22,6 +22,8 @@ import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.ScreenShare
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -53,6 +55,11 @@ data class LiveActions(
     /** He picked which waiting question his words answer (the choice sheet), or closed it. */
     val onPickAsk: (CtxAsk, String) -> Unit = { _, _ -> },
     val onDismissChoice: () -> Unit = {},
+    /** Real-time seeing: he allowed (or wants to allow) the screen share, or the camera. */
+    val onShareScreen: () -> Unit = {},
+    val onShareCamera: () -> Unit = {},
+    /** One tap to stop watching and stop the share. */
+    val onWatchStop: () -> Unit = {},
 )
 
 object LiveWords {
@@ -73,7 +80,15 @@ object LiveWords {
  * It only draws [view]; the activity owns the session.
  */
 @Composable
-fun LiveSheetBody(view: LiveView, agentName: String, screen: ScreenLine?, actions: LiveActions, modifier: Modifier = Modifier) {
+fun LiveSheetBody(
+    view: LiveView,
+    agentName: String,
+    screen: ScreenLine?,
+    actions: LiveActions,
+    modifier: Modifier = Modifier,
+    /** Real-time seeing: armed ("watch for X"), sharing, or waiting on his OK to share. */
+    see: SeeView = SeeView(),
+) {
     val cs = MaterialTheme.colorScheme
     val speaking = view.phase == LivePhase.SPEAKING
     val minimiseDesc = stringResource(R.string.live_minimise); val endDesc = stringResource(R.string.voice_end)
@@ -96,6 +111,10 @@ fun LiveSheetBody(view: LiveView, agentName: String, screen: ScreenLine?, action
             }
         }
         Spacer(Modifier.height(14.dp))
+        if (view.phase != LivePhase.ERROR && (see.armed || see.sharing || see.needSource || see.problem.isNotBlank() || see.caught > 0)) {
+            SeeBar(see, actions)
+            Spacer(Modifier.height(12.dp))
+        }
         if (view.phase != LivePhase.ERROR) {
             ContextStrip(view.context, agentName)
             if (view.context != null && (view.context.asks.isNotEmpty() || view.context.agents.isNotEmpty())) Spacer(Modifier.height(12.dp))
@@ -176,6 +195,76 @@ fun LiveSheetBody(view: LiveView, agentName: String, screen: ScreenLine?, action
     }
     // More than one waiting question could take his words: a slide-up sheet, never a centred dialog.
     view.choice?.let { c -> AskChoiceSheet(c, agentName, onPick = { k -> actions.onPickAsk(k, c.answer) }, onDismiss = actions.onDismissChoice) }
+}
+
+/**
+ * Real-time seeing, said plainly and stoppable in one tap: a warm pill while something is being watched (with what, and
+ * how many times it has spoken up), a button when he still has to allow the share, and a quiet line when the screen is
+ * shared but nothing is being watched. Only the app's own tokens: a 20 dp radius, the scheme's container and label type.
+ */
+@Composable
+private fun SeeBar(see: SeeView, actions: LiveActions) {
+    val cs = MaterialTheme.colorScheme
+    val label = MaterialTheme.typography.labelLarge
+    val pulse = rememberInfiniteTransition(label = "see")
+    val dot by pulse.animateFloat(0.35f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "dot")
+
+    if (see.needSource) {
+        // He asked for something to be watched, but the screen (or camera) is not shared yet: only he can allow it.
+        Surface(shape = RoundedCornerShape(Radius.md), color = cs.primaryContainer, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 6.dp)) {
+                Text(
+                    stringResource(R.string.see_need_screen).let { if (see.source == SeeSource.CAMERA) it.replace("screen", "camera") else it },
+                    style = MaterialTheme.typography.bodyMedium, color = cs.onPrimaryContainer,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = if (see.source == SeeSource.CAMERA) actions.onShareCamera else actions.onShareScreen) {
+                        Icon(if (see.source == SeeSource.CAMERA) Icons.Rounded.PhotoCamera else Icons.Rounded.ScreenShare, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(if (see.source == SeeSource.CAMERA) R.string.see_share_camera else R.string.see_share_screen), style = label)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = actions.onWatchStop) { Text(stringResource(R.string.see_stop_watching), style = label, color = cs.onPrimaryContainer) }
+                }
+            }
+        }
+        return
+    }
+
+    if (!see.armed && see.sharing) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.ScreenShare, null, Modifier.size(16.dp), tint = cs.onSurfaceVariant)
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(R.string.see_sharing_idle), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = actions.onWatchStop) { Text(stringResource(R.string.see_stop), style = label, color = cs.error) }
+        }
+        return
+    }
+
+    if (!see.armed) {
+        if (see.problem.isBlank()) return
+        Text(see.problem, style = MaterialTheme.typography.labelMedium, color = cs.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        return
+    }
+
+    Surface(shape = RoundedCornerShape(Radius.md), color = cs.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(9.dp).alpha(dot).clip(CircleShape).background(if (see.source == SeeSource.CAMERA) cs.tertiary else cs.primary))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (see.condition.isNotBlank()) stringResource(R.string.see_watching, see.condition) else stringResource(R.string.see_watching_generic),
+                    style = MaterialTheme.typography.bodyMedium, color = cs.onSecondaryContainer, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                if (see.caught > 0) Text(
+                    if (see.caught == 1) stringResource(R.string.see_caught_once) else stringResource(R.string.see_caught, see.caught),
+                    style = MaterialTheme.typography.labelSmall, color = cs.onSecondaryContainer,
+                )
+            }
+            TextButton(onClick = actions.onWatchStop) { Text(stringResource(R.string.see_stop_watching), style = label, color = cs.onSecondaryContainer) }
+        }
+    }
 }
 
 @Composable

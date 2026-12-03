@@ -73,6 +73,8 @@ class LiveAssistant(
     private var startedAt = 0L
     private var frames: LiveFrames? = null
     @Volatile private var lastLoud = 0L
+    /** Whether the current model turn started from his voice. A turn that did not, while a watch is armed, is the catch. */
+    @Volatile private var turnHadInput = false
     private var lastChecked = ""
 
     val active: Boolean get() = !ended && (session != null || starting)
@@ -106,8 +108,13 @@ class LiveAssistant(
             renew = { kotlinx.coroutines.runBlocking { LiveToken.mint(context) as? LiveAuth.Token.Ok }?.url }) { e -> if (!ended) onEvent(e) }
         // Every setup (the first, and a fresh reconnect) is built from what is true then.
         val previous = LiveTruth.previousCall(LiveHistory.load(context))
-        live.systemFrom { LiveAssistCore.systemPrompt(name, g.settings.state.value.userName, linked(), core.context, previous) }
+        live.systemFrom {
+            LiveAssistCore.systemPrompt(name, g.settings.state.value.userName, linked(), core.context, previous) +
+                LiveAssistCore.watchBlock(SeeLive.watch.armed, SeeLive.watch.condition, SeeLive.watch.source, SeeLive.watch.caught)
+        }
         session = live
+        // Real-time seeing: the frames of the screen (or camera) go into THIS session, and stop when it ends.
+        SeeLive.bind { session }
         core.manual(live.tune.waitForMe)
         // The microphone and speaker open now, in parallel with the token: nothing he says is lost.
         val am = context.getSystemService(AudioManager::class.java)
@@ -263,9 +270,14 @@ class LiveAssistant(
                 if (frames == null) frames = LiveFrames(context, scope, { session }, { s -> core.seeing(s); push() }, { tell(it) }, clock).also { it.start() }
             }
             is LiveSession.Event.Level -> if (e.mine) userLevel(e.value) else if (core.level(e.value)) push()
-            is LiveSession.Event.Transcript -> { core.caption(e.who, e.text); streamTurns(false); push() }
+            is LiveSession.Event.Transcript -> {
+                if (e.who == "in") turnHadInput = true
+                // Speaking with nothing said to it: that is the watch doing its job, and the sheet counts it.
+                else if (SeeLive.watch.armed && !turnHadInput) SeeLive.spoke()
+                core.caption(e.who, e.text); streamTurns(false); push()
+            }
             is LiveSession.Event.Speaking -> {
-                if (!e.on) streamTurns(true)
+                if (!e.on) { streamTurns(true); turnHadInput = false }
                 if (!e.on) Log.i(TAG, "turn: you=\"${core.current.you.take(160)}\" agent=\"${core.current.agent.take(160)}\"")
                 // The voice must never state an outcome the agent did not report: caught here, corrected out loud.
                 if (!e.on) core.current.agent.takeIf { it.isNotBlank() && it != lastChecked }?.let { said ->
@@ -339,6 +351,8 @@ class LiveAssistant(
             return
         }
         if (e.name == LiveAssistCore.ANSWER_ASK) { answerAsk(e); return }
+        if (e.name == LiveAssistCore.WATCH) { watchFor(e); return }
+        if (e.name == LiveAssistCore.UNWATCH) { unwatch(e); return }
         if (e.name != LiveAssistCore.TOOL) { result(e, JSONObject().put("error", "unknown tool")); return }
         val request = e.args.optString("request").trim()
         if (request.isEmpty()) { result(e, JSONObject().put("error", "Nothing to do: say what the job is.")); return }
@@ -401,6 +415,39 @@ class LiveAssistant(
         return File(dir, "live-${clock()}.jpg").also { it.writeBytes(jpeg) }.absolutePath
     }
 
+    /**
+     * "Tell me when you see X": arms the watch and says what the model should do about it. The pictures then arrive by
+     * themselves at the rate the governor allows, and proactive video lets the model speak the moment one matches.
+     */
+    private fun watchFor(e: LiveSession.Event.ToolCall) {
+        val what = e.args.optString("what").trim()
+        if (what.isEmpty()) {
+            result(e, JSONObject().put("error", "Nothing to watch for. Ask them in one short line what to look out for."))
+            return
+        }
+        val source = if (e.args.optString("source").equals("camera", true)) SeeSource.CAMERA else SeeSource.SCREEN
+        when (val a = SeeLive.arm(context, what, source)) {
+            null -> result(e, JSONObject().put("error", "Could not start watching. Tell them plainly."))
+            is SeeLive.Arm.On -> {
+                Log.i(TAG, "watching for \"$what\" on ${a.source}")
+                result(e, JSONObject().put("watching", what).put("source", a.source.name.lowercase())
+                    .put("note", "Watching now. Say ONE short line that you will tell them the moment you see it, then stay completely silent until you do. Do not describe anything else."))
+            }
+            is SeeLive.Arm.Need -> {
+                Log.i(TAG, "watching for \"$what\" but nothing is shared yet")
+                result(e, JSONObject().put("watching", what).put("sharing", false)
+                    .put("need", if (source == SeeSource.SCREEN) "screen_share" else "camera")
+                    .put("note", "Not watching yet: nothing is being shared, and only they can allow it. The sheet now shows one button for it. Say ONE short line like \"Tap Share screen and I'll tell you the moment I see it.\" Nothing is being watched until they do."))
+            }
+        }
+    }
+
+    private fun unwatch(e: LiveSession.Event.ToolCall) {
+        val was = SeeLive.stop(SeeStop.SAID_STOP, context)
+        result(e, JSONObject().put("watching", false).put("was", was)
+            .put("note", if (was) "Stopped. Say one short line that you have stopped watching." else "Nothing was being watched. Say nothing about it unless they asked."))
+    }
+
     private fun result(e: LiveSession.Event.ToolCall, body: JSONObject) {
         Log.i(TAG, "tool result ${e.name}: ${body.toString().take(300)}")
         session?.sendToolResult(e.id, e.name, body)
@@ -432,6 +479,9 @@ class LiveAssistant(
         ended = true
         watch?.cancel(); noteJob?.cancel(); ctxJob?.cancel()
         frames?.stop(); frames = null
+        // Seeing goes with the call: the share is taken down and no frame is ever sent to a dead session.
+        runCatching { SeeLive.stopCapture(SeeStop.SHEET_CLOSED) }
+        SeeLive.unbind()
         runCatching { session?.stop() }
         session = null
         // A hand-off may still be out: its later reply is notified and read at the start of the next call.

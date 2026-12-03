@@ -347,6 +347,12 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
         const val PLAY_MEDIA = "play_media"
         const val MEDIA_CONTROL = "media_control"
 
+        /** Watching for something he named: the model keeps its eyes open and speaks the moment it sees it. */
+        const val WATCH = "watch_for"
+
+        /** He wants it to stop watching. */
+        const val UNWATCH = "stop_watching"
+
         /** Live's instructions. The name comes from settings; nothing here is about one person. */
         fun systemPrompt(agentName: String, userName: String, linked: Boolean, context: AssistContext? = null, previousCall: String = ""): String {
             val who = userName.ifBlank { "the user" }
@@ -380,6 +386,26 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
             return "\n\n" + context.prompt() + fresh + (if (route.isEmpty()) "" else "\n" + route) + aim
         }
 
+        /**
+         * What the voice is told about watching, and how to behave while it is. Only the BEHAVIOUR is here: the frames, the
+         * rate and the stop paths are the client's ([SeeLive], [SeeGovernor], [WatchState]).
+         *
+         * Why it is written this way: proactive video makes the model speak ON ITS OWN when a frame looks worth it. That is
+         * only useful if it also knows what it is looking for and when to keep quiet, so this block is the whole "watch
+         * for" behaviour: confirm once, then silence until the thing appears, then one short line, then quiet again.
+         */
+        fun watchBlock(watching: Boolean, condition: String, source: SeeSource, caught: Int): String {
+            if (!watching) return "\n\nWatching for something: they can ask you to keep an eye out for something while they scroll or look around, and be told the moment you see it (\"tell me when you see a red button\"). Call " + WATCH + " with what to watch for, in their own words; it stays on until they stop it. Never describe the screen instead of watching it."
+            val where = if (source == SeeSource.CAMERA) "through the camera" else "on the screen"
+            val again = if (caught > 0) " You have already told them once for this one." else ""
+            return "\n\nYOU ARE WATCHING FOR: \"" + condition + "\", " + where + ". They asked once, so keep watching and tell them the moment you see it; do not wait to be asked again." + again +
+                "\n- The moment a picture shows it: say it in ONE short line, plainly (\"There is the red button.\"), then stop talking. Never ask whether they see it, never describe anything else." +
+                "\n- Until then stay completely silent. Do not narrate the pictures, do not say you are still looking, do not comment on anything else on screen, however much it changes." +
+                "\n- Once you have said it, stay quiet about it unless it goes away and comes back, or they ask. Do not repeat it every picture." +
+                "\n- It is off if you are not sure. Never say you saw something you did not; wait for a clearer picture." +
+                "\n- If they say stop, never mind or that is enough, or they ask you to watch for something else, call " + UNWATCH + " first (or " + WATCH + " again with the new thing), and answer in one short line."
+        }
+
         /** The one tool Live has. */
         fun tools(): JSONArray = JSONArray().put(JSONObject().put("functionDeclarations", JSONArray()
             .put(JSONObject().put("name", TOOL)
@@ -410,6 +436,16 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
                     .put("action", JSONObject().put("type", "STRING").put("description", "play, pause, next, previous or now_playing"))
                     .put("app", JSONObject().put("type", "STRING").put("description", "Only when they name an app")))
                     .put("required", JSONArray().put("action"))))))
+            .put(JSONObject().put("name", WATCH)
+                .put("description", "Start watching for something and tell the user the moment it appears, without being asked again. Use it when they ask you to watch for, look out for, tell them when you see, or let them know once something is on the screen or in front of the camera. The pictures keep coming by themselves: you do not ask again and you do not narrate them.")
+                .put("parameters", JSONObject().put("type", "OBJECT").put("properties", JSONObject()
+                    .put("what", JSONObject().put("type", "STRING").put("description", "What to watch for, in their own words and as precisely as they said it (a red button, the words Payment failed, the petrol light). Keep every word they used."))
+                    .put("source", JSONObject().put("type", "STRING").put("description", "screen (default) to watch what is on their screen, camera to watch through the camera.")))
+                    .put("required", JSONArray().put("what"))))
+            .put(JSONObject().put("name", UNWATCH)
+                .put("description", "Stop watching for something: they said stop, never mind or that is enough, or they asked you to watch for something else.")
+                .put("parameters", JSONObject().put("type", "OBJECT").put("properties", JSONObject())))
+
 
         /** What the user said, ready for the agent: the request and the voice's notes, then the usual sheet note and screen. */
         fun message(request: String, context: String, source: String, screen: ScreenContext?, spoken: String = ""): String =

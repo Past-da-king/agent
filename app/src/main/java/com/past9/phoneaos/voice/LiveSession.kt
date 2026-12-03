@@ -74,6 +74,12 @@ class LiveSession(
         /** [code] is the WebSocket close code when the server closed it (0 when not known). */
         data class Closed(val reason: String, val code: Int = 0) : Event()
         data class Failed(val error: String) : Event()
+        /**
+         * How far the server has got with what it is doing: [status] is IN_PROGRESS while it is still working (including
+         * background reasoning, which is what a proactive answer looks like before it speaks) and IDLE when it has
+         * finished. Arrives with turnComplete (serverContent.interactionStatus).
+         */
+        data class Interaction(val status: String) : Event()
     }
 
     private val http = OkHttpClient.Builder()
@@ -89,6 +95,8 @@ class LiveSession(
     /** Other sound steps aside for the call and comes back after (see [MediaHold]). Given by the caller, or made on first use. */
     @Volatile private var media: MediaHold? = null
     private val running = AtomicBoolean(false)
+    /** Every video frame that really went out (see [videoFrames]). */
+    private val framesSent = java.util.concurrent.atomic.AtomicInteger(0)
     private val ready = AtomicBoolean(false)
     private val micOpen = AtomicBoolean(false)
     @Volatile private var muted = false
@@ -108,6 +116,11 @@ class LiveSession(
     @Volatile private var everReady = false
     /** Turned off if this model rejects the turn-taking or vocabulary fields, so a call still starts with the server's defaults. */
     @Volatile private var tuneFields = true
+    /**
+     * Proactive watching (`proactivity` + the turn coverage frames need), on for a call. Turned off if a model refuses
+     * those fields, so a phone on an older model still gets a call. See [LiveProactive].
+     */
+    @Volatile private var proactiveFields = true
     /** Tries before the first setup completes: one quick retry, two when a refused field was just dropped. */
     @Volatile private var maxFirstRetries = 1
 
@@ -255,10 +268,13 @@ class LiveSession(
                 Log.i(TAG, "socket closed $code $reason")
                 // 1007: this model refused a setup field. Try once more without the resumption fields.
                 // First the turn-taking and vocabulary fields go (the call still works with the server's defaults), then resumption.
-                if (code == 1007 && !ready.get() && (tuneFields || resumeFields)) {
-                    if (tuneFields) tuneFields = false else { resumeFields = false; resumeHandle = null }
+                if (code == 1007 && !ready.get() && (proactiveFields || tuneFields || resumeFields)) {
+                    // The newest fields go first: proactive watching, then turn-taking, then resumption. A call is worth
+                    // more than any one of them, so the session always ends up with the most it is allowed.
+                    if (proactiveFields) proactiveFields = false
+                    else if (tuneFields) tuneFields = false else { resumeFields = false; resumeHandle = null }
                     maxFirstRetries = 2
-                    Log.w(TAG, "setup refused ($reason): retrying with ${if (!tuneFields && resumeFields) "default turn-taking" else "no resumption"}")
+                    Log.w(TAG, "setup refused ($reason): retrying with ${if (!proactiveFields) "no proactive fields" else if (!tuneFields && resumeFields) "default turn-taking" else "no resumption"}")
                     if (tryReconnect("setup refused: $reason")) return
                 }
                 if (!tryReconnect("closed $code $reason")) {
@@ -310,7 +326,8 @@ class LiveSession(
         return sendClient(text, false)
     }
 
-    private fun setupMessage(): JSONObject {
+    /** The setup frame this session would send (internal so a test can read the exact wire shape). */
+    internal fun setupMessage(): JSONObject {
         // AUDIO even for dictation. The live model REFUSES text-only:
         //   1007 The requested combination of response modalities (TEXT) is not supported by the
         //   model. models/gemini-3.1-flash-live-preview
@@ -340,6 +357,13 @@ class LiveSession(
             .put("realtimeInputConfig", if (dictation || !tuneFields) JSONObject().put("automaticActivityDetection", JSONObject()) else tune.realtimeInputConfig())
         // Only the call needs to hear ITSELF back; dictation only ever wants his own words.
         if (!dictation) setup.put("outputAudioTranscription", JSONObject())
+        // Proactive watching: the model speaks unprompted when a frame matches what it was told to watch for. Set on
+        // every call and harmless when no frames flow (it costs nothing until a frame arrives): the turn coverage is what
+        // "the model's turn includes all video" means, and proactiveVideo is what lets a frame start a turn by itself.
+        if (!dictation && proactiveFields) {
+            setup.put("proactivity", LiveProactive.json(LiveProactive.supportsVideo(model)))
+            if (tuneFields) setup.getJSONObject("realtimeInputConfig").put("turnCoverage", tune.turnCoverage)
+        }
         if (tools != null && !dictation) setup.put("tools", tools)
         if (resumable && resumeFields) {
             setup.put("sessionResumption", JSONObject().apply { resumeHandle?.let { put("handle", it) } })
@@ -421,6 +445,8 @@ class LiveSession(
                     }
                 }
             }
+            sc.optString("interactionStatus").takeIf { it.isNotBlank() && it != "INTERACTION_STATUS_UNSPECIFIED" }
+                ?.let { onEvent(Event.Interaction(it)) }
             if (sc.optBoolean("turnComplete")) hold.model(false, System.currentTimeMillis())
             if (sc.optBoolean("turnComplete") || sc.optBoolean("generationComplete")) {
                 val q = speaker
@@ -463,6 +489,28 @@ class LiveSession(
             ).toString()
         )
     }
+
+    /**
+     * One video frame for the model to watch: `realtimeInput.video`, a JPEG. The Live API takes at most ONE frame a
+     * second (https://ai.google.dev/gemini-api/docs/live-api/capabilities#send-video), so the caller's governor is what
+     * decides the rate; this only refuses to send when the socket is not there.
+     *
+     * False when nothing went (not connected, or the socket refused it), so a caller can count what really got out.
+     */
+    fun sendVideo(base64: String, mimeType: String = "image/jpeg"): Boolean {
+        if (!ready.get() || base64.isEmpty()) return false
+        val ok = ws?.send(
+            JSONObject().put(
+                "realtimeInput",
+                JSONObject().put("video", JSONObject().put("data", base64).put("mimeType", mimeType))
+            ).toString()
+        ) == true
+        if (ok) framesSent.incrementAndGet()
+        return ok
+    }
+
+    /** Video frames this session has actually put on the wire, for the stats the watch bar shows. */
+    fun videoFrames(): Int = framesSent.get()
 
     /**
      * Stop LISTENING without ending the session — for when he is talking to someone else in the room
