@@ -144,3 +144,17 @@ assistant sheet with "Live voice in the assistant" off had no way into Live at a
 - Live's own tools (`LiveTools`): look_at_screen, location, notifications, read a page, open a link or app.
 - Screen control (`LiveScreen`): the agents' background-screen tools, same gates, never passwords, hand over after 3 failures.
 - `hand_to_agent` is answered at once and delivered behind the voice, waiting for the link when it is reconnecting.
+
+## Live speaks (0.15.92)
+
+Live is a voice window onto the same main chat. This replaces the earlier "quiet unless asked" rules. One path
+(`LiveHost` > `LiveAssistant`) serves the sheet, the assistant-triggered call and the bubble or overlay.
+
+- Every new main-chat message of the agent's is read out once, by its row id, in order, at the next pause: the answer
+  to something he asked (voice or typed) in full, anything else short. No filtering by what it says.
+- What he types during the call goes into the call as his turn; the main agent answers and Live reads it out.
+- Kept quiet: screen frames and Listen-with-me audio unless he asks (or a watch is armed). Approvals stay on their card.
+- His voice cuts it off, and nothing is sent over him. Loud noise with no words holds news back 8 s at most.
+- `Insist`: his words, or an update, that get no sound and no tool call are put to the model once more
+  (proactive audio lets it stay silent and gemini-4-live cannot turn that off).
+- The call stays open while the main agent is working, up to 10 quiet minutes.

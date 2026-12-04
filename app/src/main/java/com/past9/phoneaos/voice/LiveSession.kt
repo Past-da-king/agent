@@ -144,7 +144,9 @@ class LiveSession(
     @Volatile var tune: LiveTuning = tuning
 
     /** Anything meant for the model waits here while he is speaking (see [TurnHold]). */
-    private val hold = TurnHold()
+    private val hold = TurnHold(noiseHoldMs = NOISE_HOLD_MS, limit = 40)
+    /** The assistant's call (it shares the audio): what he says is answered and what he is told is said. See [Insist]. */
+    private val insist: Insist? = if (shareAudio && !dictation) Insist() else null
     private val flusher = AtomicBoolean(false)
     private val manual: Boolean get() = tune.waitForMe && !dictation
 
@@ -175,9 +177,21 @@ class LiveSession(
                 runCatching { Thread.sleep(250) }
                 if (!ready.get()) continue
                 if (manual && turnOpen) { hold.voice(System.currentTimeMillis()); continue }
-                hold.due(System.currentTimeMillis()).forEach { sendClient(it.text, it.turnComplete) }
+                // Notes first, then everything to be said as ONE turn: a second completed turn would cut off the answer to the first.
+                val (spoken, notes) = hold.due(System.currentTimeMillis()).partition { it.turnComplete }
+                notes.forEach { sendClient(it.text, false) }
+                if (spoken.isNotEmpty()) say(spoken.joinToString("\n\n") { it.text })
+                insist?.due(System.currentTimeMillis(), hold.modelBusy || agentSpeaking)?.let { again -> Log.i(TAG, "no answer, asking again"); hold.asked(System.currentTimeMillis()); sendClient(again, true) }
             }
         }
+    }
+
+    /** A turn the model is to say out loud. */
+    private fun say(text: String) {
+        val now = System.currentTimeMillis()
+        hold.asked(now)
+        insist?.told(text, now)
+        sendClient(text, true)
     }
 
     private fun sendClient(text: String, turnComplete: Boolean): Boolean {
@@ -337,8 +351,8 @@ class LiveSession(
      * Gives the model something to know, with no answer asked for: a client turn with turnComplete false. It sits in the
      * conversation and the model uses it on the next thing the user says. False when the line is not up yet.
      */
-    fun note(text: String): Boolean {
-        if (!ready.get()) return false
+    fun note(text: String, keep: Boolean = false): Boolean {
+        if (!ready.get()) { if (keep) hold.keep(text, false, System.currentTimeMillis()); return keep }
         if (hold.offer(text, false, System.currentTimeMillis())) return true
         return sendClient(text, false)
     }
@@ -435,6 +449,7 @@ class LiveSession(
                 return
             }
             m.optJSONObject("toolCall")?.let { tc ->
+                insist?.answered(System.currentTimeMillis())
                 val calls = tc.optJSONArray("functionCalls") ?: JSONArray()
                 for (i in 0 until calls.length()) {
                     val c = calls.optJSONObject(i) ?: continue
@@ -462,7 +477,7 @@ class LiveSession(
                 else { runCatching { track?.pause(); track?.flush(); track?.play() }; onEvent(Event.Speaking(false)) }
             }
             sc.optJSONObject("inputTranscription")?.optString("text")?.takeIf { it.isNotBlank() }
-                ?.let { onEvent(Event.Transcript("in", it)) }
+                ?.let { insist?.heard(it, System.currentTimeMillis()); hold.words(System.currentTimeMillis()); hold.asked(System.currentTimeMillis()); onEvent(Event.Transcript("in", it)) }
             sc.optJSONObject("outputTranscription")?.optString("text")?.takeIf { it.isNotBlank() }
                 ?.let { onEvent(Event.Transcript("out", it)) }
 
@@ -471,6 +486,7 @@ class LiveSession(
                 // The model is mid-answer: anything meant for it waits (a client turn would cut in on it).
                 hold.model(true, System.currentTimeMillis())
                 if (speaker == null) onEvent(Event.Speaking(true))
+                if ((0 until parts.length()).any { parts.optJSONObject(it)?.has("inlineData") == true }) insist?.answered(System.currentTimeMillis())
                 for (i in 0 until parts.length()) {
                     val data = parts.optJSONObject(i)?.optJSONObject("inlineData")?.optString("data")
                     if (!data.isNullOrEmpty()) {
@@ -484,7 +500,7 @@ class LiveSession(
             }
             sc.optString("interactionStatus").takeIf { it.isNotBlank() && it != "INTERACTION_STATUS_UNSPECIFIED" }
                 ?.let { onEvent(Event.Interaction(it)) }
-            if (sc.optBoolean("turnComplete")) hold.model(false, System.currentTimeMillis())
+            if (sc.optBoolean("turnComplete")) { hold.model(false, System.currentTimeMillis()); insist?.turnOver(System.currentTimeMillis()) }
             if (sc.optBoolean("turnComplete") || sc.optBoolean("generationComplete")) {
                 val q = speaker
                 if (q != null) q.turnComplete() else onEvent(Event.Speaking(false))
@@ -497,8 +513,9 @@ class LiveSession(
     /** Send a text turn as if the operator had said it — used to deliver the agent's briefing. */
     override fun announce(text: String) {
         // Never while he is mid-sentence: a completed client turn makes the model answer at once, on top of him.
+        if (!ready.get()) { hold.keep(text, true, System.currentTimeMillis()); return }
         if (hold.offer(text, true, System.currentTimeMillis())) return
-        sendClient(text, true)
+        say(text)
     }
 
     override fun sendToolResult(id: String, name: String, result: JSONObject) {
@@ -773,6 +790,8 @@ class LiveSession(
         private const val MAX_PRE_CHUNKS = 100
         /** How loud a microphone chunk must be to count as him speaking (same scale as [loudness]). */
         private const val HOLD_LOUD = 0.25f
+        /** The longest a loud room keeps news from being said. */
+        private const val NOISE_HOLD_MS = 8_000L
         private const val ACTIVITY_START = "{\"realtimeInput\":{\"activityStart\":{}}}"
         private const val ACTIVITY_END = "{\"realtimeInput\":{\"activityEnd\":{}}}"
 
