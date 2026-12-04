@@ -9,10 +9,10 @@ input. Settings > Default assistant > "Live voice in the assistant" (off by defa
 - **Looks at the screen only when asked** (0.15.89). Nothing is streamed: a picture or sound arriving on its own makes
   the model talk about it. `look_at_screen` takes one picture through the assistant path and it is read with that tool's
   answer. Needs "Let the assistant read the screen"; never a money app or a protected window.
-- **Listened sound never starts a turn** (`MicGate`): with "Listen with me" on, only a voice clearly above the room
-  reaches the model, the rest is sent as silence. It keeps the last 12 s of playback and sends it right after he
-  speaks. Android's screen-capture pop-up is skipped through Shizuku (`ProjectionConsent`), else the consent is held
-  until midnight (Android may drop it sooner, for example on screen lock).
+- **Share audio never touches the microphone** (0.15.90): with "Listen with me" on, every mic chunk still goes to Live
+  untouched, from its own AudioRecord. The captured playback is never streamed: the last 12 s of it follows right after
+  he stops speaking (`MicGate` only notices when that is). Off ends the recording and the screen-capture consent at
+  once. Android's screen-capture pop-up is skipped through Shizuku (`ProjectionConsent`), else it asks again.
 - One tool, `hand_to_agent {request, context, include_screen?}`. The words on screen go with a hand-off; the picture only
   when `include_screen` is true.
 - Long sessions: `sessionResumption` and `contextWindowCompression` (slidingWindow) are on in the setup. The latest

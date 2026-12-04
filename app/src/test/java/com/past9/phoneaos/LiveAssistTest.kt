@@ -42,7 +42,7 @@ class LiveAssistTest {
         // Quick questions are Live's own; it never refuses; it never approves for the user.
         assertTrue(p.contains("Answer quick questions yourself"))
         assertTrue(p.contains("NEVER say you can't"))
-        assertTrue(p.contains("Never approve for them"))
+        assertTrue(p.contains("never approve for them"))
     }
 
     @Test fun theHandOffGoesToTheAgentWithTheSheetNoteAndTheRequest() {
@@ -109,8 +109,8 @@ class LiveAssistTest {
         val c = core(); c.connected(); c.handOff("Email the invoice", 1)
         val card = row(8, "question", "APPROVAL|Send the invoice to Sam|Invoice 12 attached", JSONObject().put("options", JSONArray(listOf("Approve", "Decline"))))
         val told = c.rows(listOf(row(1, "user", "x"), card), false)
-        assertEquals(1, told.size)
-        assertTrue(told[0].contains("OK")); assertTrue(told[0].contains("Do not approve it yourself"))
+        // An approval is never read out (0.15.89): the card alone.
+        assertTrue(told.isEmpty())
         assertEquals(LivePhase.NEEDS_YOU, c.current.phase)
         assertEquals(8L, c.current.card?.id)
         // The same card is not announced twice.

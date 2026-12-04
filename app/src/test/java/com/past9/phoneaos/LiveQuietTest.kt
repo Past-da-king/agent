@@ -26,36 +26,40 @@ class LiveQuietTest {
     }
     private val leak = chunk(500)
     private val voice = chunk(6000)
-    private fun silent(b: ByteArray) = b.all { it.toInt() == 0 }
 
-    @Test fun listeningAudioAloneNeverReachesTheModel() {
+    @Test fun theMicrophoneKeepsFlowingUntouchedWhileShareAudioCaptures() {
         val s = session(); val mix = PlaybackMix()
-        val sent = ArrayList<ByteArray>()
+        val quiet = chunk(100)
+        // From the very first chunk, quiet speech included, with the video loud in the capture and leaking into the mic.
+        (listOf(quiet, quiet) + List(20) { leak } + List(20) { quiet } + List(10) { voice }).forEach { mic ->
+            mix.offer(chunk(9000), 3200)
+            assertTrue(s.outgoing(mic, mix, true).first().contentEquals(mic))
+        }
+    }
+
+    @Test fun listenedSoundIsNeverStreamedOnItsOwn() {
+        val s = session(); val mix = PlaybackMix()
         repeat(600) {
             mix.offer(chunk(9000), 3200)
-            // The video also leaks from the speaker into the microphone, loud and quiet by turns.
-            sent += s.outgoing(if (it % 7 == 0) chunk(900) else leak, mix, true)
+            assertEquals(1, s.outgoing(leak, mix, true).size)
         }
-        assertEquals(600, sent.size)
-        assertTrue("a minute of video: nothing but silence goes", sent.all(::silent))
     }
 
-    @Test fun aVideoThatStartsSuddenlyDoesNotOpenTheMicrophone() {
-        val s = session()
-        assertTrue((1..100).flatMap { s.outgoing(chunk(3000), null, true) }.all(::silent))
-    }
-
-    @Test fun hisVoiceGoesThroughAndWhatWasPlayingFollowsItInTheSameTurn() {
+    @Test fun whatWasPlayingFollowsHisVoiceInTheSameTurn() {
         val s = session(); val mix = PlaybackMix()
         repeat(30) { s.outgoing(leak, mix, true) }
         mix.offer(chunk(1234), 3200)
-        val sent = ArrayList<ByteArray>()
-        repeat(10) { sent += s.outgoing(voice, mix, true) }
-        assertTrue(sent.any { it.contentEquals(voice) })
-        assertTrue("nothing of the video while he is still talking", sent.none { it.contentEquals(chunk(1234)) })
+        val during = (1..10).flatMap { s.outgoing(voice, mix, true) }
+        assertTrue("nothing of the video while he is still talking", during.size == 10 && during.all { it.contentEquals(voice) })
         val after = (1..12).flatMap { s.outgoing(leak, mix, true) }
         assertEquals(1, after.count { it.contentEquals(chunk(1234)) })
-        assertTrue("then silence again, so his turn ends", silent(after.last()))
+        assertEquals(13, after.size)
+    }
+
+    @Test fun shareAudioOffIsOffAtOnce() {
+        ListenService.state.value = true
+        ListenService.stop(org.robolectric.RuntimeEnvironment.getApplication())
+        assertTrue(!ListenService.on.value)
     }
 
     @Test fun withNothingElsePlayingTheMicrophoneIsUntouched() {
@@ -80,7 +84,5 @@ class LiveQuietTest {
 
     @Test fun theProjectionPopUpIsAllowedForThisAppOnly() {
         assertEquals("appops set com.example.app PROJECT_MEDIA allow", ProjectionConsent.command("com.example.app").joinToString(" "))
-        val day = 24 * 3_600_000L
-        assertTrue(ListenService.untilMidnight(System.currentTimeMillis()) in 1..day + 3_600_000L)
     }
 }

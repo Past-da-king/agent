@@ -91,10 +91,9 @@ class AssistActivity : ComponentActivity() {
     }
     private var pendingMinimise = false
 
-    /** "Listen with me". Android's own pop-up is skipped when it can be, and never asked again while the consent is held. */
+    /** "Listen with me". Android's own pop-up is skipped when it can be. */
     private fun listenSwitch(on: Boolean) {
-        if (!on) { ListenService.pause(this); return }
-        if (ListenService.ready) { ListenService.resume(this); return }
+        if (!on) { ListenService.stop(this); return }
         lifecycleScope.launch {
             ProjectionConsent.ensure(this@AssistActivity)
             askingPermission = true

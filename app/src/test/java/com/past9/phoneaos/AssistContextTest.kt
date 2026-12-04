@@ -228,7 +228,8 @@ class AssistContextTest {
         core.primed(working)
         val done = LiveCards.card(JSONObject().put("id", "h1").put("label", "Report").put("state", "done").put("endedAt", now - 1000).put("done", "Report is ready"))!!
         val told = core.contextChanged(build(emptyList(), listOf(done)))
-        assertEquals(1, told.size); assertTrue(told[0].contains("Report finished: Report is ready"))
+        // A finished agent is never a turn: the voice learns it from the quiet context update (0.15.89).
+        assertTrue(told.isEmpty())
         assertTrue(core.contextChanged(build(emptyList(), listOf(done))).isEmpty())
     }
 

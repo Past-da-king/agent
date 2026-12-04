@@ -674,8 +674,9 @@ class LiveSession(
                     // Wait-for-me: nothing is sent between his taps, so nothing can end his turn early.
                     if (manual && !turnOpen) continue
                     val other = shareAudio && !agentSpeaking && mix != null
-                    outgoing(buf.copyOf(n), mix, other).forEach { pcm ->
-                        heard(pcm, pcm.size)
+                    outgoing(buf.copyOf(n), mix, other).forEachIndexed { i, pcm ->
+                        // Only his microphone counts as him talking, not the recording that follows it.
+                        if (i == 0) heard(pcm, pcm.size)
                         // Not ready yet (still connecting, or reconnecting): kept in order, sent when it is.
                         gate.submit(audioMessage(pcm, pcm.size)) { ws?.send(it); LiveTiming.mark("first_mic_chunk_sent") }
                     }
@@ -688,16 +689,15 @@ class LiveSession(
     }
 
     /**
-     * What one microphone chunk puts on the wire: the chunk itself, so Gemini hears him and he can interrupt it. Only
-     * with "Listen with me" on (and the agent silent) only his voice goes (the rest is silence), and what "Listen with me" kept follows right after he stops,
-     * inside the same turn: playing sound on its own never reaches the model, so it can never be answered.
+     * What one microphone chunk puts on the wire: ALWAYS the chunk itself, untouched, so Live hears him whatever else is
+     * on. With "Listen with me" on, what it kept follows right after he stops, inside the same turn: playing sound is
+     * never streamed on its own.
      */
     internal fun outgoing(chunk: ByteArray, mix: PlaybackMix?, otherSound: Boolean): List<ByteArray> {
         // Wait-for-me: his taps are the turn, so what was playing may go with it.
         if (manual) return listOf(chunk) + mix?.take().orEmpty()
         if (!otherSound) { micGate.reset(); return listOf(chunk) }
-        val out = micGate.offer(chunk, loudness(chunk, chunk.size))
-        return if (out.ended) out.send + mix?.take().orEmpty() else out.send
+        return if (micGate.ended(loudness(chunk, chunk.size))) listOf(chunk) + mix?.take().orEmpty() else listOf(chunk)
     }
 
     /** Set by openAudio so stop() can put the device back the way it found it. */

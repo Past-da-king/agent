@@ -11,7 +11,7 @@ import kotlinx.coroutines.withContext
 /**
  * Android's "share your screen" pop-up, answered once for good. With Shizuku running, the shell allows this app's
  * PROJECT_MEDIA app-op, and Android then hands out the capture without showing the pop-up. The app-op stays after
- * Shizuku stops. Without it the pop-up cannot be skipped, so [ListenService] keeps the one consent for the day.
+ * Shizuku stops. Without it the pop-up cannot be skipped.
  */
 object ProjectionConsent {
     private const val OP = "android:project_media"
