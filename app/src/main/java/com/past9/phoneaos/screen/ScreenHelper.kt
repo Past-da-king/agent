@@ -106,6 +106,15 @@ object ScreenStarter {
     fun shizukuGranted(): Boolean = runCatching { rikka.shizuku.Shizuku.pingBinder() && rikka.shizuku.Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED }.getOrDefault(false)
     fun shizukuAsk() { runCatching { if (rikka.shizuku.Shizuku.pingBinder()) rikka.shizuku.Shizuku.requestPermission(SHIZUKU_REQUEST) } }
 
+    /** One command as the shell user, through Shizuku. Throws when Shizuku cannot run it; the exit code otherwise. */
+    fun shizukuExec(vararg cmd: String): Int {
+        val m = rikka.shizuku.Shizuku::class.java.getDeclaredMethod("newProcess", Array<String>::class.java, Array<String>::class.java, String::class.java)
+        m.isAccessible = true
+        val p = m.invoke(null, arrayOf(*cmd), null, null) as Process
+        runCatching { p.inputStream.readBytes() }
+        return p.waitFor()
+    }
+
     /** Run the start script through Shizuku. Null when it ran; otherwise why not. */
     fun startWithShizuku(context: Context): String? {
         if (!shizukuRunning()) return if (shizukuInstalled(context)) "Shizuku is installed but not started" else "Shizuku is not installed"

@@ -91,6 +91,16 @@ class AssistActivity : ComponentActivity() {
     }
     private var pendingMinimise = false
 
+    /** "Listen with me". Android's own pop-up is skipped when it can be. */
+    private fun listenSwitch(on: Boolean) {
+        if (!on) { ListenService.stop(this); return }
+        lifecycleScope.launch {
+            ProjectionConsent.ensure(this@AssistActivity)
+            askingPermission = true
+            runCatching { listenConsent.launch(ListenService.consentIntent(this@AssistActivity)) }
+        }
+    }
+
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         askingPermission = false
         if (granted && liveMode) startLive()
@@ -358,12 +368,12 @@ class AssistActivity : ComponentActivity() {
                             onMute = { m -> LiveHost.mute(m) },
                             onTurn = { LiveHost.turn() },
                             onMinimise = { minimise() },
-                            onListen = { on -> if (on) { askingPermission = true; runCatching { listenConsent.launch(ListenService.consentIntent(this@AssistActivity)) } } else ListenService.stop(this@AssistActivity) },
+                            onListen = { on -> listenSwitch(on) },
                             onOpenApp = { openApp() },
                             onAnswer = { id, option -> g.runtime.answer(id, option) },
                             onPickAsk = { k, a -> LiveHost.pickAsk(k, a) },
                             onDismissChoice = { LiveHost.dismissChoice() },
-                            onShareScreen = { runCatching { shareScreen.launch(SeeLive.screenConsentIntent(this@AssistActivity)) } },
+                            onShareScreen = { lifecycleScope.launch { ProjectionConsent.ensure(this@AssistActivity); runCatching { shareScreen.launch(SeeLive.screenConsentIntent(this@AssistActivity)) } } },
                             onShareCamera = { runCatching { SeeService.camera(this@AssistActivity) } },
                             onWatchStop = { SeeLive.stop(SeeStop.SAID_STOP, this@AssistActivity) },
                         ), see = see)

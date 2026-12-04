@@ -31,24 +31,43 @@ import kotlin.concurrent.thread
 /**
  * "Listen with me": captures what OTHER apps are playing (media, games) with AudioPlaybackCapture, under the screen
  * capture consent. Calls cannot be captured, and an app may refuse. Nothing is stored. The agent's own voice is not
- * captured (it is declared as the assistant, which is not asked for here).
+ * captured (it is declared as the assistant, which is not asked for here). It has its own AudioRecord: the call's
+ * microphone is never touched.
+ *
+ * Off means off: the recording AND the screen capture consent end at once, so Android's cast indicator goes away.
+ * Android's consent pop-up is skipped when [ProjectionConsent] is allowed; otherwise it asks again next time.
  */
 class ListenService : Service() {
     private var projection: MediaProjection? = null
     private var record: AudioRecord? = null
     @Volatile private var running = false
+    private var reader: Thread? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private val main = Handler(Looper.getMainLooper())
 
     @SuppressLint("MissingPermission")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val data: Intent? = intent?.getParcelableExtra(DATA)
-        if (Build.VERSION.SDK_INT < 29 || data == null || running) { if (!running) stopSelf(); return START_NOT_STICKY }
+        if (Build.VERSION.SDK_INT < 29 || data == null || projection != null) { if (projection == null) stopSelf(); return START_NOT_STICKY }
         if (!ForegroundGuard.enter(this, ID, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION) { notification() }) return START_NOT_STICKY
+        state.value = true
         runCatching {
             val p = getSystemService(MediaProjectionManager::class.java).getMediaProjection(Activity.RESULT_OK, data)!!
             projection = p
-            p.registerCallback(object : MediaProjection.Callback() { override fun onStop() { stopSelf() } }, Handler(Looper.getMainLooper()))
+            p.registerCallback(object : MediaProjection.Callback() { override fun onStop() { stopSelf() } }, main)
+            current = this
+            listen()
+        }.onFailure { Log.w(TAG, "could not listen: ${it.message}"); stopSelf() }
+        return START_NOT_STICKY
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun listen() {
+        val p = projection ?: return
+        if (running || Build.VERSION.SDK_INT < 29) return
+        runCatching {
             val config = AudioPlaybackCaptureConfiguration.Builder(p)
                 .addMatchingUsage(AudioAttributes.USAGE_MEDIA).addMatchingUsage(AudioAttributes.USAGE_GAME).addMatchingUsage(AudioAttributes.USAGE_UNKNOWN).build()
             val rec = AudioRecord.Builder().setAudioPlaybackCaptureConfig(config)
@@ -58,24 +77,32 @@ class ListenService : Service() {
             rec.startRecording()
             val mix = PlaybackMix()
             running = true
-            state.value = true
             LiveHost.listening(mix)
-            thread(name = "aos-listen", isDaemon = true) {
+            runCatching { getSystemService(NotificationManager::class.java).notify(ID, notification()) }
+            reader = thread(name = "aos-listen", isDaemon = true) {
                 val b = ByteArray(3200)
                 while (running) { val n = rec.read(b, 0, b.size); if (n > 0) mix.offer(b, n) else runCatching { Thread.sleep(20) } }
             }
         }.onFailure { Log.w(TAG, "could not listen: ${it.message}"); stopSelf() }
-        return START_NOT_STICKY
+    }
+
+    /** Ends the recording and the capture consent. Safe to call twice. */
+    private fun release() {
+        val was = running
+        running = false
+        if (was) LiveHost.listening(null)
+        runCatching { record?.stop() }
+        runCatching { projection?.stop() }
+        projection = null
+        runCatching { reader?.join(500) }
+        runCatching { record?.release() }
+        record = null; reader = null
+        if (current === this) current = null
     }
 
     override fun onDestroy() {
-        val was = running
-        running = false
+        release()
         state.value = false
-        if (was) LiveHost.listening(null)
-        runCatching { record?.stop() }
-        runCatching { record?.release() }
-        runCatching { projection?.stop() }
         ForegroundGuard.left(this)
         super.onDestroy()
     }
@@ -96,8 +123,15 @@ class ListenService : Service() {
         val state = MutableStateFlow(false)
         val on: StateFlow<Boolean> get() = state
 
+        @Volatile private var current: ListenService? = null
+
         fun consentIntent(context: Context): Intent = context.getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent()
         fun start(context: Context, data: Intent) { context.startForegroundService(Intent(context, ListenService::class.java).putExtra(DATA, data)) }
-        fun stop(context: Context) { context.stopService(Intent(context, ListenService::class.java)) }
+        /** Listening off, now: the switch, the recording and the capture. Nothing happens when it is not running. Main thread. */
+        fun stop(context: Context) {
+            state.value = false
+            current?.release()
+            context.stopService(Intent(context, ListenService::class.java))
+        }
     }
 }
