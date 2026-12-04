@@ -62,7 +62,8 @@ interface PhoneBridge {
      * A turn in the chat has just ended and the last thing the agent said was [reply]. The phone tells the user with a
      * notification, unless the chat is already on screen in front of them (issue #15).
      */
-    fun replyPosted(reply: String) {}
+    /** [internal]: the turn was set off by a report (helper, routine, card), not by the person: see ReplyNotice. */
+    fun replyPosted(reply: String, internal: Boolean = false) {}
     /** How many helpers are working now: the "Agent is working" notification shows it, and a safety-net check runs while there are any. */
     fun helpersChanged(count: Int) {}
 }
@@ -1133,7 +1134,7 @@ class AgentRuntime(
     private fun turnEnded(turn: Turn = mainTurn) {
         val reply = turn.lastSaid ?: return
         turn.lastSaid = null
-        phone.replyPosted(reply)
+        phone.replyPosted(reply, internal = turn.late)
     }
 
     /** What a reply carries so the chat can quote what it answers (and mark it as a branch's). */

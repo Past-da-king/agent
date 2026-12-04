@@ -191,6 +191,8 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
     @Volatile private var turnRunning = false
     /** Issue #15: the newest thing the agent had said when this turn started, so only the turn's own words are announced. */
     @Volatile private var replyAfterId = 0L
+    /** The last finished turn's telling, so a test can wait for it. */
+    internal var telling: Job? = null
     @Volatile private var foreground = true
     @Volatile private var holdingWork = false
     private var loop: Job? = null
@@ -1002,7 +1004,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
             }
             "run_finished" -> {
                 turnRunning = false; publishStatus()
-                scope.launch { runCatching { tellReply() } }
+                telling = scope.launch { runCatching { tellReply() } }
                 if (holdingWork && !foreground) scope.launch { delay(5_000); if (!foreground && !turnRunning) { if (mayPause()) pause() else hold(false) } }
                 // Between turns: a higher brain that came back takes over now.
                 kick.trySend(Unit)
@@ -1022,10 +1024,25 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         if (ChatOnScreen.showing()) return
         repeat(3) {
             val words = newestAgentWords()
-            if (words != null) { App.graph(app).phone.replyPosted(words); return }
+            if (words != null) { App.graph(app).phone.replyPosted(words, internal = !answersHim()); return }
             delay(600)
         }
     }
+
+    /**
+     * Did he set this turn off? Yes when a message of his own (or his call's hand-off) landed after the agent's last
+     * words before the turn. A helper, project chat, routine or card report leaves none.
+     */
+    private fun answersHim(): Boolean = runCatching {
+        db.query("SELECT text, meta FROM chat_items WHERE kind = 'user' AND id > $replyAfterId", null).use { c ->
+            var his = false
+            while (!his && c.moveToNext()) {
+                val from = Sender.of(c.getString(1).orEmpty(), c.getString(0).orEmpty())?.from
+                his = from == null || from == "call"
+            }
+            his
+        }
+    }.getOrDefault(true)
 
     /** The newest thing the agent said since this turn started, if it said anything at all. */
     private fun newestAgentWords(): String? = runCatching {

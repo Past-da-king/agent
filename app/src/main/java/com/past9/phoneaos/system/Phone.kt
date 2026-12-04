@@ -23,6 +23,9 @@ import java.util.concurrent.atomic.AtomicInteger
 /** The runtime's hands on the phone: notifications, opening links, keeping work alive. */
 class AndroidPhone(private val context: Context) : PhoneBridge {
     private val active = AtomicInteger(0)
+    /** When a turn nobody asked for last rang (elapsed time): a burst of reports rings once. */
+    private var internalRang: Long? = null
+    private var internalSaid = ""
 
     init {
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -32,7 +35,9 @@ class AndroidPhone(private val context: Context) : PhoneBridge {
 
     override fun notify(title: String, body: String, questionItemId: Long?, options: List<String>) {
         // A notification can't draw cards: show what they are about instead of their code.
-        val shown = com.past9.phoneaos.ui.openui.OpenUiLang.plainText(body)
+        // Never an empty notification: a body that comes to nothing is replaced by the title.
+        val shown = com.past9.phoneaos.ui.openui.OpenUiLang.plainText(body).ifBlank { title }
+        if (shown.isBlank()) return
         // A note the agent sent (not a question: those are asks): kept a few hours so the assistant can say what it just told him.
         if (questionItemId == null) com.past9.phoneaos.assist.NotifyLog.record(context, title, shown)
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
@@ -61,10 +66,10 @@ class AndroidPhone(private val context: Context) : PhoneBridge {
      * so the working notification coming and going cannot take it; and it is always the same id, so an afternoon of
      * work leaves one line behind (the newest reply), not twenty.
      */
-    override fun replyPosted(reply: String) {
+    @Synchronized override fun replyPosted(reply: String, internal: Boolean) {
         // The chat is open in front of them, or the agent chose to say nothing: there is nothing to tell.
-        val text = reply.replace(Regex("\\s+"), " ").trim()
-        if (text.isEmpty() || ChatOnScreen.showing()) return
+        if (ChatOnScreen.showing()) return
+        val text = ReplyNotice.text(reply, internal, REPLY_FALLBACK) ?: return
         // Android 13+ can refuse notifications at the permission, and older versions in the settings: either way the
         // reply is in the chat, so nothing is posted and nothing is said about it.
         val allowed = (Build.VERSION.SDK_INT < 33 || androidx.core.content.ContextCompat.checkSelfPermission(context,
@@ -80,6 +85,15 @@ class AndroidPhone(private val context: Context) : PhoneBridge {
             .setColor(tint(st.accent)).setContentTitle(st.agentName.ifBlank { context.getString(com.past9.phoneaos.R.string.svc_your_agent) }).setContentText(shown)
             .setAutoCancel(true).setContentIntent(open)
         Identity.asAgent(context, b, "", shown)
+        if (internal) {
+            // Inside two minutes of the last ring, the newest report replaces the one in the shade without a sound.
+            val now = android.os.SystemClock.elapsedRealtime()
+            val last = internalRang
+            // The same words told twice (a run's end heard again) are posted once.
+            if (text == internalSaid && last != null && now - last < ReplyNotice.QUIET_MS) return
+            internalSaid = text
+            if (last != null && now - last < ReplyNotice.QUIET_MS) b.setSilent(true) else internalRang = now
+        }
         runCatching { NotificationManagerCompat.from(context).notify(NID_REPLY, b.build()) }
     }
 
@@ -112,6 +126,8 @@ class AndroidPhone(private val context: Context) : PhoneBridge {
 
     companion object {
         const val CH_MESSAGES = "messages"; const val CH_WORK = "work"
+        /** An answer to him with no words anywhere in it. */
+        private const val REPLY_FALLBACK = "Your reply is in the chat."
         /** The one notification a finished turn leaves behind. Far above every other id here, so it can never land on a
          *  question card's (a chat row's id) or a reminder's (200_000 + id). */
         const val NID_REPLY = 1_500_000_042
