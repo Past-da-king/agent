@@ -31,7 +31,7 @@ import java.io.File
  * One live voice session inside the assist sheet (Settings > Default assistant > Live voice in the assistant). It is
  * owned by [LiveHost] and outlives the sheet, so it keeps going while the sheet is minimised to a bubble.
  *
- * Gemini Live is the voice: it listens, answers aloud at once, can be talked over, and SEES the screen through frames
+ * Gemini Live is the voice: it listens, answers aloud at once, can be talked over, and looks at the screen only when asked
  * ([LiveFrames]), so questions about the screen are answered by Live itself. Real work goes through hand_to_agent, which
  * puts a job in front of the same agent the typed sheet talks to (this phone's, or the linked computer's). The agent's
  * reply, questions and approvals come back through the chat rows. Approvals are still the app's own hold-to-approve card.
@@ -74,8 +74,7 @@ class LiveAssistant(
     private val lastId: Long get() = rows.lastOrNull()?.id ?: 0L
     private var startedAt = 0L
     private var followed = false
-    private var frames: LiveFrames? = null
-    @Volatile private var lastLoud = 0L
+    private val frames = LiveFrames(context) { session }
     /** The model the session actually connected with (the token's, or the default): the call record keeps it. */
     @Volatile private var modelUsed = ""
     /** Whether the current model turn started from his voice. A turn that did not, while a watch is armed, is the catch. */
@@ -143,8 +142,6 @@ class LiveAssistant(
             while (!ended) {
                 delay(2_000)
                 if (core.idle(minimised())) { Log.i(TAG, "idle, ending"); end("") }
-                // No silent gap: a reply that is late is said so, once, and the line stays open.
-                else if (core.lateDue()) tell(LiveTruth.lateLine())
             }
         }
         // Never stuck connecting: the microphone being up does not mean the connection is.
@@ -272,10 +269,8 @@ class LiveAssistant(
                 // Only now is it certain which model answered: the token's, or the one asked for.
                 session?.modelUsed?.let { if (it.isNotBlank()) modelUsed = it }
                 readAwayReplies()
-                // Live can see the screen from now on (when the switches allow it).
-                if (frames == null) frames = LiveFrames(context, scope, { session }, { s -> core.seeing(s); push() }, { tell(it) }, clock).also { it.start() }
             }
-            is LiveSession.Event.Level -> if (e.mine) userLevel(e.value) else if (core.level(e.value)) push()
+            is LiveSession.Event.Level -> if (!e.mine && core.level(e.value)) push()
             is LiveSession.Event.Transcript -> {
                 if (e.who == "in") turnHadInput = true
                 // Speaking with nothing said to it: that is the watch doing its job, and the sheet counts it.
@@ -339,14 +334,6 @@ class LiveAssistant(
         }
     }
 
-    /** The microphone's loudness: a turn starting after a quiet moment gets a fresh look at the screen at once. */
-    private fun userLevel(v: Float) {
-        if (v < LOUD) return
-        val now = clock()
-        if (now - lastLoud > QUIET_MS) frames?.userTurnStarted()
-        lastLoud = now
-    }
-
     private fun handle(e: LiveSession.Event.ToolCall) {
         Log.i(TAG, "tool call ${e.name}: ${e.args.toString().take(300)}")
         if (e.name == LiveAssistCore.PLAY_MEDIA || e.name == LiveAssistCore.MEDIA_CONTROL) {
@@ -388,7 +375,7 @@ class LiveAssistant(
             val spoken = core.spokenNow()
             val sent = runCatching {
                 // The picture and the words are read NOW (he may be in another app), and never hold the send up for long.
-                val look = if (wantPicture) withTimeoutOrNull(LOOK_MS) { frames?.look() } as? LiveFrames.Look.Seen else null
+                val look = if (wantPicture) withTimeoutOrNull(LOOK_MS) { frames.look(send = false) } as? LiveFrames.Look.Seen else null
                 val screen0 = if (minimised()) withTimeoutOrNull(LOOK_MS) { AssistScreenNow.capture(context) } else AssistHub.screen.value
                 val screen = screen0?.copy(screenshot = "")
                 val jpeg = driven ?: if (screen0?.blocked != true) look?.jpeg else null
@@ -417,7 +404,6 @@ class LiveAssistant(
                 val step = LiveScreen.step(e.name, e.args)
                 LiveHost.did(step, FeedState.RUNNING)
                 droveAt = clock()
-                frames?.pause(DRIVE_QUIET_MS)
                 val out = withTimeoutOrNull(60_000) { withContext(Dispatchers.Default) { LiveScreen.run(context, e.name, e.args) } }
                     ?: LiveScreen.Result("failed: it took too long.", null)
                 val ok = !LiveScreen.failed(e.name, out.text)
@@ -434,7 +420,7 @@ class LiveAssistant(
 
     private fun lookAtScreen(e: LiveSession.Event.ToolCall) {
         scope.launch {
-            val look = withTimeoutOrNull(6_000) { frames?.look() }
+            val look = withTimeoutOrNull(6_000) { frames.look(send = true) }
             result(e, when (look) {
                 is LiveFrames.Look.Seen -> JSONObject().put("status", "seen").put("app", look.app).put("words_on_screen", look.words)
                     .put("note", "The picture you were just sent is their screen now. Answer from it.")
@@ -531,7 +517,12 @@ class LiveAssistant(
         session?.sendToolResult(e.id, e.name, body)
     }
 
+    private val saidAlready = HashSet<String>()
+
     private fun tell(text: String) {
+        // Silent context goes in with no answer asked for; anything to be spoken goes once.
+        if (text.startsWith(LiveAssistCore.SILENT)) { session?.note(text); return }
+        if (!saidAlready.add(text.replace(Regex("\\[A\\d+]|\\s+"), " ").trim())) return
         Log.i(TAG, "tell voice: ${text.take(300)}")
         session?.announce(text)
     }
@@ -563,7 +554,6 @@ class LiveAssistant(
         if (ended) return
         ended = true
         watch?.cancel(); noteJob?.cancel(); ctxJob?.cancel()
-        frames?.stop(); frames = null
         // Seeing goes with the call: the share is taken down and no frame is ever sent to a dead session.
         runCatching { SeeLive.stopCapture(SeeStop.SHEET_CLOSED) }
         SeeLive.unbind()
@@ -603,13 +593,9 @@ class LiveAssistant(
     companion object {
         const val TAG = "LiveAssist"
         const val DEFAULT_MODEL = com.past9.phoneaos.voice.LiveModels.DEFAULT
-        /** The microphone is loud enough to be speech, and this long since the last speech counts as a new turn. */
-        private const val LOUD = 0.25f
-        private const val QUIET_MS = 1_500L
         /** The context is read while the token is fetched; the setup waits for it no longer than this (the mic never waits). */
         private const val CONTEXT_WAIT_MS = 3_500L
         private const val LOOK_MS = 4_000L
-        private const val DRIVE_QUIET_MS = 15_000L
         private const val HANDOVER_MS = 180_000L
         private const val LINK_MS = 10_000L
         /** Quiet context updates: let a burst of changes settle, and never send more often than the gap. */

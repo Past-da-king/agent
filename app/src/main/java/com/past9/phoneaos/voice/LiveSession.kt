@@ -59,10 +59,12 @@ class LiveSession(
     private val shareAudio: Boolean = false,
     private val onEvent: (Event) -> Unit,
 ) : LiveLink {
-    /** Non-null while "Listen with me" is on: what the phone plays goes to the model with the microphone. */
+    /** Non-null while "Listen with me" is on: what the phone played goes to the model after he speaks. */
     @Volatile var playbackMix: PlaybackMix? = null
     @Volatile private var duck: DuckFocus? = null
     private var echo: android.media.audiofx.AcousticEchoCanceler? = null
+    @Volatile private var agentSpeaking = false
+    private val micGate = MicGate()
     /**
      * The model this session is actually connected with, after the token or a fallback chose one. The finished call's
      * record keeps it, so the next real call proves which model answered instead of leaving it to be inferred.
@@ -465,7 +467,7 @@ class LiveSession(
                 ?.let { onEvent(Event.Transcript("out", it)) }
 
             val parts = sc.optJSONObject("modelTurn")?.optJSONArray("parts")
-            if (parts != null) {
+            if (parts != null && !sc.optBoolean("interrupted")) {
                 // The model is mid-answer: anything meant for it waits (a client turn would cut in on it).
                 hold.model(true, System.currentTimeMillis())
                 if (speaker == null) onEvent(Event.Speaking(true))
@@ -627,7 +629,7 @@ class LiveSession(
             speaker = PlaybackQueue(object : PlaybackQueue.Sink {
                 override fun write(pcm: ByteArray) { out?.write(pcm, 0, pcm.size) }
                 override fun flush() { runCatching { out?.pause(); out?.flush(); out?.play() } }
-            }, { on -> duck?.speaking(on); onEvent(Event.Speaking(on)) }, { v -> onEvent(Event.Level(false, v)) }).also { it.start() }
+            }, { on -> agentSpeaking = on; duck?.speaking(on); onEvent(Event.Speaking(on)) }, { v -> onEvent(Event.Level(false, v)) }).also { it.start() }
         } catch (e: Exception) {
             Log.w(TAG, "playback failed: ${e.message}")
             onEvent(Event.Failed("speaker unavailable: ${e.message}"))
@@ -666,32 +668,36 @@ class LiveSession(
                     // An error read returns at once: wait a moment so a dead microphone never spins a core.
                     if (n <= 0) { runCatching { Thread.sleep(20) }; continue }
                     val mix = playbackMix
-                    // Muted but listening along: his voice is blanked, what is playing still goes.
+                    // Muted but listening along: his voice is blanked, what is playing is still kept.
                     if (muted) { if (mix == null) continue; buf.fill(0) }
                     onEvent(Event.Level(true, loudness(buf, n)))
                     // Wait-for-me: nothing is sent between his taps, so nothing can end his turn early.
                     if (manual && !turnOpen) continue
-                    // Judged on the microphone alone, before anything playing is mixed in.
-                    heard(buf, n)
-                    mix?.mixInto(buf, n)
-                    val b64 = Base64.encodeToString(buf.copyOf(n), Base64.NO_WRAP)
-                    val msg = JSONObject().put(
-                        "realtimeInput",
-                        JSONObject().put(
-                            "audio",
-                            JSONObject()
-                                .put("data", b64)
-                                .put("mimeType", "audio/pcm;rate=$IN_RATE")
-                        )
-                    )
-                    // Not ready yet (still connecting, or reconnecting): kept in order, sent when it is.
-                    gate.submit(msg.toString()) { ws?.send(it); LiveTiming.mark("first_mic_chunk_sent") }
+                    val other = shareAudio && !agentSpeaking && mix != null
+                    outgoing(buf.copyOf(n), mix, other).forEach { pcm ->
+                        heard(pcm, pcm.size)
+                        // Not ready yet (still connecting, or reconnecting): kept in order, sent when it is.
+                        gate.submit(audioMessage(pcm, pcm.size)) { ws?.send(it); LiveTiming.mark("first_mic_chunk_sent") }
+                    }
                 }
             }
         } catch (e: Exception) {
             Log.w(TAG, "capture failed: ${e.message}")
             onEvent(Event.Failed("microphone unavailable: ${e.message}"))
         }
+    }
+
+    /**
+     * What one microphone chunk puts on the wire: the chunk itself, so Gemini hears him and he can interrupt it. Only
+     * with "Listen with me" on (and the agent silent) only his voice goes (the rest is silence), and what "Listen with me" kept follows right after he stops,
+     * inside the same turn: playing sound on its own never reaches the model, so it can never be answered.
+     */
+    internal fun outgoing(chunk: ByteArray, mix: PlaybackMix?, otherSound: Boolean): List<ByteArray> {
+        // Wait-for-me: his taps are the turn, so what was playing may go with it.
+        if (manual) return listOf(chunk) + mix?.take().orEmpty()
+        if (!otherSound) { micGate.reset(); return listOf(chunk) }
+        val out = micGate.offer(chunk, loudness(chunk, chunk.size))
+        return if (out.ended) out.send + mix?.take().orEmpty() else out.send
     }
 
     /** Set by openAudio so stop() can put the device back the way it found it. */

@@ -35,4 +35,5 @@
     <string name="live_listen">Listen with me</string>
     <string name="live_listen_hint">Hears your videos and music, and stays quiet until you ask. Not calls.</string>
     <string name="live_listen_on">Your agent hears what is playing.</string>
+    <string name="live_listen_off">Not listening. Ready to start again today.</string>
 </resources>

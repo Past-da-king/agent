@@ -65,13 +65,12 @@ class LiveOverlayTest {
         assertEquals(false, com.past9.phoneaos.assist.LiveScreen.failed("screen_tap", "Pressed Save.\n[1] button \"Done\" at 10,20"))
     }
 
-    @Test fun whatIsPlayingIsMixedIntoTheMicrophoneAndClipped() {
+    @Test fun whatWasPlayingIsKeptOnlyTheLastStretchAndHandedOverOnce() {
         val mix = com.past9.phoneaos.voice.PlaybackMix(8)
-        fun pcm(vararg s: Int) = ByteArray(s.size * 2) { i -> (s[i / 2] shr (8 * (i % 2))).toByte() }
-        mix.offer(pcm(100, 30000), 4)
-        val mic = pcm(50, 30000, 7)
-        mix.mixInto(mic, mic.size)
-        assertEquals(pcm(150, 32767, 7).toList(), mic.toList())
+        mix.offer(byteArrayOf(1, 2, 3, 4, 5, 6), 6)
+        mix.offer(byteArrayOf(7, 8, 9, 10), 4)
+        assertEquals(listOf<Byte>(3, 4, 5, 6, 7, 8, 9, 10), mix.take().flatMap { it.toList() })
+        assertTrue(mix.take().isEmpty())
         assertTrue(LiveAssistCore.LISTENING_ON.contains("silent"))
     }
 

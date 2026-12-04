@@ -4,18 +4,15 @@ The assistant sheet (side key, corner swipe, wake word) can open a Gemini Live s
 input. Settings > Default assistant > "Live voice in the assistant" (off by default).
 
 ## What it does
+- Background updates and approvals go in as context (`turnComplete: false`), never as a turn.
 - Talks naturally, answers aloud at once, can be talked over, minimises to a floating bubble (the agent's own mascot).
-- **Sees the screen itself.** While a session is open it sends frames of the screen into the Live session as
-  `realtimeInput.video` JPEGs (about 768 px on the long side, about one a second while the screen changes, much slower
-  when it holds still, and a fresh one when the user starts speaking). Live answers "what is on my screen" and
-  "look at this" from those frames; only real work goes to the agent.
-  - Source: the phone's own assistant path (`VoiceInteractionSession` screenshot, see `AssistScreenNow.captureFrame`), no
-    screen recording and no capture indicator.
-  - Needs "Let the assistant read the screen" and "Live sees your screen" (Default assistant settings). Off means no frames, ever.
-  - Never banking or money apps (the assistant's `ScreenGuard` and the background screen's blocklist), never a protected
-    (FLAG_SECURE) window: nothing is sent and Live is told the screen is private. When it cannot tell which app is on
-    screen, nothing is sent. The sheet and the bubble show an eye while Live can see, a crossed eye while it is private.
-  - Pictures are deleted as soon as they are shrunk.
+- **Looks at the screen only when asked** (0.15.89). Nothing is streamed: a picture or sound arriving on its own makes
+  the model talk about it. `look_at_screen` takes one picture through the assistant path and it is read with that tool's
+  answer. Needs "Let the assistant read the screen"; never a money app or a protected window.
+- **Listened sound never starts a turn** (`MicGate`): with "Listen with me" on, only a voice clearly above the room
+  reaches the model, the rest is sent as silence. It keeps the last 12 s of playback and sends it right after he
+  speaks. Android's screen-capture pop-up is skipped through Shizuku (`ProjectionConsent`), else the consent is held
+  until midnight (Android may drop it sooner, for example on screen lock).
 - One tool, `hand_to_agent {request, context, include_screen?}`. The words on screen go with a hand-off; the picture only
   when `include_screen` is true.
 - Long sessions: `sessionResumption` and `contextWindowCompression` (slidingWindow) are on in the setup. The latest
@@ -69,7 +66,7 @@ as a quote.
 
 ## Code
 `assist/`: `LiveHost` (owns the session), `LiveAssistant` (session, hand-offs, call record), `LiveAssistCore` (state, prompt,
-tool, record), `LiveFrames` + `FrameLogic` (frames, gate, throttle, diff), `AssistScreenNow` (looks), `LiveBubble*`,
+tool, record), `LiveFrames` + `FrameLogic` (one look, gate, diff), `AssistScreenNow` (looks), `LiveBubble*`,
 `LiveService` (microphone and media foreground service), `LiveToken`. `voice/`: `LiveSession` (the socket, resumption),
 `SendGate`, `Earcon`, `LiveTiming`.
 

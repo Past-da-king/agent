@@ -42,25 +42,6 @@ object FrameGate {
     }
 }
 
-/**
- * When to look at the screen. About one frame a second while it changes; once it has held still for two looks it slows
- * to one every [idleMs]; a user's turn starting (forced) gets a fresh look at once, but never more often than [forcedMinMs].
- */
-class FrameThrottle(private val activeMs: Long = 1_200, private val idleMs: Long = 6_000, private val forcedMinMs: Long = 400) {
-    private var last = -1L
-    private var still = 0
-
-    fun due(now: Long, forced: Boolean): Boolean {
-        if (last < 0) return true
-        val gap = now - last
-        if (forced) return gap >= forcedMinMs
-        return gap >= if (still >= 2) idleMs else activeMs
-    }
-
-    /** A look was taken at [now]; [changed] says the screen differed from the last one sent. */
-    fun looked(now: Long, changed: Boolean) { last = now; still = if (changed) 0 else still + 1 }
-}
-
 /** A cheap "did the screen change": a small grid of brightness values, compared by their average difference. */
 object FrameDiff {
     const val SIDE = 16

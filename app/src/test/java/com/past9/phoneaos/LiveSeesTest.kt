@@ -6,7 +6,6 @@ import com.past9.phoneaos.assist.AssistMessage
 import com.past9.phoneaos.assist.AssistPrefs
 import com.past9.phoneaos.assist.FrameDiff
 import com.past9.phoneaos.assist.FrameGate
-import com.past9.phoneaos.assist.FrameThrottle
 import com.past9.phoneaos.assist.LiveAssistCore
 import com.past9.phoneaos.assist.ScreenContext
 import com.past9.phoneaos.assist.ScreenGuard
@@ -94,24 +93,6 @@ class LiveSeesTest {
 
     // ---- how often ----------------------------------------------------------------------------------
 
-    @Test fun aboutOneFrameASecondWhileTheScreenChangesAndSlowWhenItHoldsStill() {
-        val t = FrameThrottle()
-        assertTrue("the first look is at once", t.due(0, false)); t.looked(0, true)
-        assertFalse(t.due(1_000, false)); assertTrue(t.due(1_200, false)); t.looked(1_200, true)
-        // Still for two looks: slows right down.
-        t.looked(2_500, false); t.looked(3_700, false)
-        assertFalse(t.due(5_000, false)); assertFalse(t.due(9_000, false)); assertTrue(t.due(9_700, false))
-        // It moves again: back to about a second.
-        t.looked(9_700, true)
-        assertTrue(t.due(10_900, false))
-    }
-
-    @Test fun theUsersTurnStartingGetsAFreshLookButNotAHammer() {
-        val t = FrameThrottle(); t.looked(0, false); t.looked(1_300, false); t.looked(2_600, false)
-        assertTrue("forced overrides the slow pace", t.due(3_100, true))
-        assertFalse("not within 400 ms of the last look", t.due(2_800, true))
-    }
-
     @Test fun anUnchangedScreenIsNotResent() {
         val a = IntArray(256) { 100 }
         assertTrue("nothing before it", FrameDiff.differs(null, a))
@@ -123,14 +104,14 @@ class LiveSeesTest {
 
     // ---- what Live is told and given ----------------------------------------------------------------
 
-    @Test fun liveAnswersScreenQuestionsFromTheFramesAndOnlyHandsOverRealWork() {
+    @Test fun liveLooksOnlyWhenAskedAndNeverSpeaksAboutTheScreenOtherwise() {
         val p = LiveAssistCore.systemPrompt("Nova", "Sam", true)
-        assertTrue(p.contains("You can SEE their screen"))
-        assertTrue(p.contains("answer yourself from the latest picture"))
-        assertTrue(p.contains("Do not hand that to the agent"))
-        assertTrue(p.contains("If a note says the screen is private"))
+        assertTrue(p.contains("only when they ask"))
+        assertTrue(p.contains("look_at_screen"))
+        assertTrue(p.contains("NEVER mention, describe, comment on or react to anything on their screen unless they asked"))
+        assertTrue(p.contains("is not them talking to you: stay completely silent"))
+        assertFalse(p.contains("pictures of it arrive"))
         assertTrue(p.contains("hand_to_agent")); assertTrue(p.contains("include_screen"))
-        assertFalse("the old rule that sent every screen question to the agent is gone", p.contains("just hand it off, do not ask them to read it out"))
     }
 
     @Test fun handToAgentTakesAnOptionalIncludeScreen() {

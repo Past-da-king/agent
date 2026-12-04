@@ -57,7 +57,8 @@ data class LiveTuning(
                 .put("prefixPaddingMs", patience.prefixMs)
                 .put("silenceDurationMs", patience.silenceMs)
         }
-        return JSONObject().put("automaticActivityDetection", vad).put("turnCoverage", turnCoverage)
+        // His voice cuts the model off, always.
+        return JSONObject().put("automaticActivityDetection", vad).put("activityHandling", "START_OF_ACTIVITY_INTERRUPTS").put("turnCoverage", turnCoverage)
     }
 
     /** `inputAudioTranscription`, with custom vocabulary when there is any. */

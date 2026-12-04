@@ -151,7 +151,7 @@ object LiveHost {
         follow?.cancel(); follow = null
         contextJob?.cancel(); contextJob = null
         feedJob?.cancel(); feedJob = null
-        ListenService.stop(app)
+        ListenService.pause(app)
         RemoteHub.session.value?.setHelpersOpen(false)
         _minimised.value = false
         AssistEntry.setListening(false)
