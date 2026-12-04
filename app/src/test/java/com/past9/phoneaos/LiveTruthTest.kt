@@ -31,6 +31,18 @@ class LiveTruthTest {
         assertTrue(c.rows(listOf(row(12, "agent", "Done. Uploaded, status Verification.")), false).isEmpty())
     }
 
+    @Test fun theHelpersResultIsSpokenOnceAndLaterNewsStaysSilent() {
+        val c = core(); c.handOff("check the upload", 5)
+        fun helper(state: String) = row(7, "helper", "check", JSONObject().put("state", state))
+        val onIt = row(8, "agent", "On it.")
+        assertEquals(1, c.rows(listOf(helper("working"), onIt), false).size)
+        val result = row(12, "agent", "It is uploaded.")
+        val told = c.rows(listOf(helper("done"), onIt, result), false)
+        assertTrue(told.single().startsWith(SpokenResult.HEAD))
+        val news = c.rows(listOf(helper("done"), onIt, result, row(20, "agent", "A routine ran.")), false)
+        assertTrue(news.single().startsWith(LiveAssistCore.SILENT))
+    }
+
     // 4a. A second request while the first is out: both replies are read, not just the first.
     @Test fun aSecondHandOffWhileTheFirstIsOutGetsItsOwnReplyToo() {
         val c = core(); c.handOff("first", 5); c.handOff("upload the form", 5)

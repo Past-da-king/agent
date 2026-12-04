@@ -64,6 +64,10 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
     private var failed = false
     /** Hand-offs not yet answered by a real reply of the agent's own. */
     private var jobs = 0
+    /** The chat row before the first hand-off of this call: a helper started after it is working on something he asked for. */
+    private var askedAfter = Long.MAX_VALUE
+    /** Those helpers whose outcome has been read out. */
+    private val reported = HashSet<Long>()
     private var sentAt = 0L
     private var lateTold = false
     /** A real agent reply has been delivered since the last hand-off: only then may an outcome be spoken. */
@@ -198,6 +202,7 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
         handoffs += LiveHandoff(clock(), request.trim(), spokenNow(), includeScreen)
         // A job aimed at a helper or a project's chat does not come back through the main chat: its outcome arrives as a context update.
         if (track) {
+            askedAfter = minOf(askedAfter, lastIdBefore)
             jobs++; sentAt = clock(); lateTold = false; replyDelivered = false
             if (hand == null) { base = lastIdBefore; arm(lastIdBefore) }
         }
@@ -250,10 +255,14 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
                 val fresh = rows.filter { it.kind == "agent" && it.text.isNotBlank() && it.id > base && !isCallRow(it) && it.id !in told }
                 if (fresh.isEmpty()) return out
                 touch()
-                // A result of a job still out is spoken. Anything else is background: kept as context, never a turn.
+                // A result of a job still out is spoken, and so is what comes back later from a helper started for it (the
+                // first reply was only "on it"). Anything else is background: kept as context, never a turn.
                 val waiting = jobs > 0
-                fresh.forEach { told += it.id; out += if (waiting) com.past9.phoneaos.voice.SpokenResult.frame(it.text) else SILENT + it.text.take(1_000) }
+                val owed = rows.filter { it.kind == "helper" && it.id > askedAfter && it.id !in reported }
+                fresh.forEach { told += it.id; out += if (waiting || owed.isNotEmpty()) com.past9.phoneaos.voice.SpokenResult.frame(it.text) else SILENT + it.text.take(1_000) }
                 if (waiting) { jobs -= 1; replyDelivered = true; sentAt = clock(); lateTold = false }
+                // A helper still working has more to say; one that has ended is now reported.
+                else owed.filter { runCatching { JSONObject(it.meta).optString("state") }.getOrNull() != "working" }.forEach { reported += it.id }
                 base = fresh.last().id; arm(base)
                 publish { it.copy(card = null, label = "") }
                 return out
