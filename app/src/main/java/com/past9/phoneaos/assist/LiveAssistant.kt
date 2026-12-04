@@ -495,7 +495,7 @@ class LiveAssistant(
             is SeeLive.Arm.On -> {
                 Log.i(TAG, "watching for \"$what\" on ${a.source}")
                 result(e, JSONObject().put("watching", what).put("source", a.source.name.lowercase())
-                    .put("note", "Watching now. Say ONE short line that you will tell them the moment you see it, then stay completely silent until you do. Do not describe anything else."))
+                    .put("note", "Watching now. Say ONE short line that you will tell them the moment you see it, then do not narrate the pictures until you do. Do not describe anything else."))
             }
             is SeeLive.Arm.Need -> {
                 Log.i(TAG, "watching for \"$what\" but nothing is shared yet")
@@ -517,12 +517,9 @@ class LiveAssistant(
         session?.sendToolResult(e.id, e.name, body)
     }
 
-    private val saidAlready = HashSet<String>()
-
     private fun tell(text: String) {
-        // Silent context goes in with no answer asked for; anything to be spoken goes once.
-        if (text.startsWith(LiveAssistCore.SILENT)) { session?.note(text); return }
-        if (!saidAlready.add(text.replace(Regex("\\[A\\d+]|\\s+"), " ").trim())) return
+        // His typed words, and a question answered elsewhere, go in with no answer asked for. The rest is said.
+        if (text.startsWith(LiveAssistCore.TYPED) || text.startsWith(LiveAssistCore.SILENT)) { session?.note(text, keep = true); return }
         Log.i(TAG, "tell voice: ${text.take(300)}")
         session?.announce(text)
     }
@@ -602,7 +599,7 @@ class LiveAssistant(
         private const val NOTE_DEBOUNCE_MS = 1_200L
         private const val NOTE_GAP_MS = 4_000L
         /** Heads a quiet update: the model keeps it and does not speak it. */
-        const val NOTE_HEAD = "[Context update, the newest. It replaces every earlier list. Do not say it aloud unless they ask.]\n"
+        const val NOTE_HEAD = "[Context update, the newest. It replaces every earlier list. It is background: news is sent to you separately.]\n"
         /** How long "Sent to ..." stays on the sheet. */
         private const val ROUTED_MS = 5_000L
     }

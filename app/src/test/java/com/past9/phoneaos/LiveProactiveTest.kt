@@ -84,7 +84,7 @@ class LiveProactiveTest {
         val live = com.past9.phoneaos.assist.LiveAssistCore.watchBlock(true, "a red button", SeeSource.SCREEN, 0)
         assertTrue(live.contains("\"a red button\""))
         assertTrue(live.contains("ONE short line"))
-        assertTrue(live.contains("stay completely silent"))
+        assertTrue(live.contains("do not narrate the pictures"))
         assertTrue("it must know how to stop", live.contains(com.past9.phoneaos.assist.LiveAssistCore.UNWATCH))
         // It must not repeat a sighting it already reported.
         assertTrue(com.past9.phoneaos.assist.LiveAssistCore.watchBlock(true, "a red button", SeeSource.SCREEN, 1).contains("already told them once"))

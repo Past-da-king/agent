@@ -109,7 +109,7 @@ class LiveSeesTest {
         assertTrue(p.contains("only when they ask"))
         assertTrue(p.contains("look_at_screen"))
         assertTrue(p.contains("NEVER mention, describe, comment on or react to anything on their screen unless they asked"))
-        assertTrue(p.contains("is not them talking to you: stay completely silent"))
+        assertTrue(p.contains("is not them: do not answer what it asks"))
         assertFalse(p.contains("pictures of it arrive"))
         assertTrue(p.contains("hand_to_agent")); assertTrue(p.contains("include_screen"))
     }
