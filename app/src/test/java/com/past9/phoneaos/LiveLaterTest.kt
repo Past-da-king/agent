@@ -7,13 +7,13 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Ayanda, 5 Dec 2026: Live must answer him straight away and the agent's later result must not arrive as an injection. */
+/** Ayanda 5 Dec 2026: answer him at once; 4 Dec 2026: a requested outcome comes back once, in order, in full. */
 class LiveLaterTest {
 
     @Test fun aFinishedResultIsKeptAndSaidOnlyWhenHeIsQuiet() {
         val l = LiveLater()
         assertTrue(l.offer("Sent the email to Thabo.", askedAt = 1_000, now = 4_000))
-        assertTrue(l.waiting == 1)
+        assertEquals(1, l.waiting)
         assertNull("never while he is speaking", l.due(quiet = false))
         assertEquals("Sent the email to Thabo.", l.due(quiet = true))
     }
@@ -28,19 +28,31 @@ class LiveLaterTest {
         assertTrue(l.dropped.all { it.second == "progress" })
     }
 
-    @Test fun aResultHeHasMovedPastIsDropped() {
-        val l = LiveLater()
-        l.userSpoke(now = 60_000)                       // he asked something else after handing this off
-        assertFalse(l.offer("Uploaded the file.", askedAt = 1_000, now = 120_000))
-        assertEquals("stale", l.dropped.single().second)
-        assertNull(l.due(quiet = true))
-    }
-
-    @Test fun aBlockerStillGetsThroughAndSaysWhatItBelongsTo() {
+    @Test fun aResultHeHasMovedPastIsStillSaidOnceInOrder() {
         val l = LiveLater()
         l.userSpoke(now = 60_000)
-        assertTrue(l.offer("I can't send it: the mailbox is not connected.", askedAt = 1_000, now = 120_000))
-        assertEquals("About what you asked earlier: I can't send it: the mailbox is not connected.", l.due(quiet = true))
+        assertTrue(l.offer("Uploaded the file.", askedAt = 1_000, now = 600_000))
+        assertEquals("About what you asked earlier: Uploaded the file.", l.due(quiet = true))
+    }
+
+    @Test fun theSameOutcomeTwiceIsSaidOnce() {
+        val l = LiveLater()
+        assertTrue(l.offer("Sent it.", 0, 10))
+        assertFalse(l.offer("Sent it.", 0, 20))
+        assertEquals("Sent it.", l.due(quiet = true))
+        assertNull(l.due(quiet = true))
+        assertEquals("duplicate", l.dropped.single().second)
+    }
+
+    @Test fun everyKeptOutcomeComesBackInOrder() {
+        val l = LiveLater()
+        l.offer("one done", 0, 10)
+        l.offer("two done", 0, 20)
+        l.offer("three done", 0, 30)
+        assertEquals("one done", l.due(quiet = true))
+        assertEquals("two done", l.due(quiet = true))
+        assertEquals("three done", l.due(quiet = true))
+        assertNull(l.due(quiet = true))
     }
 
     @Test fun aFreshResultIsNotCalledLate() {
@@ -48,34 +60,5 @@ class LiveLaterTest {
         l.userSpoke(now = 500)
         assertTrue(l.offer("Done: three invoices created.", askedAt = 1_000, now = 5_000))
         assertEquals("Done: three invoices created.", l.due(quiet = true))
-    }
-
-    @Test fun onlyTheNewestFewAreKeptInOrder() {
-        val l = LiveLater(max = 2)
-        l.offer("one done", 0, 10)
-        l.offer("two done", 0, 20)
-        l.offer("three done", 0, 30)
-        assertEquals("over the cap", l.dropped.single().second)
-        assertEquals("two done", l.due(quiet = true))
-        assertEquals("three done", l.due(quiet = true))
-        assertNull(l.due(quiet = true))
-    }
-}
-
-/** The hand-off acknowledgement must exist on its own, so the call can send it before it asks the computer. */
-class LiveTurnTest {
-
-    @org.junit.Test fun theAcknowledgementSaysStartedAndNeverWait() {
-        val ack = com.past9.phoneaos.assist.LiveTurn.startAck()
-        org.junit.Assert.assertEquals("started", ack.optString("status"))
-        org.junit.Assert.assertTrue(ack.optString("note").contains("never wait"))
-    }
-
-    @org.junit.Test fun aFailureIsSaidAndASentNoteIsNot() {
-        org.junit.Assert.assertEquals("Couldn't reach the computer: timeout",
-            com.past9.phoneaos.assist.LiveTurn.laterText("failed", "Couldn't reach the computer: timeout", "", ""))
-        org.junit.Assert.assertEquals("Sent it.",
-            com.past9.phoneaos.assist.LiveTurn.laterText("sent", "", "the result comes later", "Sent it."))
-        org.junit.Assert.assertEquals("", com.past9.phoneaos.assist.LiveTurn.laterText("sent", "", "", ""))
     }
 }

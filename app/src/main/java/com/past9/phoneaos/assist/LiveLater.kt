@@ -3,21 +3,19 @@ package com.past9.phoneaos.assist
 /**
  * A result that came back AFTER the turn it belonged to.
  *
- * Live answers him itself and hands work off without waiting, so a result can land seconds or minutes later, when the
- * conversation has moved on. This is the policy for that: what is worth saying at all, and when.
- *
- * Rules (Ayanda, 5 Dec 2026): a finished outcome, a decision, a blocker or a question is worth one line; progress
- * chatter is never worth it; a result that he has already moved past is dropped unless it is a blocker or a decision,
- * and then it is said with the fact that it belongs to what he asked earlier. Nothing is said while he is speaking.
+ * Ayanda, 5 Dec 2026: Live answers him itself and hands work off without waiting, so the answer can land seconds or
+ * minutes later, when the conversation has moved on. 4 Dec rule: a requested outcome comes back once, in order, in
+ * full. So there is no age limit and no topic heuristic here; only a duplicate of something already waiting, or plain
+ * progress chatter, is ever suppressed. Nothing speaks while he is talking.
  */
-class LiveLater(private val staleAfterMs: Long = 90_000L, private val max: Int = 4) {
+class LiveLater {
 
     data class Item(val text: String, val askedAt: Long, val cameAt: Long, val late: Boolean)
 
     private val queue = ArrayDeque<Item>()
     private var lastUserAt = 0L
 
-    /** What was thrown away and why: "progress", "stale" or "over the cap". For tests and the call log. */
+    /** What was suppressed and why: "progress" or "duplicate". For tests and the call notes. */
     val dropped = mutableListOf<Pair<String, String>>()
 
     fun userSpoke(now: Long) { lastUserAt = now }
@@ -26,38 +24,27 @@ class LiveLater(private val staleAfterMs: Long = 90_000L, private val max: Int =
 
     fun clear() { queue.clear() }
 
-    /** "Still working on it", "started", "on it" and friends: never something to say out loud. */
+    /** "Still working on it", "on it" and friends: not an outcome, never something to say out loud. */
     fun progress(text: String): Boolean {
-        val t = text.lowercase()
-        if (t.contains("still working") || t.contains("in progress") || t.contains("on it,") ) return true
+        val t = text.lowercase().trim()
         if (t.isBlank()) return true
-        val short = t.length <= 40
-        return short && listOf("on it", "started", "working", "running", "queued", "busy", "looking into it").any { t.startsWith(it) }
-    }
-
-    /** A blocker, a decision or a question: worth saying even if he has moved on. */
-    fun important(text: String): Boolean {
-        val t = text.lowercase()
-        return listOf(
-            "can't", "cannot", "couldn't", "failed", "blocked", "needs your", "need your", "which one",
-            "do you want", "approve", "decline", "permission", "error", "is it ok", "should i", "decide"
-        ).any { t.contains(it) }
+        if (t.contains("still working") || t.contains("in progress")) return true
+        return t.length <= 40 && listOf("on it", "started", "working", "running", "queued", "busy", "looking into it").any { t.startsWith(it) }
     }
 
     /**
-     * The agent answered a hand-off. Returns true when it was kept to be said, false when it was dropped.
-     * [askedAt] is when he asked (the hand-off), [now] when the answer came back.
+     * The agent answered a hand-off. True when kept to be said, false when suppressed.
+     * [askedAt] is when he asked; [now] when the answer came back.
      */
     fun offer(text: String, askedAt: Long, now: Long): Boolean {
         val t = text.trim()
         if (progress(t)) { dropped += t to "progress"; return false }
-        val late = lastUserAt > askedAt && now - askedAt >= staleAfterMs
-        if (late && !important(t)) { dropped += t to "stale"; return false }
+        if (queue.any { it.text == t }) { dropped += t to "duplicate"; return false }
+        val late = lastUserAt > askedAt
         queue.addLast(Item(if (late) "About what you asked earlier: $t" else t, askedAt, now, late))
-        while (queue.size > max) dropped += queue.removeFirst().text to "over the cap"
         return true
     }
 
-    /** The next thing to say, only when it is his turn to be silent (the caller passes whether he is quiet). */
+    /** The next thing to say, only when he is quiet. */
     fun due(quiet: Boolean): String? = if (quiet) queue.removeFirstOrNull()?.text else null
 }
