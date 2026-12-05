@@ -61,8 +61,18 @@ class LiveSession(
 ) : LiveLink {
     /** Non-null while "Listen with me" is on: what the phone played goes to the model after he speaks. */
     @Volatile var playbackMix: PlaybackMix? = null
+        set(value) {
+            // What the capture keeps must never be our own voice coming back (see [EchoGuard]).
+            field = value
+            value?.ownEcho = if (dictation) null else { pcm, n -> echoGuard.isOwnVoice(pcm, n) }
+        }
     @Volatile private var duck: DuckFocus? = null
     private var echo: android.media.audiofx.AcousticEchoCanceler? = null
+    /**
+     * Tells the agent's own voice, coming back in through the microphone or a capture, apart from a person speaking. The
+     * model hearing itself is what made it repeat itself and interrupt itself (5 Dec 2026).
+     */
+    private val echoGuard = EchoGuard()
     @Volatile private var agentSpeaking = false
     private val micGate = MicGate()
     /**
@@ -626,10 +636,16 @@ class LiveSession(
             )
             track = AudioTrack.Builder()
                 .setAudioAttributes(
-                    if (shareAudio) DuckFocus.attributes() else AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    // The agent's voice is never capturable: not by a screen-audio capture ("Listen with me", a screen
+                    // recording, a cast), so it can never come back in as something the phone was playing.
+                    AudioAttributes.Builder()
+                        .setUsage(if (shareAudio) AudioAttributes.USAGE_ASSISTANT else AudioAttributes.USAGE_VOICE_COMMUNICATION)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build()
+                        .apply {
+                            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                                setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_NONE)
+                            }
+                        }.build()
                 )
                 .setAudioFormat(
                     AudioFormat.Builder()
@@ -646,7 +662,9 @@ class LiveSession(
             speaker = PlaybackQueue(object : PlaybackQueue.Sink {
                 override fun write(pcm: ByteArray) { out?.write(pcm, 0, pcm.size) }
                 override fun flush() { runCatching { out?.pause(); out?.flush(); out?.play() } }
-            }, { on -> agentSpeaking = on; duck?.speaking(on); onEvent(Event.Speaking(on)) }, { v -> onEvent(Event.Level(false, v)) }).also { it.start() }
+            }, { on -> agentSpeaking = on; duck?.speaking(on); onEvent(Event.Speaking(on)) }, { v -> onEvent(Event.Level(false, v)) },
+                // Every piece of the agent's voice, on its way to the speaker, is the reference the guard matches against.
+                { pcm -> echoGuard.played(pcm, OUT_RATE) }).also { it.start() }
         } catch (e: Exception) {
             Log.w(TAG, "playback failed: ${e.message}")
             onEvent(Event.Failed("speaker unavailable: ${e.message}"))
@@ -687,6 +705,13 @@ class LiveSession(
                     val mix = playbackMix
                     // Muted but listening along: his voice is blanked, what is playing is still kept.
                     if (muted) { if (mix == null) continue; buf.fill(0) }
+                    // The agent's own voice, back in through the microphone: not sent, so the model never hears itself,
+                    // never transcribes its own words as his and never interrupts itself. His voice does not line up with
+                    // what we played, so a real interruption still goes straight through.
+                    if (!muted && ownVoice(buf, n)) {
+                        onEvent(Event.Level(true, 0f))
+                        continue
+                    }
                     onEvent(Event.Level(true, loudness(buf, n)))
                     // Wait-for-me: nothing is sent between his taps, so nothing can end his turn early.
                     if (manual && !turnOpen) continue
@@ -716,6 +741,18 @@ class LiveSession(
         if (!otherSound) { micGate.reset(); return listOf(chunk) }
         return if (micGate.ended(loudness(chunk, chunk.size))) listOf(chunk) + mix?.take().orEmpty() else listOf(chunk)
     }
+
+    /**
+     * True when this microphone chunk is the agent's OWN voice coming back (see [EchoGuard]): it is then not sent at all,
+     * so the model never hears itself, transcribes its own words as his, answers itself or interrupts itself.
+     */
+    internal fun ownVoice(chunk: ByteArray, n: Int): Boolean = !dictation && echoGuard.isOwnVoice(chunk, n)
+
+    /** What the speaker just played, as the reference the guard matches a microphone chunk against (24 kHz, as played). */
+    internal fun playedVoice(pcm: ByteArray, sampleRate: Int = OUT_RATE) = echoGuard.played(pcm, sampleRate)
+
+    /** Chunks the guard has taken for the agent's own voice: for the logs and the regression tests. */
+    internal fun echoChunks(): Int = echoGuard.suppressed
 
     /** Set by openAudio so stop() can put the device back the way it found it. */
     private var router: AudioRouter? = null
