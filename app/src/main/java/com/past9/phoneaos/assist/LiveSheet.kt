@@ -221,6 +221,7 @@ fun LiveSheetBody(
  */
 @Composable
 private fun SeeBar(see: SeeView, actions: LiveActions) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val cs = MaterialTheme.colorScheme
     val label = MaterialTheme.typography.labelLarge
     val pulse = rememberInfiniteTransition(label = "see")
@@ -241,6 +242,15 @@ private fun SeeBar(see: SeeView, actions: LiveActions) {
                         Text(stringResource(if (see.source == SeeSource.CAMERA) R.string.see_share_camera else R.string.see_share_screen), style = label)
                     }
                     Spacer(Modifier.weight(1f))
+                    TextButton(onClick = {
+                        val text = LiveDiag.summary().ifBlank { "No call notes yet." }
+                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(android.content.Intent.EXTRA_SUBJECT, "Agent call notes")
+                            putExtra(android.content.Intent.EXTRA_TEXT, text)
+                        }
+                        runCatching { context.startActivity(android.content.Intent.createChooser(send, "Send call notes")) }
+                    }) { Text("Call notes", style = label, color = cs.onSurfaceVariant) }
                     TextButton(onClick = actions.onWatchStop) { Text(stringResource(R.string.see_stop_watching), style = label, color = cs.onPrimaryContainer) }
                 }
             }
