@@ -108,7 +108,7 @@ object SeeLive {
         val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
         if (!session.sendVideo(b64)) return
         LiveSight.shared.frame(System.currentTimeMillis())
-        if (stats.frames == 1L || stats.frames % 30 == 0L) LiveDiag.note("frames=${stats.frames} bytes=${stats.bytes}")
+        if (stats.frames == 1 || stats.frames % 30 == 0) LiveDiag.note("frames=${stats.frames} bytes=${stats.bytes}")
         lastSent = now
         stats.sent(now, bytes.size)
         publish()

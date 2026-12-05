@@ -204,6 +204,12 @@ class LiveSession(
         sendClient(text, true)
     }
 
+    /**
+     * Context the model needs to be honest about what it has, not something to say: sent with turnComplete false and
+     * told not to be read out. Used only when the share starts, stops, or the frames stall (Ayanda, 5 Dec 2026).
+     */
+    fun sendContext(text: String): Boolean = sendClient(text, false)
+
     private fun sendClient(text: String, turnComplete: Boolean): Boolean {
         val msg = JSONObject().put("clientContent", JSONObject()
             .put("turns", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", text)))))
