@@ -18,6 +18,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -45,7 +46,9 @@ import org.json.JSONObject
 @Composable
 fun ProjectChatScreen(chat: String, name: String, onBack: () -> Unit,
                       /** The computer's cards; only this project's show here (the main thread shows them all). */
-                      live: com.past9.phoneaos.remote.LiveCardsUi? = null) {
+                      live: com.past9.phoneaos.remote.LiveCardsUi? = null,
+                      /** Settings' "Show background agent messages": on, the agent's own helper/routine rows stay inline, muted. */
+                      showBackground: Boolean = false) {
     val session = RemoteHub.session.collectAsStateWithLifecycle().value
     val project = session?.mentions?.collectAsStateWithLifecycle()?.value?.firstOrNull { it.name == name }
     // System back goes to the main thread too, the same as the arrow.
@@ -69,6 +72,12 @@ fun ProjectChatScreen(chat: String, name: String, onBack: () -> Unit,
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
     var askNewChat by remember(chat) { mutableStateOf(false) }
+    // Background rows (what the agent's own helpers, routines and projects sent it) fold into one quiet line each run, the
+    // same rule as the main chat (remote/Background.kt); switched on in Settings they stay inline, muted.
+    val background = remember(rows) { com.past9.phoneaos.remote.Background.hiddenRows(rows) }
+    var opened by remember(chat) { mutableStateOf<Set<String>>(emptySet()) }
+    val folded = if (showBackground) emptySet<String>() else background
+    val parts = remember(rows, folded, opened) { projectParts(rows, folded, opened) }
 
     // Mobile-data rules: the newest PAGE messages, older ones a page at a time as he scrolls up (data.where before).
     suspend fun page(s: RemoteSession, before: Long?): List<JSONObject> {
@@ -165,21 +174,13 @@ fun ProjectChatScreen(chat: String, name: String, onBack: () -> Unit,
             if (problem.isNotEmpty()) item(key = "problem") { Text(problem, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             if (!loaded) item(key = "loading") { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { LoadingIndicator() } }
             else if (rows.isEmpty() && problem.isEmpty()) item(key = "empty") { Text(stringResource(R.string.proj_chat_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            items(rows, key = { it.optString("id") }) { row ->
-                when (row.optString("kind")) {
-                    "user" -> {
-                        val via = runCatching { JSONObject(row.optString("meta").ifBlank { "{}" }).optJSONObject("via") }.getOrNull()
-                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-                            if (via != null) Text(stringResource(R.string.proj_from, via.optString("name").ifBlank { stringResource(R.string.proj_another_chat) }), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (row.optString("text").isNotBlank()) Surface(shape = RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.md), color = if (via == null) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.widthIn(max = 320.dp)) {
-                                Text(row.optString("text"), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
-                            }
-                            // The pictures he sent with it (paths on the computer, fetched here once; on mobile data on a tap).
-                            RowPictures(row, session)
-                        }
-                    }
-                    "agent" -> Markdown(row.optString("text"), Modifier.fillMaxWidth().padding(end = 12.dp))
-                    else -> Text(row.optString("text"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
+            items(parts, key = { it.key }) { part ->
+                when (part) {
+                    is ProjectPart.One -> ProjectRowView(part.row, session, muted = showBackground && part.row.optString("id") in background)
+                    is ProjectPart.Folded -> if (part.expanded) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        part.rows.forEach { ProjectRowView(it, session, muted = true) }
+                        BackgroundLine(stringResource(R.string.chat_background_hide), Modifier.padding(top = 2.dp)) { opened = opened - part.firstId }
+                    } else BackgroundLine(pluralStringResource(R.plurals.chat_background_updates, part.rows.size, part.rows.size)) { opened = opened + part.firstId }
                 }
             }
             if (mine != null && mine.cards.isNotEmpty() && !agentsFolded) item(key = "live-cards") { com.past9.phoneaos.remote.LiveCardList(mine, onCollapse = { fold.set(false) }) }
@@ -247,4 +248,57 @@ private fun RowPictures(row: JSONObject, session: RemoteSession?) {
             Text(pluralStringResource(R.plurals.proj_photos_tap, count, count), style = MaterialTheme.typography.labelLarge)
         }
     }
+}
+
+/**
+ * A project chat's rows as it is drawn: every row, except the background ones, which fold into one quiet line per unbroken
+ * run (the same rule and the same words as the main chat, remote/Background.kt).
+ */
+internal sealed interface ProjectPart {
+    val key: String
+    val firstId: String
+    data class One(val row: JSONObject) : ProjectPart {
+        override val key = "p" + row.optString("id")
+        override val firstId = row.optString("id")
+    }
+    data class Folded(val rows: List<JSONObject>, val expanded: Boolean) : ProjectPart {
+        override val key = "bgp" + (rows.firstOrNull()?.optString("id") ?: "")
+        override val firstId = rows.firstOrNull()?.optString("id") ?: ""
+    }
+}
+
+/** [folded]: the background rows still hidden. [opened]: the runs he opened, by the run's first row id. */
+internal fun projectParts(rows: List<JSONObject>, folded: Set<String>, opened: Set<String>): List<ProjectPart> {
+    val out = mutableListOf<ProjectPart>()
+    var run = mutableListOf<JSONObject>()
+    fun flushRun() { if (run.isNotEmpty()) { out += ProjectPart.Folded(run.toList(), run.first().optString("id") in opened); run.clear() } }
+    rows.forEach { row ->
+        if (row.optString("id") in folded) run += row
+        else { flushRun(); out += ProjectPart.One(row) }
+    }
+    flushRun()
+    return out
+}
+
+/** One row of a project chat, drawn as it always was; a background row goes through the same drawing, muted. */
+@Composable
+private fun ProjectRowView(row: JSONObject, session: RemoteSession?, muted: Boolean = false) {
+    val drawn: @Composable () -> Unit = {
+        when (row.optString("kind")) {
+            "user" -> {
+                val via = runCatching { JSONObject(row.optString("meta").ifBlank { "{}" }).optJSONObject("via") }.getOrNull()
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+                    if (via != null) Text(stringResource(R.string.proj_from, via.optString("name").ifBlank { stringResource(R.string.proj_another_chat) }), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (row.optString("text").isNotBlank()) Surface(shape = RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.md), color = if (via == null) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.widthIn(max = 320.dp)) {
+                        Text(row.optString("text"), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
+                    }
+                    // The pictures he sent with it (paths on the computer, fetched here once; on mobile data on a tap).
+                    RowPictures(row, session)
+                }
+            }
+            "agent" -> Markdown(row.optString("text"), Modifier.fillMaxWidth().padding(end = 12.dp))
+            else -> Text(row.optString("text"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
+        }
+    }
+    if (muted) Box(Modifier.alpha(0.62f)) { drawn() } else drawn()
 }

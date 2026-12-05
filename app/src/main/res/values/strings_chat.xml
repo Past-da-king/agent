@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="chat_earlier_messages">Earlier messages</string>
+    <plurals name="chat_background_updates">
+        <item quantity="one">%1$d background update</item>
+        <item quantity="other">%1$d background updates</item>
+    </plurals>
+    <string name="chat_background_hide">Hide background updates</string>
     <plurals name="chat_new_count">
         <item quantity="one">%1$d new</item>
         <item quantity="other">%1$d new</item>
