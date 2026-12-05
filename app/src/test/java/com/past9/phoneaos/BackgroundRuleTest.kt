@@ -74,13 +74,32 @@ class BackgroundRuleTest {
     }
 
     @Test
-    fun anAgentsReplyIntoABackgroundExchangeIsBackgroundToo() {
+    fun onlyTheInboundAgentToAgentRowHidesAndTheAgentsOwnReplyStays() {
+        // The desktop's rule: the agent's replies are foreground; only what arrived from its own machinery folds away.
         val fromHelper = row("user", "The playback fix is in.", via("helper", "Phone player"))
         val reply = row("agent", "The playback fix is in and the tests pass.", JSONObject().put("replyTo", fromHelper.id).toString())
         val hisNextQuestion = row("user", "Now do the divider", """{"own":true}""")
         val answerToHim = row("agent", "On it.", JSONObject().put("replyTo", hisNextQuestion.id).toString())
-        val hidden = Background.hidden(listOf(fromHelper, reply, hisNextQuestion, answerToHim))
-        assertEquals(setOf(fromHelper.id, reply.id), hidden)
+        assertEquals(setOf(fromHelper.id), Background.hidden(listOf(fromHelper, reply, hisNextQuestion, answerToHim)))
+    }
+
+    @Test
+    fun aHelpersStepRowsAreLeftToTheRuleThatAlreadyHidesThem() {
+        // group() already keeps these out of the thread; folding them here as well would hide them twice.
+        assertFalse(Background.of("helper", "Searched FlySafair", via("helper", "Helper 1")))
+        assertFalse(Background.of("activity", "Clicked Search flights", via("helper", "Helper 1")))
+    }
+
+    @Test
+    fun theStoredMetaVisibilityIsTheTruthAndTheEnvelopeOutranksTheSender() {
+        // meta.visibility wins over everything else, both ways.
+        assertTrue(Background.of("user", "plain words", """{"visibility":"background","via":{"from":"call","name":"C"}}"""))
+        assertFalse(Background.of("user", "[From project X] hi", """{"visibility":"foreground","via":{"from":"project","name":"X"}}"""))
+        // An envelope is read before the sender the row marks.
+        assertTrue(Background.of("user", "[Helper #h1 finished] x", via("call", "A call")))
+        // The older flat meta.from is read after meta.via.from.
+        assertTrue(Background.of("user", "quiet update", JSONObject().put("from", "helper").toString()))
+        assertEquals("project", Background.senderOf("""{"via":{"from":"project","name":"X"},"from":"helper"}"""))
     }
 
     @Test
@@ -117,6 +136,6 @@ class BackgroundRuleTest {
             JSONObject().put("id", "b").put("kind", "agent").put("text", "Here is the answer.").put("meta", """{"replyTo":"a"}"""),
             JSONObject().put("id", "c").put("kind", "user").put("text", "my own words").put("meta", "{}"),
         )
-        assertEquals(setOf("a", "b"), Background.hiddenRows(rows))
+        assertEquals(setOf("a"), Background.hiddenRows(rows))
     }
 }
