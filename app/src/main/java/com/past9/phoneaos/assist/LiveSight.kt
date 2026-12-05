@@ -13,16 +13,46 @@ package com.past9.phoneaos.assist
  */
 class LiveSight(private val freshMs: Long = 2_500L) {
 
+    companion object {
+        /** The one the frame pump feeds and the tools read: one picture of what the model can actually see. */
+        val shared = LiveSight()
+    }
+
+
     private var lastFrameAt = 0L
     private var frameCount = 0L
 
     val frames: Long get() = frameCount
 
+    private var sharing = false
+    private var audioSharedNow = false
+    private var stalledTold = false
+
+    /** The share started: from now on frames are expected. */
+    fun started(now: Long, audio: Boolean) { sharing = true; audioSharedNow = audio; stalledTold = false }
+
     /** A frame reached the model at [now]. */
-    fun frame(now: Long) { lastFrameAt = now; frameCount++ }
+    fun frame(now: Long) { lastFrameAt = now; frameCount++; stalledTold = false }
+
+    fun isSharing(): Boolean = sharing
+
+    /**
+     * The one line to give the model when its picture changed state, and null when nothing changed: the share
+     * starting, stopping, or the frames stalling. Never per frame, so it cannot turn into chatter.
+     */
+    fun transition(now: Long): String? {
+        if (!sharing) return null
+        if (fresh(now) || stalledTold) return null
+        stalledTold = true
+        return "[screen note, do not read out] " + note(now, screenShared = true, audioShared = audioSharedNow)
+    }
 
     /** Sharing stopped: what was seen is no longer what is on screen. */
-    fun stopped() { lastFrameAt = 0L }
+    fun stopped() {
+        lastFrameAt = 0L
+        if (sharing) stalledTold = false
+        sharing = false
+    }
 
     fun fresh(now: Long): Boolean = lastFrameAt > 0L && now - lastFrameAt <= freshMs
 

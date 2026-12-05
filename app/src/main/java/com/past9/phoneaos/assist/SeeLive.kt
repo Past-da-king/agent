@@ -91,6 +91,7 @@ object SeeLive {
         val s = bind()?.takeIf { it.isReady }
         if (ticks++ % 10 == 0) readBattery()
         if (s == null || capture == null || !watch.armed) { looking = false; return }
+        LiveSight.shared.transition(clock())?.let { s.sendContext(it) }
         looking = governor.lookDue(clock(), watch.armed, visibleNow, battery, charging)
     }
 
@@ -106,6 +107,8 @@ object SeeLive {
         val session = bind()?.takeIf { it.isReady } ?: return
         val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
         if (!session.sendVideo(b64)) return
+        LiveSight.shared.frame(System.currentTimeMillis())
+        if (stats.frames == 1L || stats.frames % 30 == 0L) LiveDiag.note("frames=${stats.frames} bytes=${stats.bytes}")
         lastSent = now
         stats.sent(now, bytes.size)
         publish()
@@ -149,6 +152,8 @@ object SeeLive {
     /** Stop watching. [context] is only needed to take the capture down. */
     fun stop(reason: SeeStop, context: Context? = null): Boolean {
         val was = watch.stop(reason, clock())
+        LiveSight.shared.stopped()
+        LiveDiag.note("share stopped: $reason after ${stats.frames} frames")
         lastGrid = null; lastSent = -1L; looking = false
         if (reason != SeeStop.SOURCE_LOST) {
             capture = null
@@ -156,12 +161,15 @@ object SeeLive {
         }
         publish()
         if (was) Log.i(TAG, "watching stopped: $reason after ${stats.frames} frames, ${stats.bytes} bytes")
+        context?.let { c -> LiveDiag.write(c)?.let { f -> Log.i(TAG, "call notes at ${f.absolutePath}") } }
         return was
     }
 
     /** The screen or camera started. If a condition was waiting on it, it is watching now. */
     fun captureStarted(source: SeeSource) {
         capture = source
+        LiveSight.shared.started(clock(), audio = false)
+        LiveDiag.note("share started: $source")
         governor.reset(); lastSent = -1L; lastGrid = null
         publish()
     }
