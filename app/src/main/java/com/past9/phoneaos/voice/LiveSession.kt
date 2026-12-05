@@ -13,6 +13,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import com.past9.phoneaos.assist.LiveDiag
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
@@ -73,6 +74,13 @@ class LiveSession(
      * model hearing itself is what made it repeat itself and interrupt itself (5 Dec 2026).
      */
     private val echoGuard = EchoGuard()
+    /**
+     * Holds the microphone back while the speaker is sounding, so a loudspeaker call never hears itself and the
+     * model never answers its own voice (5 Dec 2026). Whoever is louder than the echo - Ayanda - still gets in.
+     */
+    private val echoGate = EchoGate()
+    /** The belt to that brace: drops a "user" line that is really the agent's own words coming back. */
+    private val selfHeard = SelfHeard()
     @Volatile private var agentSpeaking = false
     private val micGate = MicGate()
     /**
@@ -446,7 +454,8 @@ class LiveSession(
         return JSONObject().put("setup", setup)
     }
 
-    private fun handle(raw: String) {
+    /** One server frame, as the socket delivers it (internal so the call's own behaviour can be tested). */
+    internal fun handle(raw: String) {
         try {
             val m = JSONObject(raw)
             if (m.has("setupComplete")) {
@@ -499,9 +508,16 @@ class LiveSession(
                 else { runCatching { track?.pause(); track?.flush(); track?.play() }; onEvent(Event.Speaking(false)) }
             }
             sc.optJSONObject("inputTranscription")?.optString("text")?.takeIf { it.isNotBlank() }
-                ?.let { insist?.heard(it, System.currentTimeMillis()); hold.words(System.currentTimeMillis()); hold.asked(System.currentTimeMillis()); onEvent(Event.Transcript("in", it)) }
+                ?.let { text ->
+                    // The agent hearing itself through the speaker: never his line, never his turn, never context.
+                    if (selfHeard.isOwnVoice(text)) {
+                        LiveDiag.note("self-heard line dropped: " + text.take(40))
+                    } else {
+                        insist?.heard(text, System.currentTimeMillis()); hold.words(System.currentTimeMillis()); hold.asked(System.currentTimeMillis()); onEvent(Event.Transcript("in", text))
+                    }
+                }
             sc.optJSONObject("outputTranscription")?.optString("text")?.takeIf { it.isNotBlank() }
-                ?.let { onEvent(Event.Transcript("out", it)) }
+                ?.let { text -> selfHeard.agentSaid(text); onEvent(Event.Transcript("out", text)) }
 
             val parts = sc.optJSONObject("modelTurn")?.optJSONArray("parts")
             if (parts != null && !sc.optBoolean("interrupted")) {
@@ -674,9 +690,9 @@ class LiveSession(
             speaker = PlaybackQueue(object : PlaybackQueue.Sink {
                 override fun write(pcm: ByteArray) { out?.write(pcm, 0, pcm.size) }
                 override fun flush() { runCatching { out?.pause(); out?.flush(); out?.play() } }
-            }, { on -> agentSpeaking = on; duck?.speaking(on); onEvent(Event.Speaking(on)) }, { v -> onEvent(Event.Level(false, v)) },
+            }, { on -> agentSpeaking = on; echoGate.speaking(on); duck?.speaking(on); onEvent(Event.Speaking(on)) }, { v -> onEvent(Event.Level(false, v)) },
                 // Every piece of the agent's voice, on its way to the speaker, is the reference the guard matches against.
-                { pcm -> echoGuard.played(pcm, OUT_RATE) }).also { it.start() }
+                { pcm -> echoGuard.played(pcm, OUT_RATE); echoGate.played(pcm) }).also { it.start() }
         } catch (e: Exception) {
             Log.w(TAG, "playback failed: ${e.message}")
             onEvent(Event.Failed("speaker unavailable: ${e.message}"))
@@ -704,7 +720,10 @@ class LiveSession(
                 return
             }
             recorder = rec
-            if (shareAudio) echo = runCatching { android.media.audiofx.AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true } }.getOrNull()
+            // Always on, not only with "Listen with me": on the loudspeaker this is the first line of defence, and an
+            // ordinary call had none at all (5 Dec 2026). Best effort: not every phone offers one.
+            echo = runCatching { android.media.audiofx.AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true } }.getOrNull()
+            LiveDiag.note("echo cancel: " + if (echo == null) "absent" else "on")
             rec.startRecording()
             LiveTiming.mark("mic_started")
             onEvent(Event.MicReady)
@@ -720,9 +739,12 @@ class LiveSession(
                     // The agent's own voice, back in through the microphone: not sent, so the model never hears itself,
                     // never transcribes its own words as his and never interrupts itself. His voice does not line up with
                     // what we played, so a real interruption still goes straight through.
-                    if (!muted && ownVoice(buf, n)) {
-                        onEvent(Event.Level(true, 0f))
-                        continue
+                    if (!muted) {
+                        val mine = ownVoice(buf, n)
+                        if (echoGate.hold(buf, n, mine)) {
+                            onEvent(Event.Level(true, 0f))
+                            continue
+                        }
                     }
                     onEvent(Event.Level(true, loudness(buf, n)))
                     // Wait-for-me: nothing is sent between his taps, so nothing can end his turn early.
@@ -807,6 +829,7 @@ class LiveSession(
         router = null
         duck?.release()
         duck = null
+        LiveDiag.note("echo: held " + echoGate.held + " chunks, " + echoGate.bargeIns + " barge-ins, " + selfHeard.dropped + " self-heard lines")
         runCatching { echo?.release() }
         echo = null
         speaker?.close()
