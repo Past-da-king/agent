@@ -153,6 +153,11 @@ object SeeLive {
     fun stop(reason: SeeStop, context: Context? = null): Boolean {
         val was = watch.stop(reason, clock())
         LiveSight.shared.stopped()
+        runCatching {
+            bind()?.sendContext("[screen note, do not read out] Screen sharing stopped: you have no picture of the " +
+                "screen any more. Do not describe it, and never repeat an earlier description as if it were still true.")
+        }
+        LiveDiag.note("context sent: share stopped")
         LiveDiag.note("share stopped: $reason after ${stats.frames} frames")
         lastGrid = null; lastSent = -1L; looking = false
         if (reason != SeeStop.SOURCE_LOST) {
@@ -169,6 +174,11 @@ object SeeLive {
     fun captureStarted(source: SeeSource) {
         capture = source
         LiveSight.shared.started(clock(), audio = false)
+        runCatching {
+            bind()?.sendContext("[screen note, do not read out] Screen sharing just started: frames will arrive from " +
+                "now on. Until a frame actually arrives you cannot see the screen; do not guess.")
+        }
+        LiveDiag.note("context sent: share started")
         LiveDiag.note("share started: $source")
         governor.reset(); lastSent = -1L; lastGrid = null
         publish()

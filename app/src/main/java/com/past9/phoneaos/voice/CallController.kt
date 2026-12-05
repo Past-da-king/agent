@@ -420,15 +420,20 @@ class CallController(
         when (e) {
             is LiveSession.Event.SetupComplete -> {
                 val w = watchAudio
-                if (w == null) live?.openAudio(context.getSystemService(AudioManager::class.java))
-                else live?.openSplit(context.getSystemService(AudioManager::class.java), w.phoneMic, w.out)
+                if (w == null) {
+                    live?.openAudio(context.getSystemService(AudioManager::class.java))
+                    com.past9.phoneaos.assist.LiveDiag.note("audio route: call")
+                } else {
+                    live?.openSplit(context.getSystemService(AudioManager::class.java), w.phoneMic, w.out)
+                    com.past9.phoneaos.assist.LiveDiag.note("audio route: split")
+                }
                 // The microphone is open now: anything still playing would be heard as him talking, so check again.
                 media?.let { h -> scope.launch { kotlinx.coroutines.delay(MediaHold.ENFORCE_AFTER_MS); if (core.current(g)) logHold(h.enforce()) } }
                 // Muted while it was still connecting: the session starts muted too.
                 if (state.value.muted) live?.setMuted(true)
                 core.live(g)
             }
-            is LiveSession.Event.Speaking -> { if (!e.on) { synchronized(this) { if (bufWho == "out") flush() }; pumpLater() }; core.speaking(g, e.on) }
+            is LiveSession.Event.Speaking -> { if (!e.on) { synchronized(this) { if (bufWho == "out") flush() }; pumpLater() }; com.past9.phoneaos.assist.LiveDiag.note(if (e.on) "speak on" else "speak off"); core.speaking(g, e.on) }
             is LiveSession.Event.Level -> core.level(g, e.mine, e.value)
             is LiveSession.Event.Transcript -> {
                 synchronized(this) {
@@ -440,7 +445,7 @@ class CallController(
             }
             is LiveSession.Event.Route -> core.patch { it.copy(route = e.route.kind.name) }
             is LiveSession.Event.Reconnecting -> { core.reconnecting(g); watch(g, CallCore.RECONNECTING, CallCore.RECONNECT_TIMEOUT_MS, CallCore.LOST) }
-            is LiveSession.Event.ToolCall -> { core.thinking(g); android.util.Log.i("CallAgent", "tool call ${e.name}: ${e.args.toString().take(400)}"); when (e.name) {
+            is LiveSession.Event.ToolCall -> { core.thinking(g); com.past9.phoneaos.assist.LiveDiag.note("tool ${e.name}"); android.util.Log.i("CallAgent", "tool call ${e.name}: ${e.args.toString().take(400)}"); when (e.name) {
                 "start_work" -> {
                     val task = e.args.optString("task")
                     flush()
