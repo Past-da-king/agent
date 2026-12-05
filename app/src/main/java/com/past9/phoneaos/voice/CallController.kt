@@ -384,6 +384,9 @@ class CallController(
             .put("note", "Tell the user in a few words, in the first person: ${res.optString("said")} The result comes to you as an update.")
     }
 
+    /** Results that come back after the turn they belonged to: said at his next pause, or dropped. */
+    private val later = com.past9.phoneaos.assist.LiveLater()
+
     var callStart = 0L
         private set
     /** The whole call as said, in order, for the main agent and for the chat. */
@@ -425,7 +428,7 @@ class CallController(
                 if (state.value.muted) live?.setMuted(true)
                 core.live(g)
             }
-            is LiveSession.Event.Speaking -> { if (!e.on) synchronized(this) { if (bufWho == "out") flush() }; core.speaking(g, e.on) }
+            is LiveSession.Event.Speaking -> { if (!e.on) { synchronized(this) { if (bufWho == "out") flush() }; pumpLater() }; core.speaking(g, e.on) }
             is LiveSession.Event.Level -> core.level(g, e.mine, e.value)
             is LiveSession.Event.Transcript -> {
                 synchronized(this) {
@@ -433,6 +436,7 @@ class CallController(
                     bufWho = e.who; buf.append(e.text)
                 }
                 core.caption(g, e.who, e.text)
+                if (e.who == "in") later.userSpoke(System.currentTimeMillis())
             }
             is LiveSession.Event.Route -> core.patch { it.copy(route = e.route.kind.name) }
             is LiveSession.Event.Reconnecting -> { core.reconnecting(g); watch(g, CallCore.RECONNECTING, CallCore.RECONNECT_TIMEOUT_MS, CallCore.LOST) }
@@ -448,7 +452,11 @@ class CallController(
                     // replies, questions and approvals come back here.
                     if (r != null) {
                         val target = e.args.optString("target").trim()
-                        scope.launch { toolResult(e.id, e.name, handOff(r, task, target, e.args.optBoolean("new_chat"), message)) }
+                        // Answer him NOW. The computer's reply can take half a minute, and waiting for it is what made
+                        // Live go silent after every hand-off (Ayanda, 5 Dec 2026).
+                        toolResult(e.id, e.name, com.past9.phoneaos.assist.LiveTurn.startAck())
+                        val askedAt = System.currentTimeMillis()
+                        scope.launch { laterResult(handOff(r, task, target, e.args.optBoolean("new_chat"), message), askedAt) }
                         return
                     }
                     runtime.send(message, fromCall = task)
@@ -513,6 +521,27 @@ class CallController(
     }
 
     /** Every tool result goes back to the voice through here, and into logcat (tag CallAgent) for proof and support. */
+    /**
+     * The computer answered a hand-off after the turn it belonged to. It is never pushed into the model as a tool
+     * result (that is the injection Ayanda heard): it goes to [later], which says it at his next pause, drops it if
+     * he has moved past it, and keeps a blocker or a decision.
+     */
+    private fun laterResult(res: JSONObject, askedAt: Long) {
+        val text = com.past9.phoneaos.assist.LiveTurn.laterText(
+            res.optString("status"), res.optString("error"), res.optString("note"), res.optString("said"))
+        if (text.isBlank()) return
+        later.offer(text, askedAt, System.currentTimeMillis())
+        pumpLater()
+    }
+
+    /** Say the next late result if he is quiet right now. Called when the speaker stops and after every result. */
+    private fun pumpLater() {
+        if (!state.value.active) return
+        // called from the Speaking(false) event, so this is already a pause in his conversation
+        val next = later.due(quiet = true) ?: return
+        live?.announce(next)
+    }
+
     private fun toolResult(id: String, name: String, result: JSONObject) {
         android.util.Log.i("CallAgent", "tool result $name: ${result.toString().take(600)}")
         live?.sendToolResult(id, name, result)
