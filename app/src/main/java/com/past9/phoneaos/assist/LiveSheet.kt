@@ -162,7 +162,18 @@ fun LiveSheetBody(
         if (view.seeing != Seeing.OFF && view.phase != LivePhase.ERROR) {
             // Live is looking at the screen (or cannot, because it is private): said plainly, so nothing is hidden.
             Spacer(Modifier.height(10.dp))
+            // The pulse is a receipt, not decoration: it fires once for every frame that actually reached Live, and
+            // never on a timer. No frames, no pulse.
+            val beat = remember { androidx.compose.animation.core.Animatable(0.35f) }
+            LaunchedEffect(view.frames) {
+                if (view.frames > 0) {
+                    beat.snapTo(1f)
+                    beat.animateTo(0.35f, androidx.compose.animation.core.tween(700))
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(7.dp).alpha(beat.value).clip(CircleShape).background(cs.primary))
+                Spacer(Modifier.width(6.dp))
                 Icon(if (view.seeing == Seeing.SEEING) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, null, Modifier.size(16.dp), tint = if (view.seeing == Seeing.SEEING) cs.primary else cs.onSurfaceVariant)
                 Spacer(Modifier.width(6.dp))
                 Text(if (view.seeing == Seeing.SEEING) "Live can see your screen" else "Private screen: Live can't see it", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)

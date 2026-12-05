@@ -31,6 +31,9 @@ class LiveSight(private val freshMs: Long = 2_500L) {
     /** The share started: from now on frames are expected. */
     fun started(now: Long, audio: Boolean) { sharing = true; audioSharedNow = audio; stalledTold = false }
 
+    /** Sound from the screen started or stopped while sharing: the note must tell the truth about it. */
+    fun audioShared(on: Boolean) { if (sharing) audioSharedNow = on }
+
     /** A frame reached the model at [now]. */
     fun frame(now: Long) { lastFrameAt = now; frameCount++; stalledTold = false }
 
