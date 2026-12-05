@@ -21,6 +21,16 @@ class ToolsShapeTest {
         }
     }
 
+    @Test fun deviceAndScreenToolsRemainAvailable() {
+        val plain = LiveAssistCore.tools(false).getJSONObject(0).getJSONArray("functionDeclarations")
+        val screen = LiveAssistCore.tools(true).getJSONObject(0).getJSONArray("functionDeclarations")
+        val plainNames = (0 until plain.length()).map { plain.getJSONObject(it).getString("name") }
+        val screenNames = (0 until screen.length()).map { screen.getJSONObject(it).getString("name") }
+        com.past9.phoneaos.assist.LiveTools.declarations().forEach { assertTrue(plainNames.contains(it.getString("name"))) }
+        com.past9.phoneaos.assist.LiveScreen.declarations().forEach { assertTrue(screenNames.contains(it.getString("name"))) }
+        assertTrue("screen functions must be present", screenNames.size > plainNames.size)
+    }
+
     @Test fun theWatchToolsAreDeclaredInsideTheDeclarations() {
         val tools = LiveAssistCore.tools()
         val names = mutableListOf<String>()

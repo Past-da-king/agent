@@ -466,13 +466,7 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
                 "\n- If they say stop, never mind or that is enough, or they ask you to watch for something else, call " + UNWATCH + " first (or " + WATCH + " again with the new thing), and answer in one short line."
         }
 
-        /** The one tool Live has. */
-                /** Every call's tools: ONE declarations entry. A bare function object here is what made the server refuse
-         * the whole setup on 3 Dec 2026 (1007 Unknown name "name" at setup.tools[1]), so watch_for and
-         * stop_watching are declared beside the rest, never as their own entry. */
-                /** Every call's tools: ONE declarations entry. A bare function object here is what made the server
-         * refuse the whole setup on 3 Dec 2026 (1007 Unknown name "name" at setup.tools[1]), so watch_for and
-         * stop_watching are declared beside the rest, never as their own entry. */
+        /** All functions belong inside the one functionDeclarations entry. */
         fun tools(screen: Boolean = false): JSONArray {
             val declarations = JSONArray()
                 .put(JSONObject().put("name", TOOL)
@@ -512,6 +506,8 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
                 .put(JSONObject().put("name", UNWATCH)
                         .put("description", "Stop watching for something: they said stop, never mind or that is enough, or they asked you to watch for something else.")
                         .put("parameters", JSONObject().put("type", "OBJECT").put("properties", JSONObject())))
+            LiveTools.declarations().forEach { declarations.put(it) }
+            if (screen) LiveScreen.declarations().forEach { declarations.put(it) }
             return JSONArray().put(JSONObject().put("functionDeclarations", declarations))
         }
 
