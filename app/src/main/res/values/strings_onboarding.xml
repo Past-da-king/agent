@@ -186,6 +186,10 @@
     <string name="settings_voice_openai">OpenAI voice</string>
     <string name="settings_voice_elevenlabs">ElevenLabs voice</string>
     <string name="settings_live_calls_on">live calls on</string>
+    <string name="settings_chat">Chat</string>
+    <string name="settings_chat_sub">What the main chat shows you</string>
+    <string name="settings_show_background">Show background agent messages</string>
+    <string name="settings_show_background_sub">Helper, project, routine and desk updates stay in the chat, muted. Off, they fold into one quiet line.</string>
     <string name="settings_background">Background</string>
     <string name="settings_background_sub">So routines and browsing keep going</string>
     <string name="settings_reminders_on_time">Reminders on time</string>

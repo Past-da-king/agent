@@ -68,6 +68,8 @@ data class SettingsActions(
     val browser: BrowserSettingsActions = BrowserSettingsActions(),
     /** Settings > Model routing: which account and model chat, routines and watchers run on (issue #64). */
     val routing: RoutingActions = RoutingActions(),
+    /** Settings > Chat > "Show background agent messages" (Ayanda, 5 Dec 2026). */
+    val setShowBackground: (Boolean) -> Unit = {},
     val linkedLine: String = "Use the agent on your computer from this phone",
 )
 
@@ -228,6 +230,16 @@ fun SettingsScreen(s: AgentSettings, runtime: RuntimeInfo, version: String, acti
             SectionHeader(stringResource(R.string.settings_linked), stringResource(R.string.settings_linked_sub), Modifier.padding(start = 4.dp, top = 12.dp))
             AppCard(padding = PaddingValues(vertical = 4.dp)) {
                 Line(Icons.Rounded.Devices, stringResource(R.string.settings_linked), actions.linkedLine) { actions.onLinked() }
+            }
+            SectionHeader(stringResource(R.string.settings_chat), stringResource(R.string.settings_chat_sub), Modifier.padding(start = 4.dp, top = 12.dp))
+            AppCard(padding = PaddingValues(vertical = 4.dp)) {
+                // Off by default: what the agent's own project chats, helpers, routines and desks send it stays out of his
+                // way, folded into one quiet line. On, those rows stay in the chat, muted (remote/Background.kt).
+                Line(Icons.Rounded.Subject, stringResource(R.string.settings_show_background), stringResource(R.string.settings_show_background_sub),
+                    tag = "show-background-row",
+                    trailing = { Switch(s.showBackgroundMessages, { on -> actions.setShowBackground(on) }, Modifier.testTag("show-background-switch")) }) {
+                    actions.setShowBackground(!s.showBackgroundMessages)
+                }
             }
             SectionHeader(stringResource(R.string.settings_data), stringResource(R.string.settings_data_sub), Modifier.padding(start = 4.dp, top = 12.dp))
             AppCard(padding = PaddingValues(vertical = 4.dp)) {

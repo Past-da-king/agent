@@ -80,6 +80,12 @@ data class AgentSettings(
     val autoPlayEarphones: Boolean = true,
     /** Which account and model each kind of turn runs on (issue #64). A kind with no entry runs on the default above. */
     val routes: Map<ModelRoute, RouteChoice> = emptyMap(),
+    /**
+     * Settings > Chat > "Show background agent messages" (Ayanda, 5 Dec 2026). Off: what the agent's own project chats,
+     * helpers, routines and desks sent it folds into one quiet line in the chat. The key is this phone's own, named as
+     * the desktop's, so the same switch means the same thing on both.
+     */
+    val showBackgroundMessages: Boolean = false,
 ) {
     val ready: Boolean get() = when (mode) {
         PowerMode.API_KEY -> hasKey
@@ -137,6 +143,7 @@ class SettingsStore(context: Context) {
             subKind = runCatching { SubKind.valueOf(prefs.getString("subKind", "CLAUDE")!!) }.getOrDefault(SubKind.CLAUDE),
             helperRoster = HelperModel.listFrom(prefs.getString(rosterKey(), null)),
             routes = ModelRoute.entries.mapNotNull { r -> RouteChoice.fromJson(prefs.getString("x_route_${r.name}", null))?.let { r to it } }.toMap(),
+            showBackgroundMessages = prefs.getBoolean(com.past9.phoneaos.remote.Background.SETTING, false),
         )
     }
 
@@ -196,6 +203,8 @@ class SettingsStore(context: Context) {
     fun setUserName(name: String) = edit { putString("userName", name.trim()) }
     fun setAgentName(name: String) = edit { putString("agentName", name.trim()) }
     fun setSpeakReplies(on: Boolean) = edit { putBoolean("speakReplies", on) }
+    /** Settings > Chat: draw the agent's own background rows inline, muted (off: folded into one quiet line). */
+    fun setShowBackgroundMessages(on: Boolean) = edit { putBoolean(com.past9.phoneaos.remote.Background.SETTING, on) }
 
     fun apiKey(p: Provider = _state.value.provider): String? = secrets.getString("key_${p.name}", null)
     fun setApiKey(p: Provider, key: String) { secrets.edit().putString("key_${p.name}", key.trim()).apply(); _state.value = read() }

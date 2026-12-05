@@ -598,7 +598,7 @@ class MainActivity : ComponentActivity() {
                         g.runtime.sendAccepted(text, pics, files, voiceReply = true, dictation = kotlin.coroutines.coroutineContext[com.past9.phoneaos.voice.TakeContext]?.id)
                     })
                     ChatScreen(items, status, settings.agentName, settings.userName, browserLive, draft, { draft = it },
-                        listening = composerTools.listening(mainBox), live = liveUi,
+                        listening = composerTools.listening(mainBox), live = liveUi, showBackground = settings.showBackgroundMessages,
                         readMark = { g.settings.extra("chatRead")?.toLongOrNull() ?: Long.MAX_VALUE },
                         onRead = { id -> if (id > (g.settings.extra("chatRead")?.toLongOrNull() ?: 0L)) g.settings.setExtra("chatRead", id.toString()) },
                         actions = ChatActions(
@@ -629,7 +629,8 @@ class MainActivity : ComponentActivity() {
                 }
                 composable("pchat/{chat}?name={name}") { e ->
                     com.past9.phoneaos.ui.screens.ProjectChatScreen(e.arguments?.getString("chat").orEmpty(), e.arguments?.getString("name").orEmpty(),
-                        onBack = { if (!nav.popBackStack("chat", inclusive = false)) { nav.popBackStack(); nav.navigate("chat") { launchSingleTop = true } } }, live = liveUi)
+                        onBack = { if (!nav.popBackStack("chat", inclusive = false)) { nav.popBackStack(); nav.navigate("chat") { launchSingleTop = true } } }, live = liveUi,
+                        showBackground = settings.showBackgroundMessages)
                 }
                 composable("report?path={path}") { e ->
                     // A button in a report's cards asks the agent, like in the chat.
@@ -859,7 +860,7 @@ class MainActivity : ComponentActivity() {
                     var info by remember { mutableStateOf(sub.info()) }
                     SettingsScreen(settings, info, BuildConfig.VERSION_NAME, SettingsActions(
                         onBack = { nav.popBackStack() },
-                        setUserName = g.settings::setUserName, setAgentName = g.settings::setAgentName,
+                        setUserName = g.settings::setUserName, setAgentName = g.settings::setAgentName, setShowBackground = g.settings::setShowBackgroundMessages,
                         setMode = g.settings::setMode, setProvider = g.settings::setProvider, setModel = g.settings::setModel, setHelperModel = g.settings::setHelperModel,
                         onChangeKey = { nav.navigate("key") }, setSpeak = g.settings::setSpeakReplies,
                         onClaudeSetup = { nav.navigate("sub") }, onDeleteRuntime = { sub.delete(); info = sub.info() }, onStyle = { nav.navigate("style") },
