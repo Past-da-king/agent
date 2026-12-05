@@ -85,6 +85,9 @@ class LiveAssistant(
 
     private fun push() = onChange(core.current)
 
+    /** What the sheet and the bubble say about the screen: driven by frames that actually reached Live (SeeLive). */
+    fun seeing(s: Seeing, frames: Int) { core.seeing(s, frames); push() }
+
     /** Opens the session. Needs the microphone permission already. */
     fun start() {
         if (session != null || ended || starting) return

@@ -15,6 +15,10 @@ import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.Image
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioPlaybackCaptureConfiguration
+import android.media.AudioRecord
 import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
@@ -37,12 +41,14 @@ import androidx.lifecycle.LifecycleRegistry
 import com.past9.phoneaos.MainActivity
 import com.past9.phoneaos.R
 import com.past9.phoneaos.system.ForegroundGuard
+import com.past9.phoneaos.voice.PlaybackMix
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
+import kotlin.concurrent.thread
 
 /**
  * The pictures the Live agent watches: the SCREEN (MediaProjection) or the CAMERA (CameraX), in one foreground service so
@@ -69,6 +75,9 @@ class SeeService : Service(), LifecycleOwner {
     private var analysis: ImageAnalysis? = null
     private var loop: Job? = null
     private var screenOn: BroadcastReceiver? = null
+    private var audio: AudioRecord? = null
+    private var audioMix: PlaybackMix? = null
+    private var audioThread: Thread? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -135,6 +144,7 @@ class SeeService : Service(), LifecycleOwner {
         }.getOrNull()
         if (d == null) { SeeLive.captureFailed("The screen could not be shared."); runCatching { r.close() }; return }
         projection = p; reader = r; display = d; thread = t; handler = hd
+        startAudio(p)
         SeeLive.captureStarted(SeeSource.SCREEN)
         Log.i(TAG, "screen sharing at ${w}x$h")
     }
@@ -227,7 +237,66 @@ class SeeService : Service(), LifecycleOwner {
             .build()
     }
 
+    /**
+     * The sound of what is on screen, under the same consent he already gave for the picture. Ayanda, 5 Dec 2026:
+     * "with my earphones on, it's not hearing the audio coming from that screen, but I am sharing the screen."
+     * AudioPlaybackCapture keeps what OTHER apps play and never our own voice (ours is ALLOW_CAPTURE_BY_NONE), and it
+     * reaches the session the same way "Listen with me" does. Nothing is stored.
+     */
+    private fun startAudio(p: MediaProjection) {
+        if (Build.VERSION.SDK_INT < 29 || audio != null) return
+        // "Listen with me" already carries the sound: never capture it twice.
+        if (ListenService.on.value) { SeeLive.shareAudio = true; LiveSight.shared.audioShared(true); return }
+        runCatching {
+            val config = AudioPlaybackCaptureConfiguration.Builder(p)
+                .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                .build()
+            val rec = AudioRecord.Builder().setAudioPlaybackCaptureConfig(config)
+                .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(16_000)
+                    .setChannelMask(AudioFormat.CHANNEL_IN_MONO).build())
+                .setBufferSizeInBytes(12_800).build()
+            if (rec.state != AudioRecord.STATE_INITIALIZED) { runCatching { rec.release() }; return }
+            val mix = PlaybackMix()
+            rec.startRecording()
+            audio = rec; audioMix = mix
+            SeeLive.shareAudio = true
+            LiveHost.listening(mix)
+            LiveSight.shared.audioShared(true)
+            LiveDiag.note("screen audio: capture on")
+            audioThread = thread(name = "aos-see-audio", isDaemon = true) {
+                val b = ByteArray(3200)
+                var bytes = 0L
+                while (audio === rec) {
+                    val n = runCatching { rec.read(b, 0, b.size) }.getOrDefault(-1)
+                    if (n > 0) {
+                        mix.offer(b, n)
+                        bytes += n
+                        if (bytes == n.toLong() || bytes % 320_000 < n) LiveDiag.note("screen audio captured " + bytes + " bytes")
+                    } else runCatching { Thread.sleep(20) }
+                }
+            }
+        }.onFailure { Log.w(TAG, "screen audio: " + it.message); LiveDiag.note("screen audio: failed " + it.message) }
+    }
+
+    /** The sound stops with the share: nothing keeps capturing after he stops it. */
+    private fun stopAudio() {
+        val rec = audio
+        audio = null; audioMix = null
+        SeeLive.shareAudio = false
+        runCatching { audioThread?.join(300) }; audioThread = null
+        if (rec != null) {
+            runCatching { rec.stop() }
+            runCatching { rec.release() }
+            runCatching { LiveHost.listening(null) }
+            LiveSight.shared.audioShared(false)
+            LiveDiag.note("screen audio: capture off")
+        }
+    }
+
     override fun onDestroy() {
+        stopAudio()
         loop?.cancel(); loop = null
         scope.cancel()
         runCatching { screenOn?.let { unregisterReceiver(it) } }; screenOn = null

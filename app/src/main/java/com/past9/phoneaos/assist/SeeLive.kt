@@ -45,6 +45,8 @@ data class SeeView(
  */
 object SeeLive {
     private const val TAG = "SeeLive"
+    /** A frame newer than this means the pill can honestly say Live is seeing the screen. */
+    const val FRESH_MS = 10_000L
     const val MAX_SIDE = 768
     const val JPEG_QUALITY = 60
 
@@ -90,22 +92,28 @@ object SeeLive {
     fun tick() {
         val s = bind()?.takeIf { it.isReady }
         if (ticks++ % 10 == 0) readBattery()
-        if (s == null || capture == null || !watch.armed) { looking = false; return }
-        looking = governor.lookDue(clock(), watch.armed, visibleNow, battery, charging)
+        if (s == null || capture == null) { looking = false; return }
+        // Sharing IS seeing: while a share is up, frames go at the governor's rate whether or not a watch is armed.
+        // Ayanda, 5 Dec 2026: he shares the screen and asks "can you see this?"; nothing was sent because only a
+        // watch (watch_for) armed the pump, so Live was told "no frame has reached you" and denied seeing his screen.
+        if (watch.armed) LiveSight.shared.transition(clock())?.let { s.sendContext(it) }
+        looking = governor.lookDue(clock(), true, visibleNow, battery, charging)
     }
 
     /** A look was converted. Send it if it is worth a frame, count it, and drop it. */
     fun frame(bytes: ByteArray, grid: IntArray?, now: Long = clock()) {
         looking = false
-        if (!watch.armed || capture == null) return
+        if (capture == null) return
         val changed = grid == null || FrameDiff.differs(lastGrid, grid)
         if (changed && grid != null) lastGrid = grid
         governor.looked(now, changed)
         stats.looked()
-        if (!governor.send(watch.armed, changed, now, lastSent, battery, charging)) return
+        if (!governor.send(capture != null, changed, now, lastSent, battery, charging)) return
         val session = bind()?.takeIf { it.isReady } ?: return
         val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
         if (!session.sendVideo(b64)) return
+        LiveSight.shared.frame(System.currentTimeMillis())
+        if (stats.frames == 1 || stats.frames % 30 == 0) LiveDiag.note("frames=${stats.frames} bytes=${stats.bytes}")
         lastSent = now
         stats.sent(now, bytes.size)
         publish()
@@ -149,6 +157,13 @@ object SeeLive {
     /** Stop watching. [context] is only needed to take the capture down. */
     fun stop(reason: SeeStop, context: Context? = null): Boolean {
         val was = watch.stop(reason, clock())
+        LiveSight.shared.stopped()
+        runCatching {
+            bind()?.sendContext("[screen note, do not read out] Screen sharing stopped: you have no picture of the " +
+                "screen any more. Do not describe it, and never repeat an earlier description as if it were still true.")
+        }
+        LiveDiag.note("context sent: share stopped")
+        LiveDiag.note("share stopped: $reason after ${stats.frames} frames")
         lastGrid = null; lastSent = -1L; looking = false
         if (reason != SeeStop.SOURCE_LOST) {
             capture = null
@@ -156,12 +171,22 @@ object SeeLive {
         }
         publish()
         if (was) Log.i(TAG, "watching stopped: $reason after ${stats.frames} frames, ${stats.bytes} bytes")
+        context?.let { c -> LiveDiag.write(c)?.let { f -> Log.i(TAG, "call notes at ${f.absolutePath}") } }
         return was
     }
 
     /** The screen or camera started. If a condition was waiting on it, it is watching now. */
     fun captureStarted(source: SeeSource) {
         capture = source
+        // The truth about the sound: with "Listen with me" on (or the screen's own audio captured by SeeService)
+        // Live does hear what the phone plays, and must not be told otherwise.
+        LiveSight.shared.started(clock(), audio = ListenService.on.value || shareAudio)
+        runCatching {
+            bind()?.sendContext("[screen note, do not read out] Screen sharing just started: frames will arrive from " +
+                "now on. Until a frame actually arrives you cannot see the screen; do not guess.")
+        }
+        LiveDiag.note("context sent: share started")
+        LiveDiag.note("share started: $source")
         governor.reset(); lastSent = -1L; lastGrid = null
         publish()
     }
@@ -222,7 +247,14 @@ object SeeLive {
             problem = _view.value.problem.takeIf { capture != null || watch.armed }.orEmpty(),
         )
         if (v != _view.value) _view.value = v
+        // The on-screen pill follows REAL frames, never a timer: it is on only while pictures are actually reaching
+        // the model (a frame in the last ten seconds), so it can never sit there pretending or lie about a share.
+        val now = clock()
+        LiveHost.seeing(if (flowing(now)) Seeing.SEEING else Seeing.OFF, stats.frames)
     }
+
+    /** A frame reached the model this recently: the pill is on. */
+    private fun flowing(now: Long): Boolean = capture != null && lastSent >= 0 && now - lastSent <= FRESH_MS
 
     /** Start the screen share: needs his OK from the system dialog, which only an activity can ask for. */
     fun screenConsentIntent(context: Context): Intent =
@@ -233,6 +265,9 @@ object SeeLive {
         if (code == android.app.Activity.RESULT_OK && data != null) SeeService.screen(context, code, data)
         else captureFailed("Screen sharing was not allowed.")
     }
+
+    /** Sound from the screen is captured with the share (SeeService), so Live must be told it can hear it. */
+    @Volatile var shareAudio: Boolean = false
 
     @Volatile private var app: Context? = null
 }

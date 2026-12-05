@@ -42,6 +42,8 @@ class ListenService : Service() {
     private var record: AudioRecord? = null
     @Volatile private var running = false
     private var reader: Thread? = null
+    /** Bytes of the device or screen audio actually captured: a silent capture shows up as 0. */
+    @Volatile private var deviceBytes = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -81,7 +83,14 @@ class ListenService : Service() {
             runCatching { getSystemService(NotificationManager::class.java).notify(ID, notification()) }
             reader = thread(name = "aos-listen", isDaemon = true) {
                 val b = ByteArray(3200)
-                while (running) { val n = rec.read(b, 0, b.size); if (n > 0) mix.offer(b, n) else runCatching { Thread.sleep(20) } }
+                while (running) {
+                    val n = rec.read(b, 0, b.size)
+                    if (n > 0) {
+                        mix.offer(b, n)
+                        deviceBytes += n.toLong()
+                        if (deviceBytes == n.toLong() || deviceBytes % 32_000 < n) LiveDiag.note("device audio captured " + deviceBytes + " bytes")
+                    } else runCatching { Thread.sleep(20) }
+                }
             }
         }.onFailure { Log.w(TAG, "could not listen: ${it.message}"); stopSelf() }
     }

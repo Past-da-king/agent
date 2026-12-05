@@ -162,7 +162,18 @@ fun LiveSheetBody(
         if (view.seeing != Seeing.OFF && view.phase != LivePhase.ERROR) {
             // Live is looking at the screen (or cannot, because it is private): said plainly, so nothing is hidden.
             Spacer(Modifier.height(10.dp))
+            // The pulse is a receipt, not decoration: it fires once for every frame that actually reached Live, and
+            // never on a timer. No frames, no pulse.
+            val beat = remember { androidx.compose.animation.core.Animatable(0.35f) }
+            LaunchedEffect(view.frames) {
+                if (view.frames > 0) {
+                    beat.snapTo(1f)
+                    beat.animateTo(0.35f, androidx.compose.animation.core.tween(700))
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(7.dp).alpha(beat.value).clip(CircleShape).background(cs.primary))
+                Spacer(Modifier.width(6.dp))
                 Icon(if (view.seeing == Seeing.SEEING) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, null, Modifier.size(16.dp), tint = if (view.seeing == Seeing.SEEING) cs.primary else cs.onSurfaceVariant)
                 Spacer(Modifier.width(6.dp))
                 Text(if (view.seeing == Seeing.SEEING) "Live can see your screen" else "Private screen: Live can't see it", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -221,6 +232,7 @@ fun LiveSheetBody(
  */
 @Composable
 private fun SeeBar(see: SeeView, actions: LiveActions) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val cs = MaterialTheme.colorScheme
     val label = MaterialTheme.typography.labelLarge
     val pulse = rememberInfiniteTransition(label = "see")
@@ -241,6 +253,15 @@ private fun SeeBar(see: SeeView, actions: LiveActions) {
                         Text(stringResource(if (see.source == SeeSource.CAMERA) R.string.see_share_camera else R.string.see_share_screen), style = label)
                     }
                     Spacer(Modifier.weight(1f))
+                    TextButton(onClick = {
+                        val text = LiveDiag.summary().ifBlank { "No call notes yet." }
+                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(android.content.Intent.EXTRA_SUBJECT, "Agent call notes")
+                            putExtra(android.content.Intent.EXTRA_TEXT, text)
+                        }
+                        runCatching { context.startActivity(android.content.Intent.createChooser(send, "Send call notes")) }
+                    }) { Text("Call notes", style = label, color = cs.onSurfaceVariant) }
                     TextButton(onClick = actions.onWatchStop) { Text(stringResource(R.string.see_stop_watching), style = label, color = cs.onPrimaryContainer) }
                 }
             }
