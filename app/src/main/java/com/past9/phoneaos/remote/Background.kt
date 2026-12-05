@@ -56,7 +56,7 @@ object Background {
 
     /** The sender as the computer marks it: meta.via.from first, then the older flat meta.from, then "". */
     fun senderOf(meta: String): String {
-        val m = runCatching { JSONObject(meta.ifBlank { "{}" }).getOrNull() } ?: return ""
+        val m = runCatching { JSONObject(meta.ifBlank { "{}" }) }.getOrNull() ?: return ""
         m.optJSONObject("via")?.optString("from").orEmpty().takeIf { it.isNotBlank() }?.let { return it }
         return m.optString("from")
     }
