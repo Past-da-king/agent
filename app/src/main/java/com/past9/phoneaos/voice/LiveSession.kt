@@ -136,6 +136,8 @@ class LiveSession(
     @Volatile private var resumeHandle: String? = null
     /** Turned off if this model rejects the resumption fields, so a call still works without them. */
     @Volatile private var resumeFields = true
+    /** Bytes of his voice actually put on the wire: a call that silently sends nothing shows up as 0. */
+    @Volatile private var micBytes = 0L
     /** The 1007 retry after warm-up: rebuild the setup without the watching tools, so a model that refuses them still gets a call. */
     @Volatile private var minimalTools = false
     @Volatile private var retries = 0
@@ -277,6 +279,7 @@ class LiveSession(
 
     /** 16 kHz mono PCM16 from outside the phone, sent as the caller's voice. False when it was not sent (not ready, muted, ended). */
     override fun sendAudio(pcm: ByteArray): Boolean {
+        runCatching { micBytes += pcm.size.toLong(); if (micBytes == pcm.size.toLong() || micBytes % 32_000 < pcm.size) com.past9.phoneaos.assist.LiveDiag.note("mic sent " + micBytes + " bytes") }
         if (!running.get() || !micOpen.get() || muted || !ready.get() || pcm.isEmpty()) return false
         if (manual && !turnOpen) return false
         heard(pcm, pcm.size)
@@ -287,6 +290,7 @@ class LiveSession(
         startFlusher()
         ws = http.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+            com.past9.phoneaos.assist.LiveDiag.note("socket open")
                 if (webSocket !== ws) return
                 LiveTiming.mark("ws_open")
                 onEvent(Event.Connected)
@@ -299,6 +303,7 @@ class LiveSession(
             override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) { if (webSocket === ws) handle(bytes.utf8()) }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+            com.past9.phoneaos.assist.LiveDiag.note("socket error: " + (t.message ?: t::class.java.simpleName))
                 if (webSocket !== ws) return
                 Log.w(TAG, "socket failed: ${t.message}")
                 if (!tryReconnect("failed: ${t.message}")) { onEvent(Event.Failed(t.message ?: "connection failed")); stop() }
@@ -310,6 +315,7 @@ class LiveSession(
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            com.past9.phoneaos.assist.LiveDiag.note("socket closed " + code + " " + reason.take(40))
                 if (webSocket !== ws) return
                 Log.i(TAG, "socket closed $code $reason")
                 // 1007: this model refused a setup field. Try once more without the resumption fields.
