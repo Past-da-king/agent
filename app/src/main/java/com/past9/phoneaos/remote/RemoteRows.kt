@@ -105,8 +105,7 @@ object RemoteRows {
      * until a slow or frozen computer answered). It carries the id the computer will give the row, so when the real
      * row arrives it lands on this one and replaces it: no second copy, no clock deciding where it goes.
      */
-    fun sentEcho(sendId: String, words: String, at: Long, ids: RemoteIds): ChatItem =
-        ChatItem(ids.local(sentRowId(sendId), at), "user", words, JSONObject().put("pending", true).put("rid", sentRowId(sendId)).toString(), at)
+    fun sentEcho(sendId: String, words: String, at: Long, ids: RemoteIds): ChatItem = Outbox.echo(sendId, words, at, emptyList(), emptyList(), null, ids)
 
     /** How far back a row arriving live can be and still count as new (a sender clock this far off still sorts right). */
     const val LIVE_SKEW_MS = 6L * 3_600_000L
