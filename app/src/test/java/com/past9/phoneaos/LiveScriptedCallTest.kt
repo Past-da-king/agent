@@ -58,10 +58,10 @@ class LiveScriptedCallTest {
         val missed = LiveTruth.missed(all, state.base, state.told)
         println("SCRIPT closed call -> notify: " + missed.map { it.text })
         assertEquals(listOf(15L), missed.map { it.id })
-        // next call opens: reads it once as written, then clears
-        val opening = LiveTruth.whileAway(missed)
-        say("next call opens", opening)
-        assertTrue(opening[0].contains(SpokenResult.HEAD)); assertTrue(opening[0].contains("The form is uploaded too."))
+        // next call opens: it goes in as background context, never read out, then clears
+        val opening = LiveTruth.awayContext(missed)
+        say("next call opens", listOf(opening))
+        assertTrue(opening.startsWith("Background only")); assertTrue(opening.contains("The form is uploaded too."))
         LivePending.clear(ctx)
         assertNull(LivePending.peek(ctx, now))
         // stale news is dropped

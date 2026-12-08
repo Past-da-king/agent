@@ -119,15 +119,17 @@ class LiveTruthTest {
         assertEquals(listOf(21L), LiveTruth.missed(rows, after = 19, told = emptySet()).map { it.id })
     }
 
-    // 8 Dec 2026: he opened the app and it read out 11 replies from the whole afternoon. Only what came soon after the
-    // last call ended is read, at most two, the newest.
-    @Test fun onlyRepliesSoonAfterTheCallAreReadOutAndAtMostTwo() {
-        val ended = 1_000_000L
-        val at = { id: Long, t: Long -> ChatItem(id = id, kind = "agent", text = "Reply $id.", createdAt = t) }
-        val soon = listOf(at(1, ended + 60_000L), at(2, ended + 120_000L), at(3, ended + 5 * 60_000L))
-        val later = listOf(at(4, ended + 2 * 3_600_000L), at(5, ended + 5 * 3_600_000L))
-        assertEquals(listOf(2L, 3L), LiveTruth.worthSaying(soon + later, ended).map { it.id })
-        assertEquals("an afternoon later, nothing is read out", emptyList<Long>(), LiveTruth.worthSaying(later, ended).map { it.id })
+    // 8 Dec 2026: he opened the app and it read out 11 replies from the whole afternoon. They go in as background
+    // context now, never read out, newest ten, bounded.
+    @Test fun repliesFromWhileAwayAreBackgroundContextNotReadOut() {
+        val rows = (1L..14L).map { ChatItem(id = it, kind = "agent", text = "Reply $it.") }
+        val c = LiveTruth.awayContext(rows)
+        assertTrue(c.startsWith("Background only, do not read this out"))
+        assertFalse("the oldest are left out", c.contains("Reply 4."))
+        assertTrue(c.contains("Reply 5.") && c.contains("Reply 14."))
+        assertEquals("", LiveTruth.awayContext(emptyList()))
+        val long = (1L..10L).map { ChatItem(id = it, kind = "agent", text = "x".repeat(2_000)) }
+        assertTrue(LiveTruth.awayContext(long).length <= LiveTruth.AWAY_CHARS)
     }
 
     // Every turn goes to the main chat as it finalises; a re-send only updates.

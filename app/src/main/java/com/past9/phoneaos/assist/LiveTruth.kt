@@ -54,26 +54,31 @@ object LiveTruth {
                 com.past9.phoneaos.remote.ReplyRows.isReply(it.kind, it.text, it.meta) && com.past9.phoneaos.ui.MainThread.rings(it.text, it.meta)
         }
 
-    /** Only replies that came this soon after the last call ended are read out when the next one opens. */
-    const val AWAY_WINDOW_MS = 15 * 60_000L
+    /** At most this many of the replies from while no call was open go in, the newest. */
+    const val AWAY_MAX = 10
 
-    /** At most this many of them: the rest are in his chat. */
-    const val AWAY_MAX = 2
+    /** Each one cut to this length, and all of them together to [AWAY_CHARS]. */
+    const val AWAY_EACH = 600
+    const val AWAY_CHARS = 5_000
 
     /**
-     * Of the [missed] replies, the ones worth reading out when a call opens: the answers to what the last call (ended at
-     * [endedAt]) left running, a helper finishing a few minutes later. 8 Dec 2026: helper answers now show in his chat,
-     * so a whole afternoon of them (11) was read out the moment he opened the app. Anything later is news for the chat,
-     * not for his ears; at most [AWAY_MAX], the newest.
+     * The agent's replies from while no call was open, as BACKGROUND context for the call that opens now: sent as a client
+     * turn with turnComplete false (Live API incremental context), never read out. 8 Dec 2026: he opened the app and it
+     * read out 11 replies from the whole afternoon; he wants them known, not spoken. Empty when there are none.
      */
-    fun worthSaying(missed: List<ChatItem>, endedAt: Long): List<ChatItem> =
-        missed.filter { it.createdAt <= endedAt + AWAY_WINDOW_MS }.takeLast(AWAY_MAX)
+    fun awayContext(missed: List<ChatItem>): String {
+        if (missed.isEmpty()) return ""
+        val out = StringBuilder("Background only, do not read this out or mention it unless they ask: the agent's replies in their main chat since your last call, oldest first. They have them in the chat already. Use them to answer if they ask what happened or what is new.\n")
+        for (r in missed.takeLast(AWAY_MAX)) {
+            val line = "- " + r.text.replace(Regex("\\s+"), " ").trim().take(AWAY_EACH) + "\n"
+            if (out.length + line.length > AWAY_CHARS) break
+            out.append(line)
+        }
+        return out.toString().trimEnd()
+    }
 
     private fun isCall(i: ChatItem) = runCatching { JSONObject(i.meta) }.getOrNull()?.let { it.optBoolean("call") || it.optBoolean("live") } ?: false
 
-    /** What the next call opens with: the replies that came while nobody was on the line, in order, each framed to be read as written. */
-    fun whileAway(rows: List<ChatItem>): List<String> =
-        rows.map { "[While the call was closed the agent replied. This is its real answer; read it as written, once.]\n" + com.past9.phoneaos.voice.SpokenResult.frame(it.text) }
 
     /** How many lines of the last call the next call is given, and how many characters at most. */
     const val PREVIOUS_LINES = 30
