@@ -122,7 +122,7 @@ class Graph(context: Context) {
         }
     }
 
-    fun stopSpeaking() { speakJob?.cancel(); voiceNotes.stopAll(); com.past9.phoneaos.voice.Tts.stop(); systemVoice.stop(); _speaking.value = false }
+    fun stopSpeaking() { speakJob?.cancel(); voiceNotes.stopAll(); com.past9.phoneaos.voice.LiveNoteStream.stop(); com.past9.phoneaos.voice.Tts.stop(); systemVoice.stop(); _speaking.value = false }
 
     /**
      * Agent voice notes play by themselves as they arrive (Settings, Voice; on by default), on the speaker or earphones,
@@ -142,6 +142,8 @@ class Graph(context: Context) {
             if (items.isEmpty()) return@collect
             // On a call the voice already says what matters: a note that lands meanwhile is not played over it.
             if (call.state.value.active) { markHeard(items.filter { it.kind == "voice" }.map { it.id }); return@collect }
+            // A note heard live while it was spoken (LiveNoteStream) never plays again from its saved copy.
+            markHeard(items.filter { it.kind == "voice" && it.id !in heardIds() && com.past9.phoneaos.voice.LiveNoteStream.heard(noteNameOf(it.meta)) }.map { it.id })
             com.past9.phoneaos.voice.VoiceAutoPlay.steps(items, heardIds(), asked, settings.state.value.autoPlayEarphones) { java.io.File(it).let { f -> f.isFile && f.length() > 44 } }.forEach { step ->
                 when (step) {
                     is com.past9.phoneaos.voice.VoiceAutoPlay.Step.Play -> {
@@ -153,7 +155,19 @@ class Graph(context: Context) {
             }
         }
     }
-    init { watchVoiceNotes() }
+    init {
+        watchVoiceNotes()
+        // Live voice notes play under the same rule as any note that plays by itself.
+        com.past9.phoneaos.voice.LiveNoteStream.mayPlay = {
+            settings.state.value.autoPlayEarphones && !call.state.value.active && !com.past9.phoneaos.assist.LiveHost.active
+        }
+        com.past9.phoneaos.voice.LiveNoteStream.beforePlay = { stopSpeaking() }
+    }
+
+    private fun noteNameOf(meta: String): String = runCatching {
+        val m = org.json.JSONObject(meta)
+        m.optString("remoteNote").ifBlank { com.past9.phoneaos.remote.RemoteRows.noteName(m) }
+    }.getOrDefault("")
 
     /** The runtime for whichever subscription the user picked (Claude, ChatGPT/Codex, OpenCode). */
     fun subRuntime() = com.past9.phoneaos.runtime.SubscriptionRuntime(app, settings.state.value.subKind)

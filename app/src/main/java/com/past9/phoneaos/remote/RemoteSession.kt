@@ -1278,6 +1278,8 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
                 runEvent(e.optString("type"))
             }
             EVT_CARDS -> onCards(payload)
+            // A live voice note, played while it is still being spoken (voice/LiveNoteStream.kt).
+            EVT_VOICE_NOTE -> (payload as? JSONObject)?.let { com.past9.phoneaos.voice.LiveNoteStream.feed(app, it) }
             EVT_DEVICES -> current?.let { p -> scope.launch { runCatching {
                 refreshBrains(p)
                 if (shouldRecheck()) probeAndMove(true)
@@ -2050,6 +2052,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         const val EVT_CHAT = "agent:evt:chat.event"
         const val EVT_DEVICES = "agent:evt:devices.changed"
         const val EVT_CARDS = "agent:evt:helpers.cards"
+        const val EVT_VOICE_NOTE = "agent:evt:voice.note"
         /** How long the cards stay with no link to the computer that sent them. */
         const val STALE_CARDS_MS = 20_000L
         /** How many rows one connect asks the computer about (a handful in practice; the cap keeps the read small). */
