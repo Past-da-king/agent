@@ -128,28 +128,19 @@ object LiveHost {
         }
     }
 
-    /** After the call: the agent's late replies are notified (the next call reads them out). */
-    private fun watchAway(app: Context) {
-        away?.cancel()
-        val g = App.graph(app)
-        away = scope.launch {
-            val notified = HashSet<Long>()
-            val rows = RemoteHub.session.flatMapLatest { (it?.db ?: g.db).chat().all() }
-            rows.collect { r ->
-                if (active) return@collect
-                val p = LivePending.peek(app, System.currentTimeMillis()) ?: return@collect
-                LiveTruth.missed(r, p.base, p.told + notified).forEach { row ->
-                    notified += row.id
-                    val name = g.settings.state.value.agentName.takeIf { it.isNotBlank() && it != "Your agent" } ?: "Your agent"
-                    runCatching { g.phone.notify("$name replied", row.text.take(300)) }
-                }
-            }
-        }
+    /**
+     * After the call. It used to post its own "Your agent replied" notification for every agent row for 12 hours,
+     * background ones too (8 Dec 2026): the main agent's answers to helpers, hidden from his chat, reached him only as
+     * notifications. A reply to him already rings by itself (RemoteSession.ringReplies, the reply wake, or the phone's
+     * own turn end), so nothing is posted here any more; the next call still reads out what he missed (LiveTruth.missed).
+     */
+    private fun watchAway() {
+        away?.cancel(); away = null
     }
 
     private fun finished(app: Context, why: String) {
         Log.i(TAG, "ended ${why.take(80)}")
-        watchAway(app)
+        watchAway()
         assistant = null
         follow?.cancel(); follow = null
         contextJob?.cancel(); contextJob = null

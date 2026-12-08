@@ -43,9 +43,16 @@ object LiveTruth {
     fun correctionLine(said: String): String =
         "[Correction: you just said \"${said.trim().take(120)}\" but the agent has NOT reported any result. Say in one short line that you spoke too soon and that there is no result yet. State no outcome.]"
 
-    /** The agent's rows after [after] that this call has not read out (it ended, or the row came in between): said at the start of the next call. */
+    /**
+     * The agent's replies to him after [after] that this call has not read out (it ended, or the row came in between):
+     * said at the start of the next call. Only what his main chat shows him (8 Dec 2026): a reply to a helper, a project
+     * or a routine is background, never read out, never announced.
+     */
     fun missed(rows: List<ChatItem>, after: Long, told: Set<Long>): List<ChatItem> =
-        rows.filter { it.kind == "agent" && it.id > after && it.id !in told && it.text.isNotBlank() && !isCall(it) }
+        rows.filter {
+            it.kind == "agent" && it.id > after && it.id !in told && it.text.isNotBlank() && !isCall(it) &&
+                com.past9.phoneaos.remote.ReplyRows.isReply(it.kind, it.text, it.meta) && com.past9.phoneaos.ui.MainThread.rings(it.text, it.meta)
+        }
 
     private fun isCall(i: ChatItem) = runCatching { JSONObject(i.meta) }.getOrNull()?.let { it.optBoolean("call") || it.optBoolean("live") } ?: false
 
