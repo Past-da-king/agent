@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Reply
@@ -659,8 +660,22 @@ internal fun VoiceBubble(item: ChatItem) {
     val spinning = !hasAudio && (loading || wantPlay)
     val tappable = hasAudio || canGet
     var showText by remember { mutableStateOf(false) }
+    // A live note sounding now (LiveNoteStream): Pause and Play here too (9 Dec 2026).
+    val liveNow = com.past9.phoneaos.voice.LiveNoteStream.now.collectAsStateWithLifecycle().value
+    val liveHere = remoteName.isNotBlank() && liveNow?.file == remoteName
     Column(Modifier.fillMaxWidth().padding(end = 48.dp)) {
-        if (hasAudio) VoiceNoteControls(playing, playback.duration, { playback.position }, playback.started, showText,
+        if (liveHere) Surface(shape = RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.lg), color = cs.primaryContainer) {
+            Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                val paused = liveNow?.paused == true
+                MorphIconButton(onClick = { com.past9.phoneaos.voice.LiveNoteStream.toggle() }, size = 48.dp, container = cs.primary) {
+                    Icon(if (paused) Icons.Rounded.PlayArrow else androidx.compose.material.icons.Icons.Rounded.Pause,
+                        stringResource(if (paused) R.string.note_play else R.string.note_pause), tint = cs.onPrimary)
+                }
+                Spacer(Modifier.width(10.dp))
+                TextButton(onClick = { showText = !showText }) { Text(if (showText) stringResource(R.string.chat_hide) else stringResource(R.string.chat_read_it), color = cs.onPrimaryContainer) }
+            }
+        }
+        else if (hasAudio) VoiceNoteControls(playing, playback.duration, { playback.position }, playback.started, showText,
             onPlay = { if (playing) playback.pause() else play() }, onSeek = playback::seek, onRead = { showText = !showText }, failed = playback.error)
         else Surface(shape = RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.lg), color = cs.primaryContainer) {
             Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {

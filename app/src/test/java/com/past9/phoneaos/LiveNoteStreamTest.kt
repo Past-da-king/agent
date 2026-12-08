@@ -34,6 +34,23 @@ class LiveNoteStreamTest {
         LiveNoteStream.feed(ctx, JSONObject().put("file", "1-a.wav").put("seq", 2).put("done", true))
     }
 
+    // 9 Dec 2026: "the ability to pause it". Pause holds it where it is; Play carries on.
+    @Test fun aLiveNoteCanBePausedAndCarriedOn() {
+        LiveNoteStream.mayPlay = { true }
+        LiveNoteStream.feed(ctx, piece("4-d.wav", 0))
+        assertTrue(LiveNoteStream.isCurrent("4-d.wav"))
+        assertFalse(LiveNoteStream.now.value!!.paused)
+        LiveNoteStream.toggle()
+        assertTrue(LiveNoteStream.now.value!!.paused)
+        // More of it keeps coming while paused, and it stays paused.
+        LiveNoteStream.feed(ctx, piece("4-d.wav", 1))
+        assertTrue(LiveNoteStream.now.value!!.paused)
+        LiveNoteStream.toggle()
+        assertFalse(LiveNoteStream.now.value!!.paused)
+        LiveNoteStream.stop()
+        assertTrue(LiveNoteStream.now.value == null)
+    }
+
     @Test fun onACallOrWithAutoplayOffItIsNotPlayedAndItsSavedCopyStillCan() {
         LiveNoteStream.mayPlay = { false }
         LiveNoteStream.feed(ctx, piece("2-b.wav", 0))
