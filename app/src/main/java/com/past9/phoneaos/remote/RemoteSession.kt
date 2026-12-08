@@ -542,7 +542,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
     }
 
     /** Never a machine name in errors and status: which computer answers lives in Settings > Linked devices. Only a stand-in says its name, once. */
-    private fun brainName(): String = "your computer"
+    internal fun brainName(): String = "your computer"
 
     /** The chat line the same trouble keeps writing, and the row it is in, so a repeat folds in instead of piling up. */
     private val noticeLine = NoticeLine()
@@ -842,7 +842,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
             val keep = chat.map { RemoteRows.chat(it, ids, notes) }.onEach { putChat(it) }.map { it.id }.toMutableSet()
             projectRows.keys.forEach { c -> projectRow(c)?.let { putChat(it); keep += it.id } }
             // Questions from lent tools stay; notices the phone wrote itself go at the next full read.
-            replace("chat_items", (keep + RemoteAsk.itemIds()).toList())
+            replace("chat_items", (keep + RemoteAsk.itemIds() + FileCards.keptLocal(db)).toList())
         }
         publishStatus()
         chat.forEach { fetchMedia(it) }
@@ -1046,8 +1046,16 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
 
     /** The newest thing the agent said since this turn started, if it said anything at all. */
     private fun newestAgentWords(): String? = runCatching {
-        db.query("SELECT id, text FROM chat_items WHERE kind = 'agent' ORDER BY id DESC LIMIT 1", null).use { c ->
-            if (!c.moveToFirst() || c.getLong(0) <= replyAfterId) null else c.getString(1)?.takeIf { it.isNotBlank() }
+        // Only words the chat actually shows. A reply to another agent (a background row) is folded out of the
+        // conversation on this phone, so ringing for it told him about a message he then could not find (7 Dec 2026).
+        db.query("SELECT id, text, meta FROM chat_items WHERE kind = 'agent' ORDER BY id DESC LIMIT 8", null).use { c ->
+            while (c.moveToNext()) {
+                if (c.getLong(0) <= replyAfterId) return@use null
+                val text = c.getString(1)?.takeIf { it.isNotBlank() } ?: continue
+                if (Background.of("agent", text, c.getString(2).orEmpty())) continue
+                return@use text
+            }
+            null
         }
     }.getOrNull()
 

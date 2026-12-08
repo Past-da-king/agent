@@ -54,6 +54,16 @@ class BackgroundRuleTest {
     }
 
     @Test
+    fun aReplyMarkedBackgroundByAComputerIsStillDrawn() {
+        // 7 Dec 2026: his answers were written, marked background because a project note arrived in the same turn, and
+        // folded away. He saw tool steps and no answers. A reply (no sender named) is always the conversation.
+        assertFalse(Background.of("agent", "Both of your questions got answers.", """{"visibility":"background","replyTo":"7"}"""))
+        assertFalse(Background.of("agent", "The two agents are running for real now.", "{}"))
+        // What the agent RECEIVES still folds, whether it arrives as his own kind of row or as an agent row with a sender.
+        assertTrue(Background.of("agent", "From project LondaCorp [finished] deployed", via("project")))
+    }
+
+    @Test
     fun wordsThatMerelyMentionTheMachineryAreNeverHidden() {
         // The exact false positive that ruled out testing the text: a real reply that begins like an envelope but is not one.
         for (text in listOf(

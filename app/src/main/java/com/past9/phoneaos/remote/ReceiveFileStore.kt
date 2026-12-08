@@ -4,7 +4,7 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.Properties
 
-data class ReceiveResult(val status: String, val bytes: Long, val path: String? = null, val nextIndex: Int? = null)
+data class ReceiveResult(val status: String, val bytes: Long, val path: String? = null, val nextIndex: Int? = null, val name: String? = null)
 
 /** One durable, ordered transfer per id. A repeated chunk reports the current resume point. */
 class ReceiveFileStore(private val root: File, private val save: (String, File) -> String) {
@@ -52,12 +52,13 @@ class ReceiveFileStore(private val root: File, private val save: (String, File) 
             meta.delete(); part.delete()
             return@synchronized ReceiveResult("hash_mismatch", bytes)
         }
-        val path = save(p.getProperty("name"), part)
+        val name = p.getProperty("name")
+        val path = save(name, part)
         p.setProperty("status", "received")
         p.setProperty("bytes", bytes.toString())
         p.setProperty("path", path)
         meta.outputStream().use { p.store(it, null) }
         part.delete()
-        ReceiveResult("received", bytes, path)
+        ReceiveResult("received", bytes, path, name = name)
     }
 }

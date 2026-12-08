@@ -182,6 +182,8 @@ class MainActivity : ComponentActivity() {
             App.graph(this).phone.notify(getString(R.string.main_testnotify_title), getString(R.string.main_testnotify_body))
             moveTaskToBack(true); return
         }
+        // A note or a reply that rang: open the chat at that very message (7 Dec 2026), not at the app's home.
+        i.getLongExtra("item", 0L).takeIf { it > 0 }?.let { at -> com.past9.phoneaos.ui.screens.ChatFocus.id.value = at }
         val shared = if (i.action == Intent.ACTION_SEND) listOfNotNull(i.getStringExtra(Intent.EXTRA_SUBJECT), i.getStringExtra(Intent.EXTRA_TEXT)).joinToString("\n").ifBlank { null } else null
         incoming.value = shared to i.getStringExtra("open")
     }

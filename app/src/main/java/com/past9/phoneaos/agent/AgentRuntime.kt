@@ -55,6 +55,11 @@ data class AgentStatus(val working: Boolean = false, val label: String = "", val
 /** Hooks into the phone that the runtime needs but should not own (so tests can fake them). */
 interface PhoneBridge {
     fun notify(title: String, body: String, questionItemId: Long? = null, options: List<String> = emptyList())
+    /**
+     * A note whose chat row is [item]: the same notification, and tapping it opens the chat at that row, so the
+     * message the shade showed is the message in front of him (7 Dec 2026).
+     */
+    fun notifyAt(title: String, body: String, item: Long) = notify(title, body)
     fun openLink(url: String)
     fun workStarted()
     fun workFinished()
@@ -1760,7 +1765,12 @@ class AgentRuntime(
             }
             return try { d.await() } finally { mainQuestions.remove(id); if (helperItem == null) _status.value = prev.copy(helpers = helpers.size) }
         }
-        override suspend fun notify(title: String, body: String) = phone.notify(title, body)
+        override suspend fun notify(title: String, body: String) {
+            // The chat is the record (7 Dec 2026): the note is a message in the chat, and only then a notification,
+            // so a notification can never be the only copy of something the agent told him.
+            val row = NoteRows.write(db, title, body)
+            if (row == null) phone.notify(title, body) else phone.notifyAt(title, body, row)
+        }
     }
 
     // Last, so every field above exists before the first coroutine runs. A fresh process has no live helpers:

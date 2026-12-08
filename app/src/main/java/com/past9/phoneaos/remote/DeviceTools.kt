@@ -297,19 +297,30 @@ class DeviceCommands(private val context: Context, private val session: RemoteSe
         else -> false to "This phone doesn't know ${c.optString("kind")}."
     }
 
-    /** Download the file with this phone's pass into Downloads, then a notification that opens it. */
-    private fun receive(c: JSONObject, open: Boolean): Pair<Boolean, String> {
+    /**
+     * Download the file with this phone's pass, into Downloads and into the chat: a card he can open or save
+     * (7 Dec 2026). A file that only appeared in Downloads was a file he never saw, so the chat gets the copy and a
+     * row the chat draws as that card.
+     */
+    private suspend fun receive(c: JSONObject, open: Boolean): Pair<Boolean, String> {
         val (api, url) = session.downloader() ?: return false to "Not connected."
         val src = c.optString("url").takeIf { it.startsWith("/v1/") } ?: c.optString("path").ifBlank { c.optString("url") }
         if (src.isBlank()) return false to "No file named."
         val name = c.optString("name").ifBlank { Uri.decode(src.substringAfterLast('/').substringAfterLast("path=")).substringAfterLast('/').substringAfterLast('\\') }.ifBlank { "file" }
         var saved: Uri? = null
         var mime = "application/octet-stream"
+        var kept: java.io.File? = null
         api.download(url, src, session.pass) { input, type ->
             mime = type?.substringBefore(';')?.takeIf { it.isNotBlank() } ?: mimeOf(name)
-            saved = save(name, mime, input)
+            // One copy inside the app for the chat card, and one in Downloads as before.
+            val temp = java.io.File(context.cacheDir, "incoming/" + name.replace(Regex("[\\\\/]"), "_")).apply { parentFile?.mkdirs() }
+            temp.outputStream().use { out -> input.copyTo(out) }
+            kept = runCatching { FileCards.copy(context, name, temp) }.getOrNull()
+            saved = save(name, mime, temp.inputStream())
+            runCatching { temp.delete() }
         }
         val uri = saved ?: return false to "Couldn't save it."
+        kept?.let { file -> runCatching { FileCards.added(session.db, file, name, mime, session.brainName()) } }
         val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         if (open) runCatching { context.startActivity(view) }
         val pi = PendingIntent.getActivity(context, name.hashCode(), view, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

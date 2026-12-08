@@ -77,10 +77,20 @@ object Background {
     /** An @-mention card (a project's answer, or his send going out) is his own thread: it stays, always. */
     private fun isMention(meta: String): Boolean = meta.contains("\"mentionReply\"") || meta.contains("\"mention\"")
 
-    /** One row: what it says about itself, then an old row's envelope, then who sent it. */
+    /**
+     * One row: what it says about itself, then an old row's envelope, then who sent it.
+     *
+     * A reply of the agent's own - a row that names no sender at all - is ALWAYS drawn (7 Dec 2026). His two answers
+     * were written, marked background by a computer because a project note had arrived in the same turn, and folded
+     * away: he saw tool steps and none of the answers. What folds is what the agent RECEIVES from its own machinery.
+     */
     fun of(kind: String, text: String, meta: String = "{}", row: JSONObject? = null): Boolean {
         val said = stated(meta, row)
-        if (said == BACKGROUND) return true
+        // A reply of the agent's own - a row that names no sender at all - is always drawn (7 Dec 2026). His two
+        // answers were written, marked background by a computer because a project note came in during the same turn,
+        // and folded away: he saw tool steps where the answers belonged.
+        val ownReply = kind == "agent" && senderOf(meta).ifBlank { row?.optString("via").orEmpty() }.isBlank() && legacySender(text).isBlank()
+        if (said == BACKGROUND) return !ownReply
         if (isCard(kind) || isStepRow(kind) || isMention(meta)) return false
         if (said == FOREGROUND) return false
         val legacy = legacySender(text)

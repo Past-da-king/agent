@@ -349,7 +349,14 @@ fun ChatScreen(
     }
     LaunchedEffect(resumed, atBottom, lastId, positioned) { if (resumed && positioned && atBottom && lastId > 0) onRead(lastId) }
     val newSince = remember(counted, seenIds) { com.past9.phoneaos.ui.NewBelow.countNewMessages(counted, seenIds) }
-    val waitingOnYou = items.any { it.kind == "question" && !JSONObject(it.meta).has("answer") }
+    // The newest card he has not answered, and only while nothing was said since: an old question left open used to
+    // keep the header on "Waiting for you" all afternoon (7 Dec 2026), even while the agent was working.
+    val waitingOnYou = run {
+        val card = items.lastOrNull { it.kind == "question" || it.kind == "approval" } ?: return@run false
+        if (JSONObject(card.meta).has("answer")) return@run false
+        val lastWord = items.lastOrNull { it.kind == "agent" || it.kind == "user" }
+        lastWord == null || lastWord.id < card.id
+    }
 
     val rs = com.past9.phoneaos.remote.RemoteHub.session.collectAsStateWithLifecycle().value
     val earlierMore = rs?.earlierMore?.collectAsStateWithLifecycle()?.value == true
@@ -507,13 +514,14 @@ private fun ChatTopBar(agentName: String, status: AgentStatus, browserLive: Bool
             Column(Modifier.weight(1f)) {
                 Text(agentName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val line = when {
-                    needsYou -> stringResource(R.string.chat_waiting_for_you)
+                    // What is happening now wins: while a turn runs the header says so, never "Waiting for you".
                     status.working -> status.label + if (status.helpers > 0) " · " + pluralStringResource(R.plurals.chat_helpers_count, status.helpers, status.helpers) else ""
+                    needsYou -> stringResource(R.string.chat_waiting_for_you)
                     status.helpers > 0 -> pluralStringResource(R.plurals.chat_helpers_working, status.helpers, status.helpers)
                     else -> stringResource(R.string.chat_ready)
                 }
                 AnimatedContent(line, transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) }, label = "status") {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = if (needsYou) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = if (needsYou && !status.working) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             }
@@ -899,6 +907,22 @@ internal fun CallRow(items: List<ChatItem>, agentName: String, startOpen: Boolea
 }
 
 /** The transparent activity log: what the agent did, folded to one line, tap for every step. */
+/**
+ * A step's line as the collapsed row says it (7 Dec 2026): "Ran wsl -d Ubuntu -- bash -lc \"ssh ...\"" as the title of
+ * a row was a wall of commands where an answer belonged. The whole text is still there when he opens the row.
+ */
+internal fun stepLabel(text: String, max: Int = 44): String {
+    val t = text.trim()
+    if (t.length <= max) return t
+    return when {
+        t.startsWith("Ran ") && (t.contains("bash") || t.contains("powershell") || t.contains("cmd")) -> "Ran a command"
+        t.startsWith("Ran ") -> t.take(t.indexOf(' ').let { if (it < 0) t.length else it }).trim() + " a command"
+        t.startsWith("Read ") -> "Read a file"
+        t.startsWith("Searched ") -> "Searched"
+        else -> t.take(max - 1).trimEnd() + "\u2026"
+    }
+}
+
 @Composable
 private fun StepsRow(items: List<ChatItem>) {
     var open by remember { mutableStateOf(false) }
@@ -909,7 +933,7 @@ private fun StepsRow(items: List<ChatItem>) {
                 Icon(iconFor(JSONObject(last.meta).optString("tool")), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
             }
             Spacer(Modifier.width(10.dp))
-            Text(last.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Text(stepLabel(last.text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = if (open) 3 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (items.size > 1) {
                 val routine = items.all { JSONObject(it.meta).optString("by") == "routine" }
