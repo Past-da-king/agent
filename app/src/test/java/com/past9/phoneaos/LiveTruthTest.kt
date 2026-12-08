@@ -40,7 +40,27 @@ class LiveTruthTest {
         val told = c.rows(listOf(helper("done"), onIt, result), false)
         assertTrue(told.single().startsWith(SpokenResult.HEAD))
         val news = c.rows(listOf(helper("done"), onIt, result, row(20, "agent", "A routine ran.")), false)
-        assertTrue(news.single().startsWith(LiveAssistCore.UPDATE))
+        assertTrue("news he did not ask about is background", news.single().startsWith(LiveAssistCore.SILENT))
+    }
+
+    // 8 Dec 2026: Live said "on it", then read out the main agent's own "Got it, handing this to a helper": the same
+    // thing twice. The agent taking the job is background; its real answer is still read out, once.
+    @Test fun theAgentTakingTheJobIsNotSaidAgainButItsAnswerIs() {
+        val c = core(); c.handOff("email Londa the pack", 5)
+        val took = c.rows(listOf(row(8, "agent", "Got it. Handing this to a helper to email Londa now.")), false)
+        assertTrue(took.toString(), took.single().startsWith(LiveAssistCore.SILENT))
+        assertTrue("the job is still out", c.outstanding)
+        assertFalse("no 'still working' line on top of it", c.lateDue())
+        val done = c.rows(listOf(row(8, "agent", "Got it. Handing this to a helper to email Londa now."), row(12, "agent", "The email to Londa is sent, with the pack attached.")), false)
+        assertTrue(done.toString(), done.single().startsWith(SpokenResult.HEAD) && done.single().contains("is sent"))
+    }
+
+    @Test fun whatCountsAsOnlyTakingTheJob() {
+        listOf("On it.", "Got it, let me do that.", "Okay, I'll handle it now.", "Handing this to a helper.", "Sure, checking your mail now.",
+            "Let me look into that real quick.").forEach { assertTrue(it, LiveTruth.isAck(it)) }
+        listOf("Done. The email is sent.", "I couldn't find it.", "Do you want it sent to Ruan or Londa?",
+            "Yes. Guavas Finance has a LinkedIn page.", "Okay, the meeting is at 3pm with Ben.", "Here's the draft for Ben.",
+            "Let me know which one you want.".repeat(10)).forEach { assertFalse(it, LiveTruth.isAck(it)) }
     }
 
     // 4a. A second request while the first is out: both replies are read, not just the first.
@@ -83,7 +103,7 @@ class LiveTruthTest {
     }
     @Test fun theToolAnswerTellsTheModelTheJobIsNotDone() {
         val n = LiveTruth.ack(true, "")
-        assertTrue(n, n.contains("NOT done")); assertTrue(n, n.contains("holding line"))
+        assertTrue(n, n.contains("NOT done")); assertTrue(n, n.contains("Never say \"on it\"")); assertTrue(n, n.contains("naming what is being done"))
         assertTrue(LiveTruth.ack(false, "the payroll helper").contains("NOT done"))
     }
 

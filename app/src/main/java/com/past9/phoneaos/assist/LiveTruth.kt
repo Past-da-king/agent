@@ -32,7 +32,7 @@ object LiveTruth {
     /** The tool answer to hand_to_agent: the model is told, in the one place it reads right after calling, that nothing is done yet. */
     fun ack(tracked: Boolean, where: String): String =
         (if (tracked) "The job is with the agent. It is NOT done: there is no result yet. " else "The job went to ${where.ifBlank { "the other chat" }}. It is NOT done: there is no result yet. ") +
-            "Say ONE short holding line (a few words, like \"On it.\") and nothing more. Never say done, uploaded, sent, confirmed, finished or any outcome, and never guess one. " +
+            "Say ONE short line in your own words naming what is being done (like \"Okay, emailing Londa the pack.\"), and nothing more. Never say \"on it\". Never say done, uploaded, sent, confirmed, finished or any outcome, and never guess one. " +
             "The agent's own reply arrives as a message starting \"${com.past9.phoneaos.voice.SpokenResult.HEAD}\": read it out as written. If they ask meanwhile, say there is no result yet."
 
     /** Told to the voice once when the agent is late. */
@@ -53,6 +53,32 @@ object LiveTruth {
             it.kind == "agent" && it.id > after && it.id !in told && it.text.isNotBlank() && !isCall(it) &&
                 com.past9.phoneaos.remote.ReplyRows.isReply(it.kind, it.text, it.meta) && com.past9.phoneaos.ui.MainThread.rings(it.text, it.meta)
         }
+
+    /** The agent saying it has taken the job: "On it", "Let me do that", "Handing this to a helper". */
+    private val INTENT = Regex(
+        """\b(on it|will do|let me|i'?ll|i will|i'?m going to|i am going to|handing|passing|sending (this|it|that) to|asking|getting (on|started)|starting|working on|looking into|checking|give me a (sec|second|moment|minute)|one (sec|second|moment))\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Words that carry news: an outcome, a finding or a failure. */
+    private val NEWS = Regex(
+        """\b(done|sent|uploaded|saved|found|finished|ready|failed|fails|couldn'?t|could not|can'?t|cannot|unable|here'?s|here is|posted|created|booked|replied|answered|deleted|moved|fixed|installed|it'?s (on|in)|they'?re (on|in)|no result|nothing (new|found))\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * The main agent only took the job ("Got it, handing this to a helper"), with nothing new in it. Live has already said
+     * "on it", so saying this too told him the same thing twice (8 Dec 2026). Short, no question, an intent and no news.
+     */
+    fun isAck(text: String): Boolean {
+        val t = text.trim()
+        if (t.isEmpty() || t.length > 240 || '?' in t) return false
+        return INTENT.containsMatchIn(t) && !NEWS.containsMatchIn(t)
+    }
+
+    /** Background for Live, never said: a main chat message he did not ask about, or the agent only taking a job. */
+    fun background(text: String): String =
+        LiveAssistCore.SILENT + "New in the main chat (background, do not say it; use it only if they ask about it): " + text.replace(Regex("\\s+"), " ").trim().take(1_500)
 
     /** At most this many of the replies from while no call was open go in, the newest. */
     const val AWAY_MAX = 10
