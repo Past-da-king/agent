@@ -304,8 +304,9 @@ class LiveAssistant(
         scope.launch {
             val all = runCatching { (RemoteHub.session.value?.db ?: g.db).chat().all().first() }.getOrNull().orEmpty()
             LivePending.clear(context)
-            val missed = LiveTruth.missed(all, pending.base, pending.told)
-            Log.i(TAG, "replies while away: ${missed.size}")
+            val away = LiveTruth.missed(all, pending.base, pending.told)
+            val missed = LiveTruth.worthSaying(away, pending.at)
+            Log.i(TAG, "replies while away: ${away.size}, read out: ${missed.size}")
             if (missed.isNotEmpty()) tell(LiveTruth.whileAway(missed).joinToString("\n\n"))
         }
     }

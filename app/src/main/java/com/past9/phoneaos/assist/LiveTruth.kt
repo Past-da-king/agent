@@ -54,6 +54,21 @@ object LiveTruth {
                 com.past9.phoneaos.remote.ReplyRows.isReply(it.kind, it.text, it.meta) && com.past9.phoneaos.ui.MainThread.rings(it.text, it.meta)
         }
 
+    /** Only replies that came this soon after the last call ended are read out when the next one opens. */
+    const val AWAY_WINDOW_MS = 15 * 60_000L
+
+    /** At most this many of them: the rest are in his chat. */
+    const val AWAY_MAX = 2
+
+    /**
+     * Of the [missed] replies, the ones worth reading out when a call opens: the answers to what the last call (ended at
+     * [endedAt]) left running, a helper finishing a few minutes later. 8 Dec 2026: helper answers now show in his chat,
+     * so a whole afternoon of them (11) was read out the moment he opened the app. Anything later is news for the chat,
+     * not for his ears; at most [AWAY_MAX], the newest.
+     */
+    fun worthSaying(missed: List<ChatItem>, endedAt: Long): List<ChatItem> =
+        missed.filter { it.createdAt <= endedAt + AWAY_WINDOW_MS }.takeLast(AWAY_MAX)
+
     private fun isCall(i: ChatItem) = runCatching { JSONObject(i.meta) }.getOrNull()?.let { it.optBoolean("call") || it.optBoolean("live") } ?: false
 
     /** What the next call opens with: the replies that came while nobody was on the line, in order, each framed to be read as written. */

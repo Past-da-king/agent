@@ -4,7 +4,8 @@ import android.content.Context
 
 /**
  * What a closed call was still waiting for: the chat row it followed from and the rows it had already read out. The agent's
- * later replies (a helper that finished minutes after the call ended) are notified, and read at the start of the next call.
+ * later replies (a helper that finished minutes after the call ended) are read at the start of the next call
+ * ([LiveTruth.worthSaying]: only those that came soon after, at most two).
  */
 object LivePending {
     private const val PREFS = "live_pending"

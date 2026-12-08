@@ -119,6 +119,17 @@ class LiveTruthTest {
         assertEquals(listOf(21L), LiveTruth.missed(rows, after = 19, told = emptySet()).map { it.id })
     }
 
+    // 8 Dec 2026: he opened the app and it read out 11 replies from the whole afternoon. Only what came soon after the
+    // last call ended is read, at most two, the newest.
+    @Test fun onlyRepliesSoonAfterTheCallAreReadOutAndAtMostTwo() {
+        val ended = 1_000_000L
+        val at = { id: Long, t: Long -> ChatItem(id = id, kind = "agent", text = "Reply $id.", createdAt = t) }
+        val soon = listOf(at(1, ended + 60_000L), at(2, ended + 120_000L), at(3, ended + 5 * 60_000L))
+        val later = listOf(at(4, ended + 2 * 3_600_000L), at(5, ended + 5 * 3_600_000L))
+        assertEquals(listOf(2L, 3L), LiveTruth.worthSaying(soon + later, ended).map { it.id })
+        assertEquals("an afternoon later, nothing is read out", emptyList<Long>(), LiveTruth.worthSaying(later, ended).map { it.id })
+    }
+
     // Every turn goes to the main chat as it finalises; a re-send only updates.
     @Test fun turnsAreHandedOnAsTheyFinaliseAndOnlyWhenTheyChange() {
         val c = core()
