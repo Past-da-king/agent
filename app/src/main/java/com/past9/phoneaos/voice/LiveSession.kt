@@ -82,6 +82,13 @@ class LiveSession(
     /** The belt to that brace: drops a "user" line that is really the agent's own words coming back. */
     private val selfHeard = SelfHeard()
     @Volatile private var agentSpeaking = false
+    /**
+     * He talked over the agent and the phone stopped its voice: the rest of that answer, still arriving from Live,
+     * is dropped until Live says it was interrupted or the turn is over. Otherwise it would start talking again.
+     */
+    @Volatile private var cutByHim = false
+    /** Times the phone itself stopped the agent because he talked over it, for the call notes. */
+    @Volatile private var bargeCuts = 0
     private val micGate = MicGate()
     /**
      * The model this session is actually connected with, after the token or a fallback chose one. The finished call's
@@ -500,6 +507,7 @@ class LiveSession(
             }
             if (dictation) Log.d(TAG, "serverContent keys: ${sc.keys().asSequence().toList()}")
             // The model was cut off mid-sentence: drop anything still queued or it talks over itself.
+            if (sc.optBoolean("interrupted") || sc.optBoolean("turnComplete")) cutByHim = false
             if (sc.optBoolean("interrupted")) {
                 hold.model(false, System.currentTimeMillis())
                 val q = speaker
@@ -527,7 +535,7 @@ class LiveSession(
                 if ((0 until parts.length()).any { parts.optJSONObject(it)?.has("inlineData") == true }) insist?.answered(System.currentTimeMillis())
                 for (i in 0 until parts.length()) {
                     val data = parts.optJSONObject(i)?.optJSONObject("inlineData")?.optString("data")
-                    if (!data.isNullOrEmpty()) {
+                    if (!data.isNullOrEmpty() && !cutByHim) {
                         val pcm = Base64.decode(data, Base64.DEFAULT)
                         LiveTiming.mark("first_audio_in")
                         // Queued, never written from this thread: a blocked write here delayed every later frame,
@@ -546,6 +554,20 @@ class LiveSession(
         } catch (e: Exception) {
             Log.w(TAG, "bad frame: ${e.message}")
         }
+    }
+
+    /**
+     * He is talking over the agent: stop its voice here and now. Live's server cuts the answer off when its own voice
+     * detection hears him, but on the loudspeaker that came late or never, and he could not stop it (8 Dec 2026).
+     */
+    private fun cutOff() {
+        if (cutByHim) return
+        cutByHim = true
+        bargeCuts++
+        val q = speaker
+        if (q != null) q.interrupt()
+        else if (external != null) { runCatching { external?.flush() }; onEvent(Event.Speaking(false)) }
+        else { runCatching { track?.pause(); track?.flush(); track?.play() }; onEvent(Event.Speaking(false)) }
     }
 
     /** Send a text turn as if the operator had said it — used to deliver the agent's briefing. */
@@ -745,6 +767,7 @@ class LiveSession(
                             onEvent(Event.Level(true, 0f))
                             continue
                         }
+                        if (agentSpeaking && echoGate.talkingOver()) cutOff()
                     }
                     onEvent(Event.Level(true, loudness(buf, n)))
                     // Wait-for-me: nothing is sent between his taps, so nothing can end his turn early.
@@ -829,7 +852,7 @@ class LiveSession(
         router = null
         duck?.release()
         duck = null
-        LiveDiag.note("echo: held " + echoGate.held + " chunks, " + echoGate.bargeIns + " barge-ins, " + selfHeard.dropped + " self-heard lines")
+        LiveDiag.note("echo: held " + echoGate.held + " chunks, " + echoGate.bargeIns + " barge-ins, " + bargeCuts + " cut off by him, " + selfHeard.dropped + " self-heard lines")
         runCatching { echo?.release() }
         echo = null
         speaker?.close()

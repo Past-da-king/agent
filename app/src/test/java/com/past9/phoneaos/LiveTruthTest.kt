@@ -109,6 +109,16 @@ class LiveTruthTest {
         assertEquals(listOf(12L), m.map { it.id })
     }
 
+    // 8 Dec 2026: the main agent's answer to a helper is background; after a call it is never read out or announced.
+    @Test fun aReplyToAHelperIsNeverReadOutAfterTheCall() {
+        val rows = listOf(
+            row(20, "agent", "Done. Support and AI usage are now separate rows.", JSONObject().put("visibility", "background")),
+            row(21, "agent", "The release went live at 15:30.", JSONObject().put("visibility", "foreground").put("userFacing", true)),
+            row(22, "agent", "Working in a project.", JSONObject().put("chat", "pc123")),
+        )
+        assertEquals(listOf(21L), LiveTruth.missed(rows, after = 19, told = emptySet()).map { it.id })
+    }
+
     // Every turn goes to the main chat as it finalises; a re-send only updates.
     @Test fun turnsAreHandedOnAsTheyFinaliseAndOnlyWhenTheyChange() {
         val c = core()
