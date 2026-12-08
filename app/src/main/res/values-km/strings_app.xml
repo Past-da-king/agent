@@ -27,9 +27,7 @@
     <string name="main_voice_preview_anon">សួស្តី នេះជាសំឡេងរបស់ខ្ញុំ។</string>
     <string name="rt_add_key">បន្ថែមសោ API ក្នុងការកំណត់ ដើម្បីឱ្យខ្ញុំចាប់ផ្តើមធ្វើការ។</string>
     <string name="rt_battery_tip">គន្លឹះ៖ ជំនួយការបន្តធ្វើការពេលបិទកម្មវិធី ប៉ុន្តែទូរសព្ទមួយចំនួន (ជាពិសេស Samsung) បញ្ឈប់កម្មវិធីផ្ទៃខាងក្រោយដើម្បីសន្សំថ្ម។ បើកការកំណត់ ហើយចុច “ថ្ម៖ គ្មានដែនកំណត់” ដើម្បីកុំឱ្យពួកគេត្រូវកាត់ផ្តាច់។</string>
-    <string name="rt_branch_failed">ខ្សែរងមួយ (“%1$s”) បរាជ័យ៖ %2$s</string>
     <string name="rt_done">រួចរាល់</string>
-    <string name="rt_interrupted_by_close">ខ្ញុំកំពុងធ្វើ “%1$s” ពាក់កណ្តាលផ្លូវពេលកម្មវិធីបិទ។ ប្រាប់ខ្ញុំឱ្យបន្ត ហើយខ្ញុំនឹងបន្ត។</string>
     <string name="rt_not_claude_access">នោះមិនមែនជាថូខឹន Claude ទេ។ វាចាប់ផ្តើមដោយ sk-ant-។ សូមប្រើចូលជាមួយ Claude ជំនួសវិញ។</string>
     <string name="rt_note_installed">បានដំឡើង · ចូលជាមួយ %1$s</string>
     <string name="rt_note_no_pack">កំណែនេះមិនមានកញ្ចប់ runtime %1$s ទេ</string>

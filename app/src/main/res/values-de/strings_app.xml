@@ -28,9 +28,7 @@
     <string name="main_voice_preview_anon">Hallo, so klinge ich.</string>
     <string name="rt_add_key">Füge in den Einstellungen einen API-Schlüssel hinzu, damit ich loslegen kann.</string>
     <string name="rt_battery_tip">Tipp: Helfer arbeiten auch bei geschlossener App weiter, aber manche Handys (vor allem Samsung) stoppen Hintergrund-Apps, um Akku zu sparen. Öffne die Einstellungen und tippe auf \"Akku: unbeschränkt\", damit sie nicht abgewürgt werden.</string>
-    <string name="rt_branch_failed">Ein Nebenstrang (\"%1$s\") ist fehlgeschlagen: %2$s</string>
     <string name="rt_done">Fertig</string>
-    <string name="rt_interrupted_by_close">Ich war mitten in \"%1$s\", als die App geschlossen wurde. Sag mir, dass ich weitermachen soll, dann tue ich das.</string>
     <string name="rt_not_claude_access">Das ist kein Claude-Token. Er beginnt mit sk-ant-. Nutze stattdessen Mit Claude anmelden.</string>
     <string name="rt_note_installed">Installiert · mit %1$s anmelden</string>
     <string name="rt_note_no_pack">%1$s-Laufzeitpaket nicht in diesem Build</string>

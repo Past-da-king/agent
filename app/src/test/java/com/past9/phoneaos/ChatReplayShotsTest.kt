@@ -56,15 +56,17 @@ class ChatReplayShotsTest(private val dark: Boolean) {
         JSONObject().put("visibility", "background").put("via", JSONObject().put("from", from).put("name", name).put("chat", "pc1")).toString()
 
     /** His transcript, as the node held it at 19:51 SAST. */
+    // The collapsed row's title is its newest step, so the shell step is last: it is the one that must never show raw.
     private val items = listOf(
-        row("activity", "Ran wsl -d Ubuntu -- bash -lc \"ssh -i ~/.ssh/strat-edge-01 stratedge@62.83.138.2 'cd /home/stratedge/sei-pilot && docker compose ps'\"", """{"tool":"shell"}"""),
         row("activity", "helper stop", """{"tool":"helper"}"""),
         row("activity", "project list", """{"tool":"project"}"""),
+        row("activity", "Ran wsl -d Ubuntu -- bash -lc \"ssh -i ~/.ssh/strat-edge-01 stratedge@62.83.138.2 'cd /home/stratedge/sei-pilot && docker compose ps'\"", """{"tool":"shell"}"""),
         row("user", "have you find the newer android app repo??"),
         row("user", "how is everything... which agents are running"),
-        // The answer to him: it came back marked background by the computer because a project note had arrived.
-        row("agent", "The two LondaCorp agents are now running for real: one on web, one on Android. The web agent's deploy was blocked by stale records left from my rollback; I cleared them and it shipped 96c18a83.", """{"replyTo":"4","visibility":"background"}"""),
-        // What the agent RECEIVES from its own machinery still folds into the background line.
+        // The answer to him. On 7 Dec it came back wrongly marked background; since 8 Dec the computer marks a reply to him
+        // foreground (agent-desktop-app docs/main-chat-audience.md), and background means it answered another agent.
+        row("agent", "The two LondaCorp agents are now running for real: one on web, one on Android. The web agent's deploy was blocked by stale records left from my rollback; I cleared them and it shipped 96c18a83.", """{"replyTo":"4","visibility":"foreground"}"""),
+        // What the agent RECEIVES from its own machinery stays out of the main chat, with no "background updates" line.
         row("user", "[From project LondaCorp ERP, chat LONDACORP WEB, SOLE AGENT] 96c18a839 deployed; web and engine healthy.", background("project", "LondaCorp ERP")),
         // A card he never answered must not keep the header on "Waiting for you".
         row("question", "Which card should I charge for the Vercel plan?", """{"tool":"voucher_ask"}"""),
@@ -87,8 +89,10 @@ class ChatReplayShotsTest(private val dark: Boolean) {
 
     @Test fun hisAnswersAreInTheChat() {
         shot("replay-answers")
-        // The answer is on screen, though a computer marked it background.
+        // The answer is on screen; the project's report to the agent is not, nor any folded line standing for it.
         rule.onNodeWithText("one on web, one on Android", substring = true).assertIsDisplayed()
+        rule.onAllNodesWithText("96c18a839 deployed", substring = true).assertCountEquals(0)
+        rule.onAllNodesWithText("background update", substring = true).assertCountEquals(0)
         // A command is never the title of a row.
         rule.onAllNodesWithText("Ran wsl -d Ubuntu", substring = true).assertCountEquals(0)
         rule.onNodeWithText("Ran a command", substring = true).assertIsDisplayed()

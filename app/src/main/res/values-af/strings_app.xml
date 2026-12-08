@@ -27,9 +27,7 @@
     <string name="main_voice_preview_anon">Hallo, so klink ek.</string>
     <string name="rt_add_key">Voeg \'n API-sleutel by in Instellings sodat ek kan begin werk.</string>
     <string name="rt_battery_tip">Wenk: helpers bly werk met die program toe, maar sommige fone (veral Samsung) stop agtergrondprogramme om batterykrag te spaar. Maak Instellings oop en tik op “Battery: onbeperk” sodat hulle nie afgesny word nie.</string>
-    <string name="rt_branch_failed">\'n Systakel (“%1$s”) het misluk: %2$s</string>
     <string name="rt_done">Klaar</string>
-    <string name="rt_interrupted_by_close">Ek was halfpad deur “%1$s” toe die program toegemaak is. Sê vir my om voort te gaan, dan doen ek dit.</string>
     <string name="rt_not_claude_access">Dit is nie \'n Claude-teken nie. Dit begin met sk-ant-. Gebruik eerder Meld aan met Claude.</string>
     <string name="rt_note_installed">Geïnstalleer · meld aan met %1$s</string>
     <string name="rt_note_no_pack">%1$s-looptydpakket is nie in hierdie weergawe nie</string>

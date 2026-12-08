@@ -30,9 +30,7 @@
     <string name="main_voice_preview_anon">היי, ככה אני נשמע.</string>
     <string name="rt_add_key">הוסף מפתח API בהגדרות כדי שאוכל להתחיל לעבוד.</string>
     <string name="rt_battery_tip">טיפ: עוזרים ממשיכים לעבוד כשהאפליקציה סגורה, אבל בחלק מהטלפונים (בעיקר סמסונג) אפליקציות ברקע נעצרות כדי לחסוך בסוללה. פתח הגדרות והקש \"סוללה: ללא הגבלה\" כדי שלא יקטעו אותם.</string>
-    <string name="rt_branch_failed">שרשור צדדי (\"%1$s\") נכשל: %2$s</string>
     <string name="rt_done">בוצע</string>
-    <string name="rt_interrupted_by_close">הייתי באמצע \"%1$s\" כשהאפליקציה נסגרה. תגיד לי להמשיך ואמשיך.</string>
     <string name="rt_not_claude_access">זה לא טוקן של Claude. הוא מתחיל ב-sk-ant-. השתמש בכניסה עם Claude במקום.</string>
     <string name="rt_note_installed">מותקן · התחבר עם %1$s</string>
     <string name="rt_note_no_pack">חבילת הריצה של %1$s אינה בגרסה הזו</string>

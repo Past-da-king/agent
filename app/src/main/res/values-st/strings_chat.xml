@@ -166,21 +166,6 @@
     <string name="chat_idea_week">Rala beke ea ka: se bulehileng le se lokelang ho phethoa</string>
     <string name="chat_idea_news">Hoseng ho hong le ho hong ka 7, mpe litaba tse bohlokoa ho nna</string>
     <string name="chat_idea_flights">Hopola hore ke rata setulo se haufi le fensetere \'me ha ke rate ho fofa bosiu</string>
-    <string name="chat_branch_row">Lekala · %1$s · %2$s</string>
-    <string name="chat_branch_eyebrow">LEKALA</string>
-    <string name="chat_branch_nothing">Ha ho letho le ngotsoeng.</string>
-    <string name="chat_branch_said">Ho itsoe: %1$s</string>
-    <string name="chat_branch_merged">ho kopantsoe</string>
-    <string name="chat_branch_working">ho ea sebetsa</string>
-    <string name="chat_branch_done">ho phethilwe</string>
-    <string name="chat_branch_superseded">ho nkeloe sebaka ke tokiso ea hao</string>
-    <string name="chat_branch_interrupted">ho sitisitsoe</string>
-    <string name="chat_branch_failed">ho hlolehile</string>
-    <string name="chat_branch_stopped">ho emisitsoe</string>
-    <string name="chat_branch_rel_supersede">Nkela sebaka</string>
-    <string name="chat_branch_rel_related">E amanang</string>
-    <string name="chat_branch_rel_parallel">Ka nako e le \'ngoe</string>
-    <string name="chat_branch_rel_ack">Ho amohetsoe</string>
     <string name="chat_your_agent">Moemeli oa hao</string>
     <string name="ui_helper_paused">Ho emisitsoe nakoana</string>
     <!-- new in 0.12.12 -->

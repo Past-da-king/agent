@@ -166,21 +166,6 @@
     <string name="chat_idea_week">Rulaganya beke ya me: se se butsweng le se se tshwanetseng go fela</string>
     <string name="chat_idea_news">Mo mosong mongwe le mongwe ka 7, mpe dikgang tse di botlhokwa mo go nna</string>
     <string name="chat_idea_flights">Gopola gore ke rata setulo se se gaufi le fenstere mme ga ke rate go fofa bosigo</string>
-    <string name="chat_branch_row">Lekala · %1$s · %2$s</string>
-    <string name="chat_branch_eyebrow">LEKALA</string>
-    <string name="chat_branch_nothing">Ga go ise go kwalwe sepe.</string>
-    <string name="chat_branch_said">Go builwe: %1$s</string>
-    <string name="chat_branch_merged">go kopantswe</string>
-    <string name="chat_branch_working">go a dira</string>
-    <string name="chat_branch_done">go wetswe</string>
-    <string name="chat_branch_superseded">go emetswe ke tshweletso ya gago</string>
-    <string name="chat_branch_interrupted">go kgoreletswe</string>
-    <string name="chat_branch_failed">go palelwe</string>
-    <string name="chat_branch_stopped">go emisitswe</string>
-    <string name="chat_branch_rel_supersede">Emela</string>
-    <string name="chat_branch_rel_related">E e amanang</string>
-    <string name="chat_branch_rel_parallel">Ka nako e le nngwe</string>
-    <string name="chat_branch_rel_ack">Go amogetswe</string>
     <string name="chat_your_agent">Moemedi wa gago</string>
     <string name="ui_helper_paused">Go emisitswe ka nakwana</string>
     <!-- new in 0.12.12 -->

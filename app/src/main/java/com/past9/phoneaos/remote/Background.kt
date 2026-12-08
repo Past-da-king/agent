@@ -14,7 +14,7 @@ import org.json.JSONObject
  * 2. an old row's anchored envelope in its text ([LEGACY], the desktop's legacyVia());
  * 3. the sender the computer marks, meta.via.from, then the older flat meta.from;
  * 4. nothing at all: foreground.
- * Background senders are exactly main, project, helper, routine, desk and worker. Call, system, device and a row with no
+ * Background senders are exactly main, project, helper, routine, desk, worker and system. Call, device and a row with no
  * sender stay visible, as does his own typed message, an @-mention card, any card waiting on him, the agent's own replies
  * (only INBOUND agent-to-agent rows hide) and the helper step rows the chat already hides by its own rule.
  *
@@ -28,8 +28,11 @@ object Background {
     /** Settings' own switch on this phone: the key is the desktop's, the value is this phone's. Off by default. */
     const val SETTING = "showBackgroundMessages"
 
-    /** The senders whose rows are background, exactly the desktop's list. */
-    val SENDERS = setOf("main", "project", "helper", "routine", "desk", "worker")
+    /**
+     * The senders whose rows are background, exactly the desktop's list. "system" joined it on 8 Dec 2026 (the desktop's
+     * shared/sender.ts the same day): the app telling the agent something is for the agent, not for him.
+     */
+    val SENDERS = setOf("main", "project", "helper", "routine", "desk", "worker", "system")
 
     /**
      * The envelopes an OLD row may still carry in its text, anchored at the start, exactly as the desktop recovers them

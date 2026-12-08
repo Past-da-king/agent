@@ -29,9 +29,7 @@
     <string name="main_voice_preview_anon">Ciao, ecco la mia voce.</string>
     <string name="rt_add_key">Aggiungi una chiave API nelle Impostazioni così posso iniziare.</string>
     <string name="rt_battery_tip">Consiglio: gli helper continuano a lavorare con l\'app chiusa, ma alcuni telefoni (soprattutto Samsung) bloccano le app in background per risparmiare batteria. Apri le Impostazioni e tocca \"Batteria: senza limiti\" così non vengono interrotti.</string>
-    <string name="rt_branch_failed">Un ramo secondario (\"%1$s\") non è riuscito: %2$s</string>
     <string name="rt_done">Fatto</string>
-    <string name="rt_interrupted_by_close">Ero a metà di \"%1$s\" quando l\'app si è chiusa. Dimmi di continuare e lo faccio.</string>
     <string name="rt_not_claude_access">Quello non è un token Claude. Inizia con sk-ant-. Usa invece Accedi con Claude.</string>
     <string name="rt_note_installed">Installato · accedi con %1$s</string>
     <string name="rt_note_no_pack">Il pacchetto runtime di %1$s non è in questa versione</string>

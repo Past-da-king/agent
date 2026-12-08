@@ -28,9 +28,7 @@
     <string name="main_voice_preview_anon">سلام، صدای من این‌طور است.</string>
     <string name="rt_add_key">یک کلید API در تنظیمات اضافه کنید تا بتوانم شروع به کار کنم.</string>
     <string name="rt_battery_tip">نکته: کمک‌کارها وقتی برنامه بسته است هم کار می‌کنند، اما بعضی گوشی‌ها (به‌ویژه سامسونگ) برای صرفه‌جویی در باتری برنامه‌های پس‌زمینه را متوقف می‌کنند. تنظیمات را باز کنید و «باتری: بدون محدودیت» را بزنید تا قطع نشوند.</string>
-    <string name="rt_branch_failed">یک رشته فرعی («%1$s») ناموفق بود: %2$s</string>
     <string name="rt_done">انجام شد</string>
-    <string name="rt_interrupted_by_close">وقتی برنامه بسته شد وسط «%1$s» بودم. بگویید ادامه بدهم تا ادامه بدهم.</string>
     <string name="rt_not_claude_access">این توکن Claude نیست. توکن Claude با sk-ant- شروع می‌شود. به‌جای آن از ورود با Claude استفاده کنید.</string>
     <string name="rt_note_installed">نصب شد · با %1$s وارد شوید</string>
     <string name="rt_note_no_pack">بسته اجرای %1$s در این نسخه نیست</string>

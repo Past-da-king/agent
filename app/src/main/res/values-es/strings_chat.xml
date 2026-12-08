@@ -173,21 +173,6 @@
     <string name="chat_idea_week">Planifica mi semana: qué está pendiente y qué vence</string>
     <string name="chat_idea_news">Cada mañana a las 7, dame las noticias que me interesan</string>
     <string name="chat_idea_flights">Recuerda que prefiero ventanilla y nada de vuelos nocturnos</string>
-    <string name="chat_branch_row">Hilo · %1$s · %2$s</string>
-    <string name="chat_branch_eyebrow">HILO</string>
-    <string name="chat_branch_nothing">Aún no hay nada registrado.</string>
-    <string name="chat_branch_said">Dijo: %1$s</string>
-    <string name="chat_branch_merged">unido</string>
-    <string name="chat_branch_working">trabajando</string>
-    <string name="chat_branch_done">hecho</string>
-    <string name="chat_branch_superseded">sustituido por tu corrección</string>
-    <string name="chat_branch_interrupted">interrumpido</string>
-    <string name="chat_branch_failed">falló</string>
-    <string name="chat_branch_stopped">detenido</string>
-    <string name="chat_branch_rel_supersede">Corrección</string>
-    <string name="chat_branch_rel_related">Añadido</string>
-    <string name="chat_branch_rel_parallel">En paralelo</string>
-    <string name="chat_branch_rel_ack">Confirmación</string>
     <string name="chat_your_agent">Tu agente</string>
     <string name="ui_helper_paused">En pausa</string>
     <!-- new in 0.12.12 -->

@@ -29,9 +29,7 @@
     <string name="main_voice_preview_anon">ഹായ്, ഞാൻ ഇങ്ങനെയാണ് സംസാരിക്കുന്നത്.</string>
     <string name="rt_add_key">ജോലി തുടങ്ങാൻ ക്രമീകരണങ്ങളിൽ ഒരു API കീ ചേർക്കുക.</string>
     <string name="rt_battery_tip">ടിപ്പ്: ആപ്പ് അടച്ചാലും സഹായികൾ പ്രവർത്തിക്കും, പക്ഷേ ചില ഫോണുകൾ (പ്രത്യേകിച്ച് Samsung) ബാറ്ററി ലാഭിക്കാൻ പശ്ചാത്തല ആപ്പുകൾ നിർത്തും. അവ മുറിയാതിരിക്കാൻ ക്രമീകരണങ്ങൾ തുറന്ന് \"ബാറ്ററി: നിയന്ത്രണമില്ലാത്തത്\" ടാപ്പ് ചെയ്യുക.</string>
-    <string name="rt_branch_failed">ഒരു സമാന്തര ത്രെഡ് (\"%1$s\") പരാജയപ്പെട്ടു: %2$s</string>
     <string name="rt_done">പൂർത്തിയായി</string>
-    <string name="rt_interrupted_by_close">ആപ്പ് അടഞ്ഞപ്പോൾ ഞാൻ \"%1$s\" ജോലിയുടെ പകുതിയിലായിരുന്നു. തുടരാൻ പറഞ്ഞാൽ ഞാൻ തുടരാം.</string>
     <string name="rt_not_claude_access">അത് Claude ടോക്കൺ അല്ല. അത് sk-ant- എന്നാണ് തുടങ്ങുന്നത്. പകരം Claude ഉപയോഗിച്ച് സൈൻ ഇൻ ചെയ്യുക.</string>
     <string name="rt_note_installed">ഇൻസ്റ്റാൾ ചെയ്തു · %1$s ഉപയോഗിച്ച് സൈൻ ഇൻ ചെയ്യുക</string>
     <string name="rt_note_no_pack">%1$s റൺടൈം പാക്ക് ഈ ബിൽഡിൽ ഇല്ല</string>

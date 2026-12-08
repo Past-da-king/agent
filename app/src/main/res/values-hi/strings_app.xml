@@ -28,9 +28,7 @@
     <string name="main_voice_preview_anon">नमस्ते, मेरी आवाज़ ऐसी है।</string>
     <string name="rt_add_key">सेटिंग में API की जोड़ें ताकि मैं काम शुरू कर सकूँ।</string>
     <string name="rt_battery_tip">सुझाव: ऐप बंद होने पर भी हेल्पर काम करते रहते हैं, लेकिन कुछ फ़ोन (ख़ासकर Samsung) बैटरी बचाने के लिए बैकग्राउंड ऐप रोक देते हैं। सेटिंग खोलें और \"Battery: unrestricted\" पर टैप करें ताकि वे बीच में न रुकें।</string>
-    <string name="rt_branch_failed">एक साइड थ्रेड (\"%1$s\") विफल रहा: %2$s</string>
     <string name="rt_done">हो गया</string>
-    <string name="rt_interrupted_by_close">ऐप बंद हुआ तब मैं \"%1$s\" के बीच में था। आगे बढ़ने को कहें, मैं बढ़ जाऊँगा।</string>
     <string name="rt_not_claude_access">यह Claude टोकन नहीं है। यह sk-ant- से शुरू होता है। इसकी जगह Claude से साइन इन करें इस्तेमाल करें।</string>
     <string name="rt_note_installed">इंस्टॉल हो गया · %1$s से साइन इन करें</string>
     <string name="rt_note_no_pack">%1$s रनटाइम पैक इस बिल्ड में नहीं है</string>

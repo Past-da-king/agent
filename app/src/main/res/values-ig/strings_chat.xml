@@ -159,21 +159,6 @@
     <string name="chat_idea_week">Hazie izu m: ihe meghere na ihe kwesịrị ịrụ</string>
     <string name="chat_idea_news">Kwa ụtụtụ n\'elekere 7, nye m akụkọ dị m mkpa</string>
     <string name="chat_idea_flights">Cheta na m na-ahọrọ oche dị n\'akụkụ windo ma achọghị m ụgbọ elu abalị</string>
-    <string name="chat_branch_row">Alaka · %1$s · %2$s</string>
-    <string name="chat_branch_eyebrow">ALAKA</string>
-    <string name="chat_branch_nothing">Edepụtabeghị ihe.</string>
-    <string name="chat_branch_said">Ekwuru: %1$s</string>
-    <string name="chat_branch_merged">ejikọtara</string>
-    <string name="chat_branch_working">na-arụ ọrụ</string>
-    <string name="chat_branch_done">emechaala</string>
-    <string name="chat_branch_superseded">ndozi gị anọchiela ya</string>
-    <string name="chat_branch_interrupted">akwụsịrị ya</string>
-    <string name="chat_branch_failed">ọ dara</string>
-    <string name="chat_branch_stopped">akwụsịrị ya</string>
-    <string name="chat_branch_rel_supersede">Nọchie</string>
-    <string name="chat_branch_rel_related">Metụtara</string>
-    <string name="chat_branch_rel_parallel">N\'otu oge</string>
-    <string name="chat_branch_rel_ack">Anabatara</string>
     <string name="chat_your_agent">Agent gị</string>
     <string name="ui_helper_paused">Akwụsịrị nwa oge</string>
     <!-- new in 0.12.12 -->

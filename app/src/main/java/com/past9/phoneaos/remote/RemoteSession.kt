@@ -1016,6 +1016,17 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
 
     /** When the computer last started a new main chat (its "New chat" divider); 0 when it never has. */
     @Volatile private var dividerMain = 0L
+
+    /**
+     * Take off this phone what a newer New chat divider closed. Each row is judged on its own clock (RemoteRows.closedByNewChat):
+     * the computer's rows against the divider, the phone's own rows against the moment the phone saw it, so a clock that is
+     * off on either side neither deletes his new message nor keeps the old chat.
+     */
+    private suspend fun closeBeforeDivider(divider: Long, seenAt: Long = System.currentTimeMillis()) = runCatching {
+        // A message still waiting in the outbox is never cleared: it has not reached a computer yet (Outbox.kt).
+        val gone = db.chat().all().first().filter { RemoteRows.closedByNewChat(it, divider, seenAt) && !it.meta.contains("\"outbox\"") }.map { it.id }
+        if (gone.isNotEmpty()) db.openHelper.writableDatabase.execSQL("DELETE FROM chat_items WHERE id IN (${gone.joinToString(",")})")
+    }
     private var reloadJob: Job? = null
     private fun reloadSoon() { reloadJob?.cancel(); reloadJob = scope.launch { delay(400); runCatching { reloadAll() } } }
 
@@ -1046,12 +1057,9 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
                 val newCard = RemoteRows.isOpenCard(row) && ids.localOrNull(row.optString("id")) == null
                 // A New chat on the computer: what it closed comes off this phone at once, so the screen empties the
                 // moment the person clears the chat (cards still waiting on them stay, as they do everywhere).
-                if (c == "main" && RemoteRows.isDivider(row)) {
-                    dividerMain = maxOf(dividerMain, row.optLong("createdAt"))
-                    runCatching {
-                        db.openHelper.writableDatabase.execSQL(
-                            "DELETE FROM chat_items WHERE kind NOT IN ('question','approval') AND createdAt < $dividerMain AND meta NOT LIKE '%\"outbox\"%'")
-                    }
+                if (c == "main" && RemoteRows.isDivider(row) && row.optLong("createdAt") > dividerMain) {
+                    dividerMain = row.optLong("createdAt")
+                    closeBeforeDivider(dividerMain)
                 }
                 // A row from before that divider is history: it is not put back (its open card, if any, still is).
                 if (c == "main" && !RemoteRows.isDivider(row) && !RemoteRows.isOpenCard(row) && RemoteRows.closed(row, dividerMain)) return
@@ -1168,6 +1176,8 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         for ((_, id) in fresh.entries.sortedByDescending { it.value }) {
             val item = runCatching { db.chat().get(id) }.getOrNull() ?: continue
             if (!ReplyRows.isReply(item.kind, item.text, item.meta)) continue
+            // Never for a row flagged background (ui/MainThread.kt; desktop docs/main-chat-audience.md).
+            if (!com.past9.phoneaos.ui.MainThread.rings(item.text, item.meta)) continue
             runCatching { App.graph(app).phone.replyPosted(item.text, internal = !answersHim()) }
             rung.mark(fresh.keys)
             return@withLock true

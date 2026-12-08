@@ -31,7 +31,7 @@ try {
     options: {
       systemPrompt: system,
       resume: resume || undefined,
-      // Double texting: a branch continues a COPY of the running session, so the original is untouched.
+      // A fork helper starts as a COPY of the main session (rarely used: it carries the whole context), so the original is untouched.
       forkSession: !!(fork && resume),
       model: model || undefined,
       cwd: process.env.HOME,

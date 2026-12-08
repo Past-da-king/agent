@@ -27,9 +27,7 @@
     <string name="main_voice_preview_anon">Hej, sådan lyder jeg.</string>
     <string name="rt_add_key">Tilføj en API-nøgle i Indstillinger, så jeg kan komme i gang.</string>
     <string name="rt_battery_tip">Tip: Hjælpere bliver ved med at arbejde, når appen er lukket, men nogle telefoner (især Samsung) lukker baggrundsapps for at spare på batteriet. Åbn Indstillinger og tryk på “Batteri: ubegrænset”, så de ikke bliver afbrudt.</string>
-    <string name="rt_branch_failed">En sidetråd (“%1$s”) mislykkedes: %2$s</string>
     <string name="rt_done">Færdig</string>
-    <string name="rt_interrupted_by_close">Jeg var midt i “%1$s”, da appen blev lukket. Sig, at jeg skal fortsætte, så gør jeg det.</string>
     <string name="rt_not_claude_access">Det er ikke et Claude-token. Det starter med sk-ant-. Brug Log ind med Claude i stedet.</string>
     <string name="rt_note_installed">Installeret · log ind med %1$s</string>
     <string name="rt_note_no_pack">Kørselspakken til %1$s er ikke med i denne version</string>

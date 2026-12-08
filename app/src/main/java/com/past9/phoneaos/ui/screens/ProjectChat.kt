@@ -89,7 +89,9 @@ fun ProjectChatScreen(chat: String, name: String, onBack: () -> Unit,
     }
     suspend fun load(s: RemoteSession) {
         runCatching { page(s, null) to s.chatRunning(chat) }
-            .onSuccess { (r, w) -> if (!loaded) more = r.size >= PAGE; rows = com.past9.phoneaos.remote.Mentions.merge(rows, r); working = w; problem = ""; loaded = true }
+            // Merged, then closed again by the newest divider in the lot (8 Dec 2026): a read that started before a New chat and
+            // landed after it used to merge the old conversation straight back into the chat that had just opened clean.
+            .onSuccess { (r, w) -> if (!loaded) more = r.size >= PAGE; rows = RemoteRows.openIn(com.past9.phoneaos.remote.Mentions.merge(rows, r), chat); working = w; problem = ""; loaded = true }
             .onFailure { problem = ctx.getString(R.string.proj_chat_read_failed, it.message); loaded = true }
     }
     suspend fun loadOlder(s: RemoteSession) {

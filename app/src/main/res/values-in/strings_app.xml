@@ -27,9 +27,7 @@
     <string name="main_voice_preview_anon">Hai, begini suara saya.</string>
     <string name="rt_add_key">Tambahkan kunci API di Pengaturan agar saya bisa mulai bekerja.</string>
     <string name="rt_battery_tip">Tips: helper tetap bekerja saat aplikasi ditutup, tetapi beberapa ponsel (terutama Samsung) menghentikan aplikasi latar belakang untuk menghemat baterai. Buka Pengaturan dan ketuk \"Baterai: tidak dibatasi\" agar mereka tidak terhenti.</string>
-    <string name="rt_branch_failed">Utas sampingan (\"%1$s\") gagal: %2$s</string>
     <string name="rt_done">Selesai</string>
-    <string name="rt_interrupted_by_close">Saya sedang di tengah \"%1$s\" saat aplikasi ditutup. Suruh saya melanjutkan dan saya akan lanjutkan.</string>
     <string name="rt_not_claude_access">Itu bukan token Claude. Token Claude diawali dengan sk-ant-. Gunakan Masuk dengan Claude saja.</string>
     <string name="rt_note_installed">Terpasang · masuk dengan %1$s</string>
     <string name="rt_note_no_pack">Paket runtime %1$s tidak ada di build ini</string>
