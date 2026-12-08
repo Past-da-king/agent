@@ -37,14 +37,15 @@ object MainThread {
     fun shows(kind: String, text: String, meta: String): Boolean = !off(kind, text, meta(meta), backgroundTurn = false)
 
     /**
-     * May this agent row ring him? Only a reply the main thread draws; one with no flag of its own (an older computer)
-     * only when its turn answered him ([answersHim]), the inheritance rule read from the turn instead of the rows above.
-     * A reply flagged foreground, or written for him with message_user (userFacing), always may.
+     * May this agent row ring him? A reply flagged foreground, or written for him with message_user (userFacing), may; a
+     * row flagged background never does. A reply with no flag (an older computer, which flags nothing) is announced as
+     * before: the caller marks it internal when its turn did not answer him, and then only real news rings (ReplyNotice).
      */
-    fun rings(text: String, meta: String, answersHim: Boolean): Boolean {
+    fun rings(text: String, meta: String): Boolean {
+        if (text.isBlank()) return false
         val m = meta(meta)
-        if (m.optBoolean("userFacing") || m.optString(VISIBILITY) == FOREGROUND) return text.isNotBlank()
-        return answersHim && shows("agent", text, meta)
+        if (m.optBoolean("userFacing") || m.optString(VISIBILITY) == FOREGROUND) return true
+        return shows("agent", text, meta)
     }
 
     /** The rows of the main chat the thread leaves out, by id, reading them in order so a reply knows its turn. */

@@ -80,11 +80,12 @@ class MainThreadTest {
     }
 
     @Test fun onlyRepliesForHimRing() {
-        assertTrue(MainThread.rings("Done.", JSONObject().put("visibility", "foreground").toString(), answersHim = false))
-        assertTrue(MainThread.rings("Found it.", JSONObject().put("userFacing", true).put("visibility", "background").toString(), answersHim = false))
-        assertFalse(MainThread.rings("Noted.", JSONObject().put("visibility", "background").toString(), answersHim = true))
-        assertTrue("an older computer's reply in his turn", MainThread.rings("Done.", "{}", answersHim = true))
-        assertFalse("an older computer's reply to another agent", MainThread.rings("Noted.", "{}", answersHim = false))
+        assertTrue(MainThread.rings("Done.", JSONObject().put("visibility", "foreground").toString()))
+        assertTrue(MainThread.rings("Found it.", JSONObject().put("userFacing", true).put("visibility", "background").toString()))
+        assertFalse(MainThread.rings("Noted.", JSONObject().put("visibility", "background").toString()))
+        assertTrue("an older computer's reply, unflagged, as before", MainThread.rings("Done.", "{}"))
+        assertFalse("nor a row from another agent", MainThread.rings("Noted.", via("project").toString()))
+        assertFalse(MainThread.rings("  ", "{}"))
     }
 
     @Test fun oldDoubleTextingRowsAreNeverDrawnButTheirAnswersAre() {

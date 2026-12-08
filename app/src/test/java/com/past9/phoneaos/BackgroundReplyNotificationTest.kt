@@ -72,16 +72,6 @@ class BackgroundReplyNotificationTest {
         assertEquals(true, n!!.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.contains("Both of your questions"))
     }
 
-    @Test fun anUnflaggedReplyToAnotherAgentDoesNotRing() = runBlocking {
-        // An older computer writes no flag: the reply takes its turn's audience, and this turn answered a project.
-        session.runEvent("run_started")
-        db.chat().insert(ChatItem(kind = "user", text = "[From project LondaCorp] build is out", meta = """{"via":{"from":"project","name":"LondaCorp","chat":"pc1"}}"""))
-        said("Noted.")
-        session.runEvent("run_finished")
-        session.tellReply()
-        assertEquals(null, reply())
-    }
-
     @Test fun theNewestWordTheChatShowsIsTheOneAnnounced() = runBlocking {
         session.runEvent("run_started")
         said("The diary APK is built and signed.", """{"visibility":"foreground"}""")

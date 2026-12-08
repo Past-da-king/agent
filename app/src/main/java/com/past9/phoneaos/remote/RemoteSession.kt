@@ -1032,10 +1032,8 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         repeat(3) {
             val newest = newestAgentWords()
             if (newest != null) {
-                // Only a reply for him rings (ui/MainThread.kt, the desktop's docs/main-chat-audience.md): flagged foreground
-                // or written for him; an unflagged one only when this turn answered him.
-                val his = answersHim()
-                if (com.past9.phoneaos.ui.MainThread.rings(newest.first, newest.second, his)) App.graph(app).phone.replyPosted(newest.first, internal = !his)
+                // Never for a row flagged background (ui/MainThread.kt, the desktop's docs/main-chat-audience.md).
+                if (com.past9.phoneaos.ui.MainThread.rings(newest.first, newest.second)) App.graph(app).phone.replyPosted(newest.first, internal = !answersHim())
                 return
             }
             delay(600)

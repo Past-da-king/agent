@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -27,8 +28,9 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 /**
- * What his chat draws when the agent's own machinery has been talking to it (Ayanda, 5 Dec 2026): the folded line, the tap
- * that opens it, and the Settings switch that keeps them inline. 390dp wide, light and dark.
+ * What his chat draws when the agent's own machinery has been talking to it. 5 Dec 2026 it was a folded line he could
+ * open; 8 Dec 2026 (Ayanda: the main chat is him and his main agent) the main chat draws none of it and no line either,
+ * and the Settings switch still keeps them inline, muted. 390dp wide, light and dark.
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -61,7 +63,8 @@ class BackgroundChatTest(private val dark: Boolean) {
         item("user", HELPER, via("helper", "Quote re-render")),
         item("user", "[Helpers finished: all 3 ended] one packed answer", JSONObject()),
         item("user", ROUTINE, via("routine", "Morning brief")),
-        item("agent", "Two blocker views are pushed and the quote has the new stamp. Nothing needs you today."),
+        // The computer marks a reply to him foreground (agent-desktop-app docs/main-chat-audience.md).
+        item("agent", "Two blocker views are pushed and the quote has the new stamp. Nothing needs you today.", JSONObject().put("visibility", "foreground")),
     )
 
     private fun start(showBackground: Boolean) {
@@ -81,33 +84,19 @@ class BackgroundChatTest(private val dark: Boolean) {
     }
 
     @Test
-    fun backgroundRowsAreFoldedIntoOneQuietLineAndOpenOnTap() {
+    fun theMainChatDrawsNoneOfItAndNoLineForIt() {
         start(showBackground = false)
         // Not drawn: three background rows and the helper envelope.
         rule.onNodeWithText(PROJECT, substring = true).assertDoesNotExist()
         rule.onNodeWithText(HELPER, substring = true).assertDoesNotExist()
         rule.onNodeWithText(ROUTINE, substring = true).assertDoesNotExist()
         rule.onNodeWithText("[Helpers finished", substring = true).assertDoesNotExist()
-        // One quiet line in their place (one run, because they arrive together), and the conversation around it untouched.
-        rule.onAllNodesWithTag("background-line").assertCountEquals(1)
-        rule.onNodeWithText("4 background updates").assertIsDisplayed()
+        // No quiet line in their place either: those lines had become all he saw.
+        rule.onAllNodesWithTag("background-line").assertCountEquals(0)
+        rule.onAllNodesWithText("background update", substring = true).assertCountEquals(0)
         rule.onNodeWithText("How is the demo looking?").assertIsDisplayed()
         rule.onNodeWithText("Two blocker views are pushed", substring = true).assertIsDisplayed()
         shot("folded")
-
-        // A tap opens that run in place.
-        rule.onNodeWithText("4 background updates").performClick()
-        rule.waitForIdle()
-        rule.onNodeWithText(PROJECT, substring = true).assertIsDisplayed()
-        rule.onNodeWithText(HELPER, substring = true).assertIsDisplayed()
-        rule.onNodeWithText(ROUTINE, substring = true).assertIsDisplayed()
-        rule.onNodeWithText("Hide background updates").assertIsDisplayed()
-        shot("opened")
-
-        // And the line folds them away again.
-        rule.onNodeWithText("Hide background updates").performClick()
-        rule.waitForIdle()
-        rule.onNodeWithText(PROJECT, substring = true).assertDoesNotExist()
     }
 
     @Test
