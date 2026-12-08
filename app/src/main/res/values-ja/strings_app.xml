@@ -27,9 +27,7 @@
     <string name="main_voice_preview_anon">こんにちは、こんな話し方です。</string>
     <string name="rt_add_key">作業を始められるよう、設定で API キーを追加してください。</string>
     <string name="rt_battery_tip">ヒント：アプリを閉じてもヘルパーは動き続けますが、一部のスマホ（特に Samsung）は電池節約のためバックグラウンドアプリを停止します。設定を開き、「バッテリー：制限なし」をタップして停止されないようにしましょう。</string>
-    <string name="rt_branch_failed">サイドスレッド（「%1$s」）が失敗しました：%2$s</string>
     <string name="rt_done">完了</string>
-    <string name="rt_interrupted_by_close">アプリが閉じたとき、「%1$s」の途中でした。続けるよう伝えてくれれば再開します。</string>
     <string name="rt_not_claude_access">それは Claude のトークンではありません。sk-ant- で始まる必要があります。代わりに「Claude でサインイン」を使ってください。</string>
     <string name="rt_note_installed">インストール済み・%1$s でサインイン</string>
     <string name="rt_note_no_pack">このビルドに %1$s ランタイムパックがありません</string>

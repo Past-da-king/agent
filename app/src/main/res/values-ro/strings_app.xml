@@ -29,9 +29,7 @@
     <string name="main_voice_preview_anon">Salut, așa sun.</string>
     <string name="rt_add_key">Adaugă o cheie API în Setări ca să pot începe să lucrez.</string>
     <string name="rt_battery_tip">Sfat: ajutoarele continuă să lucreze cu aplicația închisă, dar unele telefoane (mai ales Samsung) opresc aplicațiile din fundal ca să economisească bateria. Deschide Setări și atinge „Baterie: fără restricții”, ca să nu fie oprite.</string>
-    <string name="rt_branch_failed">O discuție secundară („%1$s”) a eșuat: %2$s</string>
     <string name="rt_done">Gata</string>
-    <string name="rt_interrupted_by_close">Eram la jumătatea sarcinii „%1$s” când s-a închis aplicația. Spune-mi să continui și o fac.</string>
     <string name="rt_not_claude_access">Acesta nu este un token Claude. Începe cu sk-ant-. Folosește în schimb autentificarea cu Claude.</string>
     <string name="rt_note_installed">Instalat · autentifică-te cu %1$s</string>
     <string name="rt_note_no_pack">Pachetul de rulare %1$s nu este în această versiune</string>

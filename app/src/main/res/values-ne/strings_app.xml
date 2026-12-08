@@ -28,9 +28,7 @@
     <string name="main_voice_preview_anon">नमस्ते, मेरो आवाज यस्तो छ।</string>
     <string name="rt_add_key">म काम सुरु गर्न सकूँ भनेर सेटिङमा API कुञ्जी थप्नुहोस्।</string>
     <string name="rt_battery_tip">सुझाव: एप बन्द हुँदा पनि सहायकहरूले काम गरिरहन्छन्, तर केही फोन (विशेष गरी Samsung) ब्याट्री बचत गर्न ब्याकग्राउन्ड एप रोक्छन्। सेटिङ खोल्नुहोस् र \"Battery: unrestricted\" ट्याप गर्नुहोस् ताकि तिनीहरू बीचमै नरोकिऊन्।</string>
-    <string name="rt_branch_failed">एउटा साइड थ्रेड (\"%1$s\") असफल भयो: %2$s</string>
     <string name="rt_done">भयो</string>
-    <string name="rt_interrupted_by_close">एप बन्द हुँदा म \"%1$s\" को बीचमा थिएँ। जारी राख्न भन्नुहोस्, म जारी राख्छु।</string>
     <string name="rt_not_claude_access">त्यो Claude टोकन होइन। यो sk-ant- बाट सुरु हुन्छ। बरु Claude बाट साइन इन गर्नुहोस् प्रयोग गर्नुहोस्।</string>
     <string name="rt_note_installed">इन्स्टल गरियो · %1$s बाट साइन इन गर्नुहोस्</string>
     <string name="rt_note_no_pack">%1$s रनटाइम प्याक यो बिल्डमा छैन</string>

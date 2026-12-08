@@ -144,17 +144,33 @@ class RuntimeTest {
         assertFalse("delegate" in worker)
     }
 
-    @Test fun theMainAgentGetsFiveActionStepsAThenMustDelegate() = runBlocking {
+    @Test fun theMainAgentGetsFiveToolCallsAThenMustDelegate() = runBlocking {
         val now = { call("phone_files", JSONObject().put("query", "*.pdf")) }
         val p = ScriptedProvider(now(), now(), now(), now(), now(), now(), say("Handing it over."))
         val rt = runtime(p); rt.send("where am I, over and over"); waitIdle(rt)
         val results = p.seen.main().drop(1).map { (it.second.last().blocks.single() as Block.ToolResult).content }
         assertEquals(6, results.size)
-        assertTrue(results.take(5).none { it.startsWith("Step limit") })
-        assertTrue(results[5].startsWith("Step limit"))
-        // The next turn gets a fresh budget.
+        assertTrue(results.take(5).none { it.startsWith("Tool limit") })
+        assertTrue(results[5].startsWith("Tool limit"))
+        assertTrue("the refusal says to delegate", results[5].contains("delegate"))
+        // The next turn gets a fresh five.
         p.queue.add(now()); p.queue.add(say("ok")); rt.send("again"); waitIdle(rt)
-        assertFalse((p.seen.main().last().second.last().blocks.single() as Block.ToolResult).content.startsWith("Step limit"))
+        assertFalse((p.seen.main().last().second.last().blocks.single() as Block.ToolResult).content.startsWith("Tool limit"))
+    }
+
+    @Test fun everyToolCountsTowardTheFiveExceptHandingWorkOff() = runBlocking {
+        // 8 Dec 2026: a HARD 5 per turn. Memory and tasks count like anything else; delegate and the helper tools never do.
+        val search = { call("memory_search", JSONObject().put("query", "parcel")) }
+        val p = ScriptedProvider(search(), call("task_list", JSONObject()), search(), search(), search(), search(),
+            delegate("Track the parcel"), call("helpers_status", JSONObject()), say("A helper is on it."), say("It's at the depot."))
+        val rt = runtime(p); rt.send("where is my parcel?"); waitIdle(rt)
+        val results = p.seen.main().map { it.second.last().blocks.lastOrNull() }.filterIsInstance<Block.ToolResult>().map { it.content }
+        assertTrue(results.take(5).none { it.startsWith("Tool limit") })
+        assertTrue("the sixth call, a memory search, is refused", results[5].startsWith("Tool limit"))
+        assertTrue("delegate still runs past the limit", results[6].startsWith("Started:"))
+        assertFalse("helpers_status still runs past the limit", results[7].startsWith("Tool limit"))
+        val prompt = p.seen.main().first().first
+        assertTrue("the prompt states the hard limit", prompt.contains("HARD limit of 5 tool calls"))
     }
 
     @Test fun aWorkingHelperCanBeSteeredWithoutStopping() = runBlocking {
@@ -209,7 +225,7 @@ class RuntimeTest {
     @Test fun mainAgentPromptSaysDelegateNeverDo() = runBlocking {
         val rt = runtime(ScriptedProvider())
         val sys = rt.systemPrompt("book me an uber")
-        assertTrue(sys.contains("hard limit of 5 action steps"))
+        assertTrue(sys.contains("HARD limit of 5 tool calls per turn"))
         assertTrue(sys.contains("ASSUME YOU ALREADY KNOW"))
         assertFalse(sys.contains("You are a HELPER"))
         assertTrue(rt.systemPrompt("x", role = PromptRole.HELPER).contains("You are a HELPER"))
@@ -353,15 +369,14 @@ class RuntimeTest {
         assertFalse(p.seen.main().last().second.last().text.contains("helper_push"))
     }
 
-    @Test fun aHelperResultDoesNotRefillTheMainAgentsStepBudget() = runBlocking {
+    @Test fun aHelperResultTurnHasItsOwnFiveCalls() = runBlocking {
+        // The cap is per turn (8 Dec 2026): a turn a helper's result starts can still save to memory and tick off tasks.
         val act = { call("phone_files", JSONObject().put("query", "*.pdf")) }
-        // 4 steps on the user's message, then a helper result arrives: only 1 step is left for that turn.
-        val p = ScriptedProvider(delegate("x"), act(), act(), act(), act(), say("Working on it."), act(), act(), say("Done."))
+        val p = ScriptedProvider(delegate("x"), act(), act(), act(), act(), act(), say("Working on it."), act(), act(), say("Done."))
         val rt = runtime(p); rt.send("go"); waitIdle(rt)
         val results = p.seen.main().map { it.second.last().blocks.lastOrNull() }.filterIsInstance<Block.ToolResult>().filter { !it.content.startsWith("Started:") }.map { it.content }
-        assertEquals(6, results.size)
-        assertTrue(results.take(5).none { it.startsWith("Step limit") })
-        assertTrue(results[5].startsWith("Step limit"))
+        assertEquals(7, results.size)
+        assertTrue(results.none { it.startsWith("Tool limit") })
     }
 
     @Test fun goalsAndTasksAutoAchieve() = runBlocking {

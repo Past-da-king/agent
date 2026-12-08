@@ -109,9 +109,17 @@ fun LiveBubbleContent(view: LiveView, onMute: (Boolean) -> Unit, onClose: () -> 
                     Text(stringResource(R.string.live_badge), style = MaterialTheme.typography.labelSmall)
                     // Honest about the screen: an eye while Live can see it, a crossed eye while it is private.
                     if (view.seeing != Seeing.OFF) {
+                        // One blink per frame that actually went: his only sign that Live is really seeing the screen.
+                        val beat = remember { androidx.compose.animation.core.Animatable(0.35f) }
+                        LaunchedEffect(view.frames) {
+                            if (view.frames > 0) {
+                                beat.snapTo(1f)
+                                beat.animateTo(0.35f, androidx.compose.animation.core.tween(700))
+                            }
+                        }
                         Spacer(Modifier.width(5.dp))
                         Icon(if (view.seeing == Seeing.SEEING) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                            stringResource(if (view.seeing == Seeing.SEEING) R.string.live_sees_screen else R.string.live_screen_private), Modifier.size(13.dp), tint = cs.onSurfaceVariant)
+                            stringResource(if (view.seeing == Seeing.SEEING) R.string.live_sees_screen else R.string.live_screen_private), Modifier.size(13.dp).alpha(beat.value), tint = cs.onSurfaceVariant)
                     }
                 }
                 Text(progress.ifEmpty { LiveWords.caption(view) }, style = MaterialTheme.typography.labelLarge, color = if (needs) cs.onTertiaryContainer else cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)

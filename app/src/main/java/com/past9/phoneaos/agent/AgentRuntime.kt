@@ -36,7 +36,7 @@ interface SubscriptionEngine {
      */
     fun turn(prompt: String, system: String, resume: String?, mcpUrl: String, mcpToken: String, images: List<String> = emptyList(),
              model: String? = null, role: String = "main"): kotlinx.coroutines.flow.Flow<JSONObject>
-    /** The harness can fork a running session (new session, same transcript so far). Codex and OpenCode can't: their branches start fresh with a handoff. */
+    /** The harness can fork a running session (new session, same transcript so far). Codex and OpenCode can't: a forked helper starts fresh with a handoff. */
     val canFork: Boolean get() = false
     /** Like [turn] but forked off `parent`: the new session starts with everything `parent` has done so far. */
     fun forkTurn(prompt: String, system: String, parent: String, mcpUrl: String, mcpToken: String, images: List<String> = emptyList(),
@@ -55,6 +55,11 @@ data class AgentStatus(val working: Boolean = false, val label: String = "", val
 /** Hooks into the phone that the runtime needs but should not own (so tests can fake them). */
 interface PhoneBridge {
     fun notify(title: String, body: String, questionItemId: Long? = null, options: List<String> = emptyList())
+    /**
+     * A note whose chat row is [item]: the same notification, and tapping it opens the chat at that row, so the
+     * message the shade showed is the message in front of him (7 Dec 2026).
+     */
+    fun notifyAt(title: String, body: String, item: Long) = notify(title, body)
     fun openLink(url: String)
     fun workStarted()
     fun workFinished()
@@ -113,8 +118,6 @@ class AgentRuntime(
         com.past9.phoneaos.runtime.LocalMcpServer(settings.localToken(), { tools() }, { ChatContext("main", interactive = true) },
             // A routine on the subscription shares this endpoint, with its own tools.
             helper = { id -> checkRoutes[id] ?: helperCtx[id]?.let { ctx -> (if (ctx.agentLabel == "routine") routineTools() else tools(forHelper = true)) to ctx } },
-            // A branch has its own endpoint, so its step budget and its activity are its own.
-            branch = { id -> branches[id]?.let { b -> tools(turn = b.turn) to branchCtx.getValue(id) } },
             // Card scripts: read-only app tools, and nobody to approve, so anything that writes is refused.
             card = { workerTools().filter { it.spec.name.startsWith("apps_") || it.spec.name.startsWith("COMPOSIO_") } to QuietContext() }).start()
     }
@@ -141,44 +144,27 @@ class AgentRuntime(
     /** Messages for helpers that are still working: each reads its queue before every step. */
     private val steerInbox = ConcurrentHashMap<Long, java.util.concurrent.ConcurrentLinkedQueue<String>>()
 
-    /** The main agent may do a small job itself: at most this many action steps per turn, then it must delegate. */
-    class StepBudget(val max: Int = 5) { @Volatile var used = 0 }
-    /** The main line, and the branches forked off it while it works (double texting). */
-    private val lineSeq = java.util.concurrent.atomic.AtomicLong()
-    private val mainLine = Line("main", lineSeq.incrementAndGet())
+    /** A per-turn count of tool calls against a ceiling. */
+    class StepBudget(val max: Int = MAIN_TOOL_CALLS) { @Volatile var used = 0 }
+    /** The main agent's one line of work (agent/Line.kt): its turns run one after another, and his messages queue on it. */
+    private val mainLine = Line("main")
     private val mainTurn = Turn(mainLine)
-    private val mainBudget get() = mainLine.budget
-    /** Lines whose turn is running (or queued) right now. A message sent while any is non-empty forks instead of waiting. */
-    private val activeLines = ConcurrentHashMap<String, Line>()
-    private val mainPending = java.util.concurrent.atomic.AtomicInteger()
-    private val branches = ConcurrentHashMap<Long, Branch>()
-    private val branchCtx = ConcurrentHashMap<Long, ToolContext>()
-    /** Branches that have finished but are not yet folded back into the main line. */
-    private val unmerged = java.util.concurrent.atomic.AtomicInteger()
-    /** Helper id -> the branch that started it: its result goes back to that branch, not the main line. */
-    private val helperBranch = ConcurrentHashMap<Long, Long>()
-    /** Messages are admitted one at a time, in the order they were sent, so rapid ones chain correctly. */
+    /** Messages are admitted one at a time, in the order they were sent (a dictation still being written down holds the next). */
     private val admitTail = java.util.concurrent.atomic.AtomicReference<Job?>(null)
-    /** Decides how a message sent mid-work relates to the work running. */
-    var branchPolicy: BranchPolicy = HeuristicPolicy
+    /** Admissions still putting his message in the chat: awaitIdle waits for them, Stop never cancels them (he sent it). */
+    private val admitJobs = ConcurrentHashMap.newKeySet<Job>()
 
-    /** An action tool in the main agent's hands: it counts against the per-turn step budget. */
-    private class Budgeted(private val inner: Tool, private val budget: StepBudget) : Tool {
+    /**
+     * The main agent's HARD ceiling for one turn (8 Dec 2026, Ayanda): [MAIN_TOOL_CALLS] tool calls, every tool counted
+     * (memory, tasks, a page, a fetch), except the ones it needs to hand the work off ([HANDOFF_TOOLS]). Past it every call
+     * is refused with an instruction to delegate. [carry] hands the turn his messages that are waiting (subscription mode).
+     */
+    private class Capped(private val inner: Tool, private val calls: StepBudget, private val carry: suspend () -> String? = { null }) : Tool {
         override val spec = inner.spec
         override suspend fun run(input: JSONObject, ctx: ToolContext): String {
-            if (budget.used >= budget.max) return "Step limit: you've used your ${budget.max} steps for this turn. This job is bigger than a quick one, so hand it to a helper with delegate and put what you've found so far in the brief."
-            budget.used++
-            return inner.run(input, ctx)
-        }
-    }
-    /** The main agent's hard ceiling for one turn: every tool call counts, memory searches included. */
-    private class Capped(private val inner: Tool, private val calls: StepBudget) : Tool {
-        override val spec = inner.spec
-        override suspend fun run(input: JSONObject, ctx: ToolContext): String {
-            val escape = inner.spec.name in setOf("delegate", "ask_user", "report", "notify_user")
-            if (calls.used >= calls.max && !escape) return "Step limit: ${calls.max} tool calls for this turn. Stop and answer, or hand the rest to a helper with delegate."
-            if (calls.used < calls.max) calls.used++
-            return inner.run(input, ctx)
+            val allowed = inner.spec.name in HANDOFF_TOOLS || synchronized(calls) { if (calls.used >= calls.max) false else { calls.used++; true } }
+            val out = if (allowed) inner.run(input, ctx) else capRefusal(calls.max)
+            return carry()?.let { "$out\n\n$it" } ?: out
         }
     }
     /**
@@ -272,20 +258,6 @@ class AgentRuntime(
     /** The user's live cards (the same store the UI shows). */
     val cards: com.past9.phoneaos.cards.CardStore get() = com.past9.phoneaos.App.graph(context).cards
 
-    init {
-        // Same for branches: one still marked running was cut off. Keep what it did and fold it back into the main line cleanly.
-        // Its own turn (not inside the launch above), so awaitIdle and the merge bookkeeping see it.
-        launchTurn {
-            val rows = db.chat().all().first().filter { it.kind == "branch" }
-            rows.filter { JSONObject(it.meta).optString("state") == "running" }.forEach { r ->
-                db.chat().update(r.copy(meta = JSONObject(r.meta).put("state", "interrupted").put("error", "Interrupted when the app closed.").toString()))
-                db.chat().insert(ChatItem(kind = "notice", text = context.getString(com.past9.phoneaos.R.string.rt_interrupted_by_close, r.text.take(80))))
-            }
-            unmerged.set(rows.count { !JSONObject(it.meta).optBoolean("merged") })
-            if (unmerged.get() > 0) mergeBranches()
-        }
-    }
-
     /**
      * The app died (a crash, or Android reclaimed it) while helpers were working. Each one is started again where it
      * left off, so a dead app no longer loses the job. A helper that keeps taking the app down with it gets
@@ -348,7 +320,9 @@ class AgentRuntime(
         }
         if (picked.isNotEmpty()) {
             val list = picked.joinToString("; ")
-            db.chat().insert(ChatItem(kind = "notice", text = context.resources.getQuantityString(com.past9.phoneaos.R.plurals.rt_restart_resumed, picked.size, picked.size)))
+            // About helpers, so it stays off the main thread (ui/MainThread.kt); the main agent hears it below.
+            db.chat().insert(ChatItem(kind = "notice", text = context.resources.getQuantityString(com.past9.phoneaos.R.plurals.rt_restart_resumed, picked.size, picked.size),
+                meta = JSONObject().put("visibility", "background").toString()))
             // The main agent hears it too, so it doesn't brief them again or tell the user they were lost.
             deliver("[The app restarted. These helpers were cut off and have been resumed from their last checkpoint: $list. They carry on by themselves; don't start them again. Their results arrive as usual. Say nothing to the user unless it matters.]")
         }
@@ -377,7 +351,7 @@ class AgentRuntime(
             com.past9.phoneaos.tools.WakeScheduleTool(context), com.past9.phoneaos.tools.WakeListTool(context), com.past9.phoneaos.tools.WakeCancelTool(context), com.past9.phoneaos.tools.QuietHoursTool(context),
             AskUserTool(), NotifyTool(), VoiceNoteTool(context, settings, db.chat()),
             com.past9.phoneaos.tools.ReportTool(context) { item -> db.chat().insert(item.copy(meta = JSONObject(item.meta).apply { replyMeta(turn, this) }.toString())) },
-            DelegateTool { task, label, model, profile, batch, pinned -> startHelper(task, label, model, profile, batch, pinned, turn) },
+            DelegateTool { task, label, model, profile, batch, pinned, fork -> startHelper(task, label, model, profile, batch, pinned, turn, fork) },
             HelperSteerTool { id, message, restart -> steerHelper(id, message, restart) },
             HelperPushTool { id, message -> pushHelper(id, message) },
             HelpersStatusTool { helpersReport() },
@@ -392,11 +366,10 @@ class AgentRuntime(
             com.past9.phoneaos.tools.PersonListTool(people), com.past9.phoneaos.tools.PersonGetTool(people),
             com.past9.phoneaos.tools.PersonDateAddTool(people) { peopleChanged() }, com.past9.phoneaos.tools.GiftAddTool(people),
         )
-        // Small jobs (a page, a quick lookup) it may do itself, within the step budget. Routines and watchers stay with helpers.
+        // Small jobs (a page, a quick lookup) it may do itself, inside the same 5 calls. Routines and watchers stay with helpers.
         val mine = own.map { it.spec.name }.toSet() + setOf("report", "routine_create", "routine_update", "routine_delete", "watcher_save", "skill_save", "skill_find",
             "card_guide", "card_save", "card_update", "card_delete")
-        return (own + workerTools().filter { it.spec.name !in mine }.map { Budgeted(it, turn.line.budget) })
-            .map { Capped(it, turn.line.calls) }
+        return (own + workerTools().filter { it.spec.name !in mine }).map { Capped(it, turn.line.calls) { carryNotes() } }
     }
 
     /** Jobs handed to a machine, and the Host that runs them. The sync sign-in is only ever read here, never shown to the model. */
@@ -500,7 +473,7 @@ class AgentRuntime(
             if (main) {
                 appendLine("YOUR JOB")
                 appendLine("Understand who the user is and what they want, at every moment, and get it done exactly how they want it, through helpers.")
-                appendLine("- Helpers do the work. You may do a SMALL job yourself only when it takes 5 steps or fewer (open a page at a URL, one quick lookup, one fetch, read a notification); you have a hard limit of 5 action steps per turn. Anything bigger, anything multi-step, anything with sign-ins, forms or back-and-forth with a site, any booking, buying or sending: delegate. When in doubt, delegate.")
+                appendLine("- Helpers do the work. You have a HARD limit of $MAIN_TOOL_CALLS tool calls per turn, and EVERY tool counts (memory, tasks, a page, a fetch), except delegate and the helper_* tools you use to hand work off. Past $MAIN_TOOL_CALLS every call is refused. So you may do a SMALL job yourself only when it fits inside that (open a page at a URL, one quick lookup, one fetch, read a notification). Anything bigger, anything multi-step, anything with sign-ins, forms or back-and-forth with a site, any booking, buying or sending: delegate. When in doubt, delegate.")
                 appendLine("- Routines and watchers are always created by a helper, never by you.")
                 appendLine("- What you always do yourself: read and write your memory, keep goals and tasks in order, think, plan, and talk to the user.")
                 appendLine("- Writing briefs is your craft. The user often rambles; work out what they actually want, search memory for everything relevant (people, places, accounts, preferences, past decisions), and give each helper a precise brief: the goal, the context, their preferences and constraints, exactly what to do, what to bring back, and what must get the user's approval before it goes out. A helper knows NOTHING except your brief, so never write 'as discussed' or 'the usual'.")
@@ -510,7 +483,8 @@ class AgentRuntime(
                 appendLine("- ONE PACKED ANSWER. When several helpers work on parts of ONE answer (compare three shops, research one decision from four angles), start them in one delegate call with together true: their results come back to you as one message once ALL are done, and you give the user one packed answer. Jobs that have nothing to do with each other: leave together off and report each as it lands.")
                 appendLine("- You decide what is worth saying now. A result that is only a step toward something the user is still waiting on, or that changes nothing for them, doesn't need a message: reply with exactly HOLD (nothing else) and the user sees nothing. Something important or urgent (a deadline, money, a problem, a question only they can answer): tell them straight away, in a line. If they ask how things are going, always answer.")
                 appendLine("- 'How's it going?' or 'what are the helpers doing?': helpers_status, then answer.")
-                appendLine("- DOUBLE TEXTING: the user may message you while you are still working. The app then forks a branch of you (with all your context so far) to handle it, and folds it back in when done. A note starting \"[Branch merge\" in your history is that branch's finished work: use it, never redo it. A message you answered only with HOLD still counts as answered.")
+                appendLine("- MESSAGES WHILE YOU WORK: the user may write again while you are still on a turn. Their new message reaches you before your next step, marked $WHILE_WORKING (or it starts your next turn if you had just finished). Nothing else answers it, so never ignore it: fold it into what you are doing, or, if it is separate work, hand it to a helper with delegate. A message you answered only with HOLD still counts as answered.")
+                appendLine("- A helper knows only your brief. delegate with fork true starts it with this WHOLE conversation instead. That is rarely needed and costly (it carries all your context and uses far more of the user's usage): only when the job truly depends on everything said so far and can't be put in a brief.")
                 val ps = profiles.profiles.value
                 appendLine()
                 appendLine("PROFILES: every helper works inside exactly one (parts of the user's life, each with its own connected accounts)")
@@ -547,7 +521,7 @@ class AgentRuntime(
                 appendLine("- CARDS: the user can have live cards, small screens in the app's own look that open from Home or the chat (card_list shows them). When they want something to keep an eye on or see at a glance (a tracker, a dashboard, prices every day, a daily brief, search results they'll come back to), delegate building a CARD. Brief the helper: what it must show and in what order (the most important number first), where the data comes from, and that data should refresh by a SCRIPT whenever code can fetch it (an API, a page, counting emails in a connected app), with the agent filling it only when it needs judgement (a brief, a summary, via a routine calling card_update). Pin it to Home only if they asked for it there. card_show puts an existing card in the chat.")
                 appendLine("- Facts like phone numbers, addresses, prices and opening hours must come from a helper that actually read a source; pass the source on. If it isn't verified, say so. Never invent.")
                 appendLine()
-                appendLine("WHAT YOUR HELPERS CAN DO (brief them to use it; beyond a small job of 5 steps or fewer, this is their work, not yours)")
+                appendLine("WHAT YOUR HELPERS CAN DO (brief them to use it; beyond a small job inside your $MAIN_TOOL_CALLS tool calls, this is their work, not yours)")
             } else {
                 appendLine("HOW YOU WORK")
                 appendLine("- Do the work yourself with your tools instead of telling the user how. Only ask when it is a real choice (ask_user with buttons), or you are truly blocked.")
@@ -615,7 +589,6 @@ class AgentRuntime(
             if (main) {
                 val live = helpers.values.sortedBy { it.startedAt }
                 if (live.isNotEmpty()) { appendLine("\nHELPERS WORKING RIGHT NOW"); live.forEach { appendLine("- #${it.id} ${it.label}: ${it.task.take(160)}") } }
-                if (branches.isNotEmpty()) { appendLine("\nBRANCHES OF YOU WORKING RIGHT NOW (each answers its own message and folds back in when done)"); branches.values.sortedBy { it.item }.forEach { appendLine("- ${it.relation.word}: ${it.userText.take(160)}") } }
             }
             if (skills.isNotEmpty()) { appendLine("\nSKILLS EARLIER HELPERS LEFT (use them; they cost someone a struggle)"); skills.forEach { appendLine("## ${it.title}\n${it.body}\n") } }
             if (!main) appendLine("\n- Before anything fiddly, skill_find. If you struggled with something and then got it done, skill_save exactly what worked (steps, traps, how to check) so the next helper doesn't have to fight it.")
@@ -660,15 +633,19 @@ class AgentRuntime(
                 return
             }
         }
-        // Messages are admitted one at a time, in the order sent: each decides against the newest line of work, so rapid ones chain.
+        // Messages are admitted one at a time, in the order sent, so a dictation still being written down never lets a later message overtake it.
         var prev: Job? = null
         val j = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) { prev?.join(); admit(clean, images, files, voiceReply, fromCall, quiet, dictation) }
         prev = admitTail.getAndSet(j)
-        turnJobs += j; j.invokeOnCompletion { turnJobs.remove(j) }
+        admitJobs += j; j.invokeOnCompletion { admitJobs.remove(j) }
         j.start()
     }
 
-    /** Put the user's message in the chat, then either run it as a turn, or (work is already running) fork a branch for it. */
+    /**
+     * Put the user's message in the chat and hand it to the main agent's line (agent/Line.kt). Nothing is forked and nothing
+     * decides what the message "means" (8 Dec 2026): a turn already running reads it before its next step, and if none is
+     * running, or the running one ends first, the turn queued here takes it. The turn lock keeps turns one after another.
+     */
     private suspend fun admit(caption: String, images: List<String>, files: List<String>, voiceReply: Boolean, fromCall: String?, quiet: Boolean = false, dictation: String? = null) {
         var clean = caption
         // Instant send: the caption is in the chat now; the whole take is written down here (own key) and replaces it in place
@@ -689,10 +666,8 @@ class AgentRuntime(
                 }
             }
         }
-        val target = if (fromCall == null) activeLines.values.maxByOrNull { it.seq } else null
         // Photos or files with no words: the chat keeps his message empty. Only the model gets a note to go on.
         val heard = com.past9.phoneaos.remote.Outgoing.forModel(clean) + dictNote
-        val rel = target?.let { branchPolicy.classify(heard, it.userText) }
         val origin = if (fromCall != null) { db.chat().insert(ChatItem(kind = "activity", text = "On it: $fromCall", meta = JSONObject().put("tool", "call").toString())); null }
         else if (quiet) null // a button tap: the agent hears it, the chat shows nothing as the user's
         else if (dictRow > 0) dictRow
@@ -701,43 +676,45 @@ class AgentRuntime(
         val forModel = if (voiceReply) "$heard\n\n(The user is on the move: answer with a voice_note, then at most one short line of text. Don't repeat the voice note as text.)"
             else if (quiet) "[The user tapped a button on a card you drew. They did not type this and it is not in the chat as their message, so don't quote it back as something they said; just act on it.]\n$clean"
             else heard
-        if (target == null || rel == null) {
-            mainLine.userText = heard
-            launchMain { turnLock.withLock { runTurn(forModel, images, replyTo = origin) } }
-            return
-        }
-        // "ok thanks": no agent is worth forking for it. The running line just hears it.
-        if (rel == Relation.ACK) { target.notes += "[The user also said, no action needed] $clean"; pendingAdd("[The user said \"$clean\" while you worked. No action needed.]"); return }
-        // Cost: never more than a few branches working at once; the rest wait their turn, in order.
-        while (activeLines.values.count { it.id != "main" } >= Branching.MAX_BRANCHES) kotlinx.coroutines.delay(100)
-        val parent = activeLines.values.maxByOrNull { it.seq } ?: target
-        startBranch(parent, rel, clean.ifEmpty { com.past9.phoneaos.remote.Outgoing.label(images, files) }, forModel, images, origin ?: 0)
+        mainLine.notes += Line.Note(forModel, images, origin)
+        launchTurn { turnLock.withLock { runWaiting() } }
     }
 
-    /** Fork the running line's current state into a new agent that starts on the new message at once. */
-    private suspend fun startBranch(parent: Line, rel: Relation, text: String, forModel: String, images: List<String>, originId: Long) {
-        val itemId = db.chat().insert(ChatItem(kind = "branch", text = text, meta = JSONObject().put("state", "running").put("relation", rel.word)
-            .put("parent", parent.id).put("origin", originId).put("startedAt", System.currentTimeMillis()).toString()))
-        val line = Line("b$itemId", lineSeq.incrementAndGet()).also { it.userText = text }
-        val b = Branch(itemId, line, parent, rel, originId, text).also { it.turn.origin = originId }
-        branches[itemId] = b
-        branchCtx[itemId] = ChatContext("branch-$itemId", interactive = true, branchItem = itemId, display = "Side thread")
-        b.turns.incrementAndGet(); activeLines[line.id] = line
-        unmerged.incrementAndGet()
-        // Fork from where the working line is RIGHT NOW, then (for a correction) close it: its work so far is kept.
-        val base = parent.snapshot; val parentSession = parent.session
-        // Related work: the line already going hears about the addition, so the two coordinate instead of both doing it.
-        if (rel == Relation.RELATED) parent.notes += "[Heads-up: the user just added \"${text.take(300)}\" to this work. A branch of you is handling that part now: carry on with what you're doing and don't duplicate it.]"
-        if (rel == Relation.SUPERSEDE) {
-            parent.supersededBy = itemId; parent.job?.cancel()
-            if (parent.id != "main") branches[parent.id.removePrefix("b").toLongOrNull() ?: -1]?.outcome = "superseded"
-            b.adopt = parent.id == "main"
+    /**
+     * Start a turn with every message of his still waiting, together (the newest one is what the reply quotes). Nothing to
+     * do when the turn before already read them all mid-way: then this queued turn simply ends.
+     */
+    private suspend fun runWaiting() {
+        val waiting = generateSequence { mainLine.notes.poll() }.toList()
+        if (waiting.isEmpty()) return
+        runTurn(waiting.joinToString("\n\n") { it.text }, waiting.flatMap { it.images }, replyTo = waiting.mapNotNull { it.origin }.maxOrNull())
+    }
+
+    /**
+     * API mode, before each step of a running turn: his messages that can join it now. One with photos waits for a turn of
+     * its own (a step's note is words only), and so does everything after it, so the order he sent them in holds. A turn
+     * that was stopped takes nothing: what it would have read starts the next turn instead.
+     */
+    private suspend fun takeNotes(): List<String> {
+        if (kotlinx.coroutines.currentCoroutineContext()[Job]?.isActive == false) return emptyList()
+        val out = mutableListOf<String>()
+        while (true) {
+            val n = mainLine.notes.peek() ?: break
+            if (n.images.isNotEmpty() || !mainLine.notes.remove(n)) break
+            out += "$WHILE_WORKING ${n.text}"
+            n.origin?.let { mainTurn.origin = it }
         }
-        val j = launchTurn {
-            try { runBranchTurn(b, forModel, images, first = true, base = base, parentSession = parentSession) }
-            finally { endBranchTurn(b) }
-        }
-        line.job = j
+        return out
+    }
+
+    /**
+     * Subscription mode: the harness takes one prompt per turn, so his waiting messages ride on the main agent's next tool
+     * result instead, which it reads before its next step. Only while a harness turn is really running; a message that
+     * never finds a tool call starts the next turn.
+     */
+    private suspend fun carryNotes(): String? {
+        if (!mainLine.harness || mainLine.job?.isActive != true) return null
+        return takeNotes().takeIf { it.isNotEmpty() }?.joinToString("\n\n")
     }
 
     /** A main-agent turn on the app's scope, tracked so stop() and awaitIdle() can reach it. */
@@ -747,31 +724,13 @@ class AgentRuntime(
         j.start(); return j
     }
 
-    /** A turn on the main line: while any is queued or running, the line counts as busy. When the last ends, finished branches fold back in. */
-    private fun launchMain(block: suspend CoroutineScope.() -> Unit): Job {
-        if (mainPending.getAndIncrement() == 0) activeLines["main"] = mainLine
-        val j = launchTurn(block)
-        j.invokeOnCompletion { if (mainPending.decrementAndGet() == 0) activeLines.remove("main"); if (unmerged.get() > 0) launchTurn { mergeBranches() } }
-        return j
-    }
-
-    /** A helper's result goes to the branch that started it while that branch lives; otherwise to the main agent. */
-    private fun deliverFor(branchId: Long?, note: String, origin: Long?) {
-        val b = branchId?.let { branches[it] } ?: return deliver(note, origin)
-        b.turns.incrementAndGet(); activeLines[b.line.id] = b.line
-        launchTurn {
-            try { runBranchTurn(b, note, emptyList(), first = false) }
-            finally { endBranchTurn(b) }
-        }
-    }
-
     /** A result from a job handed to one of the user's machines reaches the main agent like a helper's. */
     fun hearFromMachine(note: String) = deliver(note)
 
     /** A helper's result goes back to the main agent as a new message (batched if several land together). */
     private fun deliver(note: String, origin: Long? = null, escalation: Long? = null) {
         inbox += Inbound(note, origin, escalation)
-        launchMain {
+        launchTurn {
             turnLock.withLock {
                 val batch = generateSequence { inbox.poll() }.toList()
                 // The reply quotes the message that asked for this work (the newest, if several landed together).
@@ -797,144 +756,9 @@ class AgentRuntime(
             escalationLog.add(EscalationLog.entry(helperId, e.label, e.kind, e.question, "forwarded_untriaged", "", "untriaged", pushes))
     }
 
-    // ---- branches -----------------------------------------------------------------------------
-
-    /** Run one turn on a branch: its first (forked from the parent's state), or a helper's result coming back to it. */
-    private suspend fun runBranchTurn(b: Branch, text: String, images: List<String>, first: Boolean, base: List<Msg> = emptyList(), parentSession: String? = null) {
-        ensureAppTools()
-        val line = b.line
-        b.lock.withLock {
-            line.job = kotlin.coroutines.coroutineContext[Job]
-            if (first) b.turn.late = false else { b.turn.late = true; b.turn.origin = b.originId }
-            _status.value = _status.value.copy(working = true, label = "Thinking", helpers = helpers.size); phone.workStarted()
-            try {
-                val sub = subscription?.takeIf { settings.state.value.mode == PowerMode.SUBSCRIPTION && it.ready }
-                if (sub != null) branchSub(b, sub, text, images, first, parentSession) else branchApi(b, text, images, first, base)
-            } catch (e: CancellationException) {
-                b.outcome = if (line.supersededBy != null) "superseded" else "stopped"
-                if (line.supersededBy == null) db.chat().insert(ChatItem(kind = "notice", text = context.getString(com.past9.phoneaos.R.string.rt_stopped), meta = JSONObject().put("branch", b.item).toString()))
-            } catch (e: Exception) {
-                b.outcome = "failed"; b.error = friendlyError(e)
-                db.chat().insert(ChatItem(kind = "notice", text = context.getString(com.past9.phoneaos.R.string.rt_branch_failed, b.userText.take(50), friendlyError(e)), meta = JSONObject().put("error", true).put("branch", b.item).toString()))
-            } finally {
-                // A side thread's answer tells them too, when they are not looking at the chat (issue #15).
-                turnEnded(b.turn)
-                phone.workFinished()
-            }
-        }
-    }
-
-    private suspend fun branchApi(b: Branch, text: String, images: List<String>, first: Boolean, base: List<Msg>) {
-        val route = routed(com.past9.phoneaos.data.ModelRoute.CHAT)
-        val provider = (if (route != null) routedProvider(route) else providerFactory(settings)) ?: error(if (settings.state.value.mode == PowerMode.SUBSCRIPTION) "Your ${settings.state.value.subKind.label} subscription isn't set up on this phone yet." else "Add an API key in Settings.")
-        val thread = "branch-${b.item}"
-        if (first) {
-            // Forked from the parent's transcript as it stands. If it hasn't got going yet, use what is saved.
-            var from = base
-            if (from.isEmpty()) from = kotlinx.coroutines.withTimeoutOrNull(1500) { while (b.parent.snapshot.isEmpty()) kotlinx.coroutines.delay(20); b.parent.snapshot } ?: loadHistory("main")
-            b.history = Branching.fork(from)
-        }
-        val history = b.history ?: loadHistory("main").also { b.history = it }
-        val msg = Msg.user(if (first) Branching.framed(text, b.relation, b.parent.userText) else text, if (first) images else emptyList())
-        history += msg; db.chat().insertTurn(TurnRow(thread = thread, json = msg.toJson().toString())); b.line.snapshot = history.toList()
-        val ctx = branchCtx.getValue(b.item)
-        onRoute(route) { AgentLoop(provider, route?.model ?: settings.state.value.model, tools(turn = b.turn)).run(systemPrompt(b.userText), history, ctx,
-            onEvent = { e ->
-                when (e) {
-                    is AgentEvent.Thinking -> _status.value = _status.value.copy(working = true, label = if (e.step == 1) "Thinking" else "Working")
-                    is AgentEvent.Said -> say(e.text, b.turn)
-                    is AgentEvent.ToolStarted -> _status.value = _status.value.copy(label = labelFor(e.call.name))
-                    is AgentEvent.ToolFinished -> {}
-                }
-            },
-            onAppend = { m -> db.chat().insertTurn(TurnRow(thread = thread, json = m.toJson().toString())); b.line.snapshot = history.toList() },
-            incoming = { generateSequence { b.line.notes.poll() }.toList() }) }
-    }
-
-    private suspend fun branchSub(b: Branch, engine: SubscriptionEngine, text: String, images: List<String>, first: Boolean, parentSession: String?) {
-        val sys = systemPrompt(b.userText)
-        val url = mcp.url + "/b/${b.item}"
-        val canFork = engine.canFork && parentSession != null
-        val flow = when {
-            !first -> engine.turn(text, sys, b.line.session, url, settings.localToken(), images, role = "main")
-            canFork -> engine.forkTurn(Branching.framed(text, b.relation, b.parent.userText), sys, parentSession!!, url, settings.localToken(), images, role = "main")
-            // This engine can't fork (or the parent has no session yet): start fresh and hand it what the parent has been doing.
-            else -> engine.turn(Branching.handoff(b.parent.userText, recentChat()) + Branching.framed(text, b.relation, b.parent.userText), sys, null, url, settings.localToken(), images, role = "main")
-        }
-        val r = consumeSub(flow, engine, b.turn, resumed = false)
-        r.newSession?.let { b.line.session = it }
-        if (r.error != null && !r.ok) { b.outcome = "failed"; b.error = r.error }
-        // A correction takes over the main conversation: its session already holds everything the old line did.
-        if (r.ok && b.adopt && b.line.session != null) settings.setExtra("claude_session", b.line.session)
-    }
-
-    private suspend fun recentChat(): List<String> = db.chat().recentTalk(14).reversed()
-        .map { (if (it.kind == "user") "user: " else "you: ") + it.text.take(240) }
-
-    private fun endBranchTurn(b: Branch) {
-        activeLines.remove(b.line.id); lineEnded(b.line)
-        b.turns.decrementAndGet(); trySettle(b)
-    }
-
-    /** A branch is settled once its turn is over and none of its helpers still work: then it can fold back in. */
-    private fun trySettle(b: Branch) {
-        if (b.turns.get() != 0 || helperBranch.values.any { it == b.item }) return
-        if (branches.remove(b.item) == null) return
-        branchCtx.remove(b.item)
-        launchTurn {
-            db.chat().get(b.item)?.let { row -> db.chat().update(row.copy(meta = JSONObject(row.meta).put("state", b.outcome).apply {
-                b.error?.let { put("error", it) }; b.line.session?.let { put("session", it) }; if (b.adopt) put("adopt", true); put("endedAt", System.currentTimeMillis()) }.toString())) }
-            mergeBranches()
-        }
-    }
-
-    /**
-     * Fold finished branches back into the main line, in the order the user sent their messages, each as one labelled
-     * block, so the next turn sees everything the branches did and nothing is redone. Waits for the main line to be idle
-     * and stops at the first branch still working (so the order never jumps).
-     */
-    private suspend fun mergeBranches() = turnLock.withLock {
-        if (activeLines.isNotEmpty()) return@withLock
-        val rows = db.chat().all().first().filter { it.kind == "branch" }.sortedBy { JSONObject(it.meta).optLong("origin") }
-        val sub = settings.state.value.mode == PowerMode.SUBSCRIPTION && subscription?.ready == true
-        for (row in rows) {
-            val m = JSONObject(row.meta)
-            if (m.optBoolean("merged")) continue
-            if (m.optString("state") == "running") break
-            val state = m.optString("state")
-            val delta = db.chat().recentTurns("branch-${row.id}", 500).reversed().mapNotNull { runCatching { Msg.fromJson(JSONObject(it.json)) }.getOrNull() }
-            var (steps, said) = Branching.digest(delta)
-            if (delta.isEmpty()) {
-                val mine = db.chat().all().first().filter { JSONObject(it.meta).optLong("branch") == row.id }
-                steps = mine.filter { it.kind == "activity" }.map { it.text }
-                said = mine.filter { it.kind == "agent" }.map { it.text }
-            }
-            // An adopted correction already lives in the main session; everything else is written into the main line.
-            if (!(m.optBoolean("adopt") && sub && state == "done")) {
-                val note = Branching.mergeNote(row.id.toInt(), runCatching { Relation.valueOf(m.optString("relation").uppercase()) }.getOrDefault(Relation.PARALLEL),
-                    state, row.text, steps, said, m.optString("error").takeIf { it.isNotBlank() })
-                if (sub) pendingAdd(note) else db.chat().insertTurn(TurnRow(thread = "main", json = Msg.user(note).toJson().toString()))
-            }
-            db.chat().update(row.copy(meta = m.put("merged", true).put("mergedAt", System.currentTimeMillis()).toString()))
-            db.chat().clearTurns("branch-${row.id}")
-            unmerged.updateAndGet { (it - 1).coerceAtLeast(0) }
-        }
-    }
-
-    /** Notes for the main conversation that a harness session can't have written into it: carried in front of its next prompt. */
-    private val pendingLock = Any()
-    private fun pendingAdd(note: String) = synchronized(pendingLock) {
-        val a = org.json.JSONArray(settings.extra("branch_pending") ?: "[]"); a.put(note); settings.setExtra("branch_pending", a.toString())
-    }
-    private fun pendingPeek(): List<String> = synchronized(pendingLock) { org.json.JSONArray(settings.extra("branch_pending") ?: "[]").let { a -> (0 until a.length()).map { a.getString(it) } } }
-    private fun pendingDrop(n: Int) = synchronized(pendingLock) {
-        val a = org.json.JSONArray(settings.extra("branch_pending") ?: "[]"); val keep = org.json.JSONArray()
-        for (i in n until a.length()) keep.put(a.get(i)); settings.setExtra("branch_pending", if (keep.length() == 0) null else keep.toString())
-    }
-
-    private fun lineEnded(line: Line) {
-        val others = activeLines.values.any { it !== line }
-        _status.value = AgentStatus(working = others, label = if (others) _status.value.label else "", helpers = helpers.size)
+    /** The turn is over: the top bar goes quiet (helpers keep their own count). */
+    private fun turnOver() {
+        _status.value = AgentStatus(helpers = helpers.size)
     }
 
     /** A finished voice call goes into the agent's own history, so the chat carries on from it. */
@@ -946,13 +770,16 @@ class AgentRuntime(
     /** Wait until the main agent and every helper are done, including the turns their results start. */
     suspend fun awaitIdle() {
         while (true) {
-            val live = (turnJobs + helpers.values.map { it.job }).filter { !it.isCompleted }
+            val live = (admitJobs + turnJobs + helpers.values.map { it.job }).filter { !it.isCompleted }
             if (live.isEmpty()) return
             live.forEach { it.join() }
         }
     }
 
-    /** Stop everything: the main agent's turn and every helper. */
+    /**
+     * Stop everything: the main agent's turn and every helper. A message of his that no turn has read yet is not part of
+     * what he stopped (8 Dec 2026): it was never run, so it starts the next turn once the stopped one has wound down.
+     */
     fun stop() {
         remote?.let { it.stop(); return }
         turnJobs.forEach { it.cancel() }
@@ -961,6 +788,8 @@ class AgentRuntime(
         pending.values.forEach { it.cancel() }; pending.clear(); mainQuestions.clear()
         escalations.values.forEach { it.result.cancel() }; escalations.clear(); redirects.clear()
         _status.value = AgentStatus(helpers = helpers.size)
+        // The cancelled turns take nothing more from the queue (takeNotes checks), so what is in it now was never run.
+        if (mainLine.notes.isNotEmpty()) launchTurn { turnLock.withLock { runWaiting() } }
     }
 
     /** Stop one helper. False when it isn't running. */
@@ -1053,16 +882,16 @@ class AgentRuntime(
         }
     }
 
-    /** @param fromUser a message the user sent: it starts a fresh 5-step budget. A helper's result coming back doesn't. */
     /** Composio Connect's tools for this turn: loaded if missing (see ComposioConnect.ensureLoaded). */
     private suspend fun ensureAppTools() {
         val k = settings.composioKey()?.trim() ?: return
         if (settings.state.value.composioEnabled && com.past9.phoneaos.tools.ComposioConnect.isConsumerKey(k)) com.past9.phoneaos.tools.ComposioConnect.ensureLoaded(k)
     }
 
+    /** @param fromUser a message the user sent (false: helpers' results coming back). Every turn starts with its full 5 tool calls. */
     private suspend fun runTurn(userText: String, images: List<String> = emptyList(), fromUser: Boolean = true, replyTo: Long? = null) {
         ensureAppTools()
-        if (fromUser) { mainBudget.used = 0; mainLine.calls.used = 0 }
+        mainLine.calls.used = 0
         mainTurn.origin = replyTo; mainTurn.late = !fromUser
         mainTurn.lastSaid = null
         if (settings.state.value.mode == PowerMode.SUBSCRIPTION && subscription?.ready == true) return runSubscriptionTurn(userText, subscription!!, images)
@@ -1084,7 +913,7 @@ class AgentRuntime(
         }
         _status.value = _status.value.copy(working = true, label = "Thinking")
         phone.workStarted()
-        mainLine.job = kotlin.coroutines.coroutineContext[Job]; mainLine.supersededBy = null
+        mainLine.job = kotlin.coroutines.coroutineContext[Job]; mainLine.quietStop = false
         val history = loadHistory("main")
         val first = Msg.user(userText, images)
         history += first; db.chat().insertTurn(TurnRow(thread = "main", json = first.toJson().toString()))
@@ -1102,17 +931,22 @@ class AgentRuntime(
                     }
                 },
                 onAppend = { m -> db.chat().insertTurn(TurnRow(thread = "main", json = m.toJson().toString())); mainLine.snapshot = history.toList() },
-                incoming = { generateSequence { mainLine.notes.poll() }.toList() }) }
+                // His messages sent meanwhile join this turn before its next step, written into the saved transcript too.
+                incoming = { takeNotes() }, frame = { it },
+                onIncoming = { m, replaced ->
+                    if (replaced) db.chat().replaceLastTurn("main", m.toJson().toString()) else db.chat().insertTurn(TurnRow(thread = "main", json = m.toJson().toString()))
+                    mainLine.snapshot = history.toList()
+                }) }
         } catch (e: CancellationException) {
-            // A correction closed this line: its work is kept, and the branch that replaced it carries on. That isn't "Stopped".
-            if (mainLine.supersededBy == null) db.chat().insert(ChatItem(kind = "notice", text = context.getString(com.past9.phoneaos.R.string.rt_stopped)))
+            // A new chat closed this turn: no "Stopped" line in the chat that just opened clean.
+            if (!mainLine.quietStop) db.chat().insert(ChatItem(kind = "notice", text = context.getString(com.past9.phoneaos.R.string.rt_stopped)))
         } catch (e: Exception) {
             // It failed while nobody was watching: the failure IS what this turn has to tell them (issue #15).
             val why = friendlyError(e)
             mainTurn.lastSaid = why
             db.chat().insert(ChatItem(kind = "notice", text = why, meta = JSONObject().put("error", true).toString()))
         } finally {
-            lineEnded(mainLine)
+            turnOver()
             turnEnded(mainTurn)
             phone.workFinished()
         }
@@ -1121,8 +955,7 @@ class AgentRuntime(
     /** The main agent said something: into the chat, quoting what it answers. "HOLD" means it chose to say nothing yet. */
     private suspend fun say(text: String, turn: Turn = mainTurn) {
         if (isHold(text)) return
-        // What this turn has to tell the user when it ends (issue #15). Any line's turn: a side thread's answer is as
-        // much an answer as the main chat's.
+        // What this turn has to tell the user when it ends (issue #15).
         if (text.isNotBlank()) turn.lastSaid = text
         db.chat().insert(ChatItem(kind = "agent", text = text, meta = JSONObject().apply { replyMeta(turn, this) }.toString()))
     }
@@ -1137,19 +970,18 @@ class AgentRuntime(
         phone.replyPosted(reply, internal = turn.late)
     }
 
-    /** What a reply carries so the chat can quote what it answers (and mark it as a branch's). */
+    /** What a reply carries so the chat can quote what it answers. */
     private fun replyMeta(turn: Turn, m: JSONObject) {
         turn.origin?.let { m.put("replyTo", it); if (turn.late) m.put("late", true) }
-        turn.branchItem?.let { m.put("branch", it) }
     }
 
     /** What one run of the harness came to. */
     private class SubResult { var newSession: String? = null; var ok = false; var retry = false; var error: String? = null }
 
-    /** Stream a harness turn into the chat, for the main line or a branch (`turn` says whose replies and steps these are). */
+    /** Stream a harness turn into the chat (`turn` says whose replies and steps these are). */
     private suspend fun consumeSub(flow: kotlinx.coroutines.flow.Flow<JSONObject>, engine: SubscriptionEngine, turn: Turn, resumed: Boolean): SubResult {
         val r = SubResult()
-        val tag = { m: JSONObject -> turn.branchItem?.let { m.put("branch", it) }; m }
+        val tag = { m: JSONObject -> m }
         flow.collect { e ->
             when (e.optString("type")) {
                 "session" -> { r.newSession = e.optString("id"); turn.line.session = r.newSession }
@@ -1192,29 +1024,27 @@ class AgentRuntime(
 
     private suspend fun runSubscriptionTurn(userText: String, engine: SubscriptionEngine, images: List<String> = emptyList()) {
         _status.value = _status.value.copy(working = true, label = "Thinking"); phone.workStarted()
-        mainLine.job = kotlin.coroutines.coroutineContext[Job]; mainLine.supersededBy = null
+        mainLine.job = kotlin.coroutines.coroutineContext[Job]; mainLine.quietStop = false
         mainTurn.lastSaid = null
+        // His messages sent meanwhile ride on the next tool result (carryNotes): the harness takes one prompt per turn.
+        mainLine.harness = true
         try {
             var resume = settings.extra("claude_session")
             for (attempt in 1..2) {
                 mainLine.session = resume
-                // What finished branches did, written in front of this prompt (a harness session can't be edited from outside).
-                val merged = pendingPeek()
-                val prompt = if (merged.isEmpty()) userText else merged.joinToString("\n\n") + "\n\n" + userText
-                val r = consumeSub(engine.turn(prompt, systemPrompt(userText), resume, mcp.url, settings.localToken(), images, role = "main"), engine, mainTurn, resumed = resume != null)
+                val r = consumeSub(engine.turn(userText, systemPrompt(userText), resume, mcp.url, settings.localToken(), images, role = "main"), engine, mainTurn, resumed = resume != null)
                 // Only remember a conversation that actually worked, so a failed first turn can't poison the next.
                 if (r.ok && r.newSession != null) settings.setExtra("claude_session", r.newSession)
-                if (r.ok) pendingDrop(merged.size)
                 if (r.retry && attempt == 1) { settings.setExtra("claude_session", null); resume = null; continue }
                 break
             }
         } catch (e: CancellationException) {
-            if (mainLine.supersededBy == null) db.chat().insert(ChatItem(kind = "notice", text = context.getString(com.past9.phoneaos.R.string.rt_stopped)))
+            if (!mainLine.quietStop) db.chat().insert(ChatItem(kind = "notice", text = context.getString(com.past9.phoneaos.R.string.rt_stopped)))
         } catch (e: Exception) {
             val why = friendlyError(e)
             mainTurn.lastSaid = why
             db.chat().insert(ChatItem(kind = "notice", text = why, meta = JSONObject().put("error", true).toString()))
-        } finally { lineEnded(mainLine); turnEnded(mainTurn); phone.workFinished() }
+        } finally { mainLine.harness = false; turnOver(); turnEnded(mainTurn); phone.workFinished() }
     }
 
     /** "API Error: 400 {...claude_code_version_too_old...}" -> a line the user can act on. */
@@ -1243,8 +1073,12 @@ class AgentRuntime(
         return listOf(com.past9.phoneaos.data.HelperModel(id, id.ifBlank { "Same as you" }.substringAfterLast('/')))
     }
 
-    /** Set a helper going in the background and return its id at once. */
-    private suspend fun startHelper(task: String, label: String, wanted: String? = null, profileName: String? = null, batch: String? = null, pinnedName: String? = null, turn: Turn = mainTurn): Long {
+    /**
+     * Set a helper going in the background and return its id at once.
+     * @param fork start it with the main conversation so far instead of only the brief (rarely worth it: see [forkContext]).
+     */
+    private suspend fun startHelper(task: String, label: String, wanted: String? = null, profileName: String? = null, batch: String? = null, pinnedName: String? = null, turn: Turn = mainTurn,
+                                    fork: Boolean = false): Long {
         // A pinned agent: the same identity and context, handed a new job.
         val pin = pinnedName?.trim()?.takeIf { it.isNotEmpty() }?.let { w -> pins.find(w) ?: error("No pinned agent called \"$w\". Pinned: ${pins.agents.value.joinToString { it.name }.ifBlank { "none" }}.") }
         if (pin != null && helpers.containsKey(pin.lastHelper)) error("${pin.name} is already on a job (#${pin.lastHelper}). Wait for it, or start a fresh helper.")
@@ -1262,14 +1096,19 @@ class AgentRuntime(
         val model = pick?.id?.ifBlank { null } ?: pin?.model?.ifBlank { null } ?: (pick ?: roster.first()).id.ifBlank { if (sub != null) st.subModel else st.model }
         val itemId = db.chat().insert(ChatItem(kind = "helper", text = task, meta = JSONObject().put("label", label).put("state", "working")
             .put("startedAt", System.currentTimeMillis()).put("model", model).apply {
-                put("profile", profile.name).put("profileColor", profile.color); turn.origin?.let { put("origin", it) }; turn.branchItem?.let { put("branch", it) }; batch?.let { put("batch", it) }
+                put("profile", profile.name).put("profileColor", profile.color); turn.origin?.let { put("origin", it) }; batch?.let { put("batch", it) }
+                if (fork && pin == null) put("fork", true)
                 pin?.let { put("pinned", it.id).put("pinnedName", it.name) }
             }.toString()))
         helperProfile[itemId] = profile.id
         batteryHint()
-        turn.branchItem?.let { helperBranch[itemId] = it }
         if (profile.browser.isNotBlank()) com.past9.phoneaos.tools.BrowserTool.lastProfile["helper-$itemId"] = profile.browser
         batch?.let { helperBatch[itemId] = it }
+        if (pin == null && fork) {
+            val (history, prompt) = forkContext(itemId, task, sub)
+            launchHelper(itemId, label, history, prompt, null, provider, sub, model, brief = task)
+            return itemId
+        }
         if (pin == null) { launchHelper(itemId, label, mutableListOf(Msg.user(task)), task, null, provider, sub, model); return itemId }
         val job = "[A new job from the main agent. You are ${pin.name}; your earlier work is above, so use what you learned.]\n$task"
         val history = pins.loadHistory(pin.id).also { com.past9.phoneaos.data.PinnedAgentStore.appendUser(it, job) }
@@ -1277,6 +1116,31 @@ class AgentRuntime(
         pin.session?.let { helperSession[itemId] = it }
         launchHelper(itemId, label, history, job, pin.session, provider, sub, model, brief = task)
         return itemId
+    }
+
+    /** Helper id -> the main harness session it starts as a copy of (a fork helper on Claude): read once, at its first run. */
+    private val helperForkFrom = ConcurrentHashMap<Long, String>()
+
+    /**
+     * What a FORK helper starts with: the main agent's conversation so far, then its brief. Allowed but discouraged (Ayanda,
+     * 8 Dec 2026): it carries the whole context, which costs far more than a brief. API mode copies the main transcript as
+     * it stands (an unfinished tool call, such as this very delegate, closed off). On Claude the main session is forked by
+     * the harness (forkSession: the original is untouched); an engine that cannot fork gets the recent chat as text.
+     */
+    private suspend fun forkContext(itemId: Long, task: String, sub: SubscriptionEngine?): Pair<MutableList<Msg>, String> {
+        val framed = "$FORKED_BRIEF\n\n$task"
+        if (sub != null) {
+            val parent = mainLine.session ?: settings.extra("claude_session")
+            if (sub.canFork && parent != null) { helperForkFrom[itemId] = parent; return mutableListOf(Msg.user(task)) to framed }
+            val recent = db.chat().recentTalk(20).reversed().joinToString("\n") { (if (it.kind == "user") "user: " else "main agent: ") + it.text.take(400) }
+            val handed = "[The main conversation so far, handed over as text because this engine can't copy a session:\n$recent]\n\n$framed"
+            return mutableListOf(Msg.user(handed)) to handed
+        }
+        val history = forkHistory(mainLine.snapshot.ifEmpty { loadHistory("main") })
+        // The brief rides in the last user message when there is one (after the closed-off results), so turns still alternate.
+        val last = history.lastOrNull()
+        if (last != null && last.role == Role.USER) history[history.lastIndex] = Msg(Role.USER, last.blocks + Block.Text(framed)) else history += Msg.user(framed)
+        return history to framed
     }
 
     /** @param brief this job's brief (a pinned agent's history starts with an older one). */
@@ -1501,8 +1365,6 @@ class AgentRuntime(
                 var pushes = 0
                 setHelperMeta(itemId) { pushes = it.optInt("pushes"); it.put("state", state).put("result", result.take(6000)).put("endedAt", System.currentTimeMillis()).remove("now") }
                 helpers.remove(itemId); helperCtx.remove(itemId); refreshHelpers()
-                // A helper a branch started reports back to THAT branch, not the main line.
-                val branchId = helperBranch[itemId]
                 // Anything sent in that it never got to read goes into its conversation for a push later.
                 steerInbox.remove(itemId)?.let { q -> generateSequence { q.poll() }.toList() }?.takeIf { it.isNotEmpty() && sub == null }
                     ?.let { history += Msg.user(it.joinToString("\n\n") { m -> "[The main agent, while you worked] $m" }) }
@@ -1511,7 +1373,7 @@ class AgentRuntime(
                 phone.workFinished()
                 // The main agent hears back unless the user stopped it (then there is nothing to report).
                 if (state == "stopped") helperBatch.remove(itemId)?.let { b -> if (helperBatch.values.none { it == b }) batchResults.remove(b)?.takeIf { it.isNotEmpty() }?.let { all ->
-                    deliverFor(branchId, "[Helpers finished: the rest of the group was stopped. Give the user ONE packed answer from these.]\n\n" + all.joinToString("\n\n") { it.second }, null) } }
+                    deliver("[Helpers finished: the rest of the group was stopped. Give the user ONE packed answer from these.]\n\n" + all.joinToString("\n\n") { it.second }, null) } }
                 if (state != "stopped") {
                     val chore = handsBack.containsMatchIn(result.take(3_000))
                     val nudge = if (chore && state == "done" && pushes < 2)
@@ -1525,17 +1387,16 @@ class AgentRuntime(
                     val note = "[Helper #$itemId \"$label\" ${if (state == "done") "finished" else "failed"}${if (pushes > 0) " (after $pushes push${if (pushes > 1) "es" else ""})" else ""}]\n${result.take(12_000).ifBlank { "(no result text)" }}$nudge$keep"
                     val origin = runCatching { JSONObject(db.chat().get(itemId)?.meta ?: "{}").optLong("origin").takeIf { it > 0 } }.getOrNull()
                     val batch = helperBatch.remove(itemId)
-                    if (batch == null) deliverFor(branchId, note, origin)
+                    if (batch == null) deliver(note, origin)
                     else {
                         // Part of one answer: hold it until every helper in the group is done, then hand them over together.
                         batchResults.getOrPut(batch) { java.util.concurrent.ConcurrentLinkedQueue() }.add(itemId to note)
                         if (helperBatch.values.none { it == batch }) batchResults.remove(batch)?.let { all ->
-                            deliverFor(branchId, "[Helpers finished: all ${all.size} you started together are done. Give the user ONE packed answer.]\n\n" + all.joinToString("\n\n") { it.second }, origin)
+                            deliver("[Helpers finished: all ${all.size} you started together are done. Give the user ONE packed answer.]\n\n" + all.joinToString("\n\n") { it.second }, origin)
                         }
                     }
                 }
-                // Only now is the helper done with its branch (a result handed back already counts as a running turn there).
-                helperBranch.remove(itemId); branchId?.let { id -> branches[id]?.let { trySettle(it) } }
+                helperForkFrom.remove(itemId)
             }
         }
     }
@@ -1543,7 +1404,11 @@ class AgentRuntime(
     /** A helper on the user's subscription: the same harness, our worker tools over MCP. */
     private suspend fun runSubHelper(itemId: Long, prompt: String, sys: String, resume: String?, engine: SubscriptionEngine, model: String): String {
         var last = ""; var error: String? = null; var ok = false
-        engine.turn(prompt, sys, resume, mcp.url + "/h/$itemId", settings.localToken(), emptyList(), model.ifBlank { null }, role = "helper").collect { e ->
+        // A fork helper's first run starts as a copy of the main session (helperForkFrom); every later run resumes its own.
+        val parent = helperForkFrom.remove(itemId)
+        val flow = if (parent != null && resume == null) engine.forkTurn(prompt, sys, parent, mcp.url + "/h/$itemId", settings.localToken(), emptyList(), model.ifBlank { null }, role = "helper")
+            else engine.turn(prompt, sys, resume, mcp.url + "/h/$itemId", settings.localToken(), emptyList(), model.ifBlank { null }, role = "helper")
+        flow.collect { e ->
             when (e.optString("type")) {
                 "session" -> e.optString("id").takeIf { it.isNotBlank() }?.let { helperSession[itemId] = it; setHelperMeta(itemId) { m -> m.put("session", it) } }
                 "text" -> e.optString("text").takeIf { it.isNotBlank() }?.let { last = it }
@@ -1669,8 +1534,8 @@ class AgentRuntime(
             return AgentLoop(provider, settings.state.value.model, tools, maxSteps = 40).run(sys, mutableListOf(Msg.user(prompt)), QuietContext())
         }
         val engine = subscription?.takeIf { settings.state.value.mode == PowerMode.SUBSCRIPTION && it.ready } ?: return null
-        // The night run only writes notes: spend the action budget so the main route's action tools refuse.
-        mainBudget.used = mainBudget.max
+        // The night run only writes notes: spend the main agent's calls so every tool on the main route refuses.
+        mainLine.calls.used = mainLine.calls.max
         var last = ""
         engine.turn(prompt + "\n\nDon't use any tools for this; just reply.", sys, null, mcp.url, settings.localToken()).collect { e -> if (e.optString("type") == "text") last = e.optString("text") }
         return last.ifBlank { null }
@@ -1707,31 +1572,45 @@ class AgentRuntime(
     fun clearConversation() = scope.launch { clearChat() }
 
     /**
-     * The clear itself: the computer's chat, then this phone's copy, then a line when only half of it could happen.
+     * The clear itself: this phone's copy, then the computer's chat, then a line when only half of it could happen.
      * The ask never throws out of here: a link that is down still clears the phone, and says which half it could not do.
+     *
+     * The phone's copy goes FIRST (8 Dec 2026): New chat opens the chat at once, and the computer can take up to 20 s to
+     * answer, all that time showing the old conversation. Anything the computer sends of the old chat meanwhile is older
+     * than its divider, so the divider takes it off again (RemoteRows.closedByNewChat); a computer that could not be asked
+     * keeps its chat, and the line below says so.
      */
     internal suspend fun clearChat() {
-        val outcome = runCatching { newChatOnComputer("main") }.getOrElse { NewChatOutcome.of(it) }
         clearLocalChat()
+        _chatEpoch.value = _chatEpoch.value + 1
+        val outcome = runCatching { newChatOnComputer("main") }.getOrElse { NewChatOutcome.of(it) }
         clearNotice(outcome, context)?.let { line -> db.chat().insert(ChatItem(kind = "notice", text = line)) }
     }
 
-    /** What the phone itself keeps: the rows, both threads' turns, and every id a turn picks up from. */
+    private val _chatEpoch = MutableStateFlow(0)
+    /** Goes up at every New chat: the chat screen starts over from it, with nothing of the old chat's place or "new" divider. */
+    val chatEpoch: StateFlow<Int> = _chatEpoch
+
+    /**
+     * What the phone itself keeps: the rows, the transcript, and every id a turn picks up from. A main turn still running
+     * is ended quietly first, with anything he had queued, or it would carry on writing the old conversation into the new
+     * chat. Helpers keep going: their results land in the new chat. (Old branch transcripts and notes are swept too.)
+     */
     private suspend fun clearLocalChat() {
+        mainLine.notes.clear()
+        mainLine.job?.takeIf { it.isActive }?.let { j -> mainLine.quietStop = true; j.cancel(); kotlinx.coroutines.withTimeoutOrNull(5_000) { j.join() } }
         db.chat().clear(); db.chat().clearTurns("main"); db.chat().clearBranchTurns()
         settings.setExtra("claude_session", null); settings.setExtra("conversation_id", null); settings.setExtra("branch_pending", null)
-        unmerged.set(0)
+        mainLine.session = null; mainLine.snapshot = emptyList()
     }
 
     // ---- tool context -----------------------------------------------------------------------
 
     private inner class ChatContext(override val agentLabel: String, private val interactive: Boolean, private val parentAsk: ToolContext? = null, private val helperItem: Long? = null,
-                                    /** The branch this agent is, when it is one: its steps and questions are tagged so they fold into that branch. */
-                                    private val branchItem: Long? = null,
                                     /** What the user sees as this agent's name ("Uber to airport"). */
                                     private val display: String = agentLabel) : ToolContext {
         override suspend fun activity(text: String, meta: JSONObject): Long =
-            db.chat().insert(ChatItem(kind = "activity", text = text, meta = meta.put("by", display).apply { helperItem?.let { put("helper", it) }; branchItem?.let { put("branch", it) } }.toString()))
+            db.chat().insert(ChatItem(kind = "activity", text = text, meta = meta.put("by", display).apply { helperItem?.let { put("helper", it) } }.toString()))
         override suspend fun updateActivity(id: Long, text: String, meta: JSONObject) {
             db.chat().get(id)?.let { old -> db.chat().update(old.copy(text = text, meta = JSONObject(old.meta).also { m -> meta.keys().forEach { k -> m.put(k, meta.get(k)) } }.toString())) }
         }
@@ -1746,7 +1625,7 @@ class AgentRuntime(
         suspend fun askUser(question: String, asked: List<String>, why: String?): String? {
             val options = AskOptions.withNo(asked)
             val id = db.chat().insert(ChatItem(kind = "question", text = question, meta = JSONObject().put("options", org.json.JSONArray(options))
-                .apply { helperItem?.let { put("helper", it).put("by", display) }; why?.let { put("why", it).put("whyBy", agentName()) }; branchItem?.let { put("branch", it) } }.toString()))
+                .apply { helperItem?.let { put("helper", it).put("by", display) }; why?.let { put("why", it).put("whyBy", agentName()) } }.toString()))
             val d = CompletableDeferred<String>(); pending[id] = d
             if (helperItem == null) mainQuestions += id
             val prev = _status.value; if (helperItem == null) _status.value = prev.copy(label = "Waiting for you")
@@ -1760,7 +1639,12 @@ class AgentRuntime(
             }
             return try { d.await() } finally { mainQuestions.remove(id); if (helperItem == null) _status.value = prev.copy(helpers = helpers.size) }
         }
-        override suspend fun notify(title: String, body: String) = phone.notify(title, body)
+        override suspend fun notify(title: String, body: String) {
+            // The chat is the record (7 Dec 2026): the note is a message in the chat, and only then a notification,
+            // so a notification can never be the only copy of something the agent told him.
+            val row = NoteRows.write(db, title, body)
+            if (row == null) phone.notify(title, body) else phone.notifyAt(title, body, row)
+        }
     }
 
     // Last, so every field above exists before the first coroutine runs. A fresh process has no live helpers:
@@ -1837,6 +1721,29 @@ class AgentRuntime(
     companion object {
         /** How many times a cut-off helper is picked up again before it is called failed. */
         const val MAX_RESUMES = 2
+
+        /** The main agent's hard ceiling of tool calls per turn (8 Dec 2026, Ayanda); past it, it must hand work to helpers. */
+        const val MAIN_TOOL_CALLS = 5
+        /** The tools the main agent hands work off with: they never count against [MAIN_TOOL_CALLS] and are never refused. */
+        val HANDOFF_TOOLS = setOf("delegate", "helper_steer", "helper_push", "helper_stop", "helpers_status", "escalation_triage")
+        /** What a message of his sent while a turn was running is marked with when it reaches that turn. */
+        const val WHILE_WORKING = "[The user wrote this while you were working]"
+        /** The head of a fork helper's brief, after the copied conversation. */
+        const val FORKED_BRIEF = "[You are a helper the main agent started with its whole conversation above, so you know everything said so far. " +
+            "You are NOT the main agent: don't talk to the user. Do only this job with your tools, then reply with ONLY the result for the main agent.]"
+
+        /** The refusal past the ceiling: it says what to do instead. */
+        fun capRefusal(max: Int) = "Tool limit: you have used your $max tool calls for this turn, and that is a hard limit, so this call did not run. " +
+            "Don't try another tool. Hand the rest to a helper with delegate (put what you found so far in the brief), then tell the user in one short line."
+
+        /** A copy of a running transcript to start from: an unfinished tool call is closed off, so the copy is a valid history. */
+        fun forkHistory(live: List<Msg>): MutableList<Msg> {
+            val out = live.toMutableList()
+            val last = out.lastOrNull()
+            if (last != null && last.role == Role.ASSISTANT && last.toolCalls.isNotEmpty())
+                out += Msg(Role.USER, last.toolCalls.map { Block.ToolResult(it.id, "(Still running in the main conversation when you were started.)", false) })
+            return Repair.repair(out)
+        }
         /** Marks a redirect as "sent back" (vs. "answered for the user") on its way to the helper's tool result. */
         private const val PUSHED = "\u0000pushed:"
 

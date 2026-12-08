@@ -29,9 +29,7 @@
     <string name="main_voice_preview_anon">Molo, yile ndlela endivakala ngayo.</string>
     <string name="rt_add_key">Yongeza isitshixo se-API kwi-Useto ukuze ndiqale ukusebenza.</string>
     <string name="rt_battery_tip">Icebiso: abancedisi baqhubeka besebenza i-app ivaliwe, kodwa ezinye iifowuni (ngakumbi i-Samsung) zimisa ii-app zasemva ukonga ibhetri. Vula Useto uze ucofe u-“Battery: unrestricted” ukuze bangamiswa.</string>
-    <string name="rt_branch_failed">Umsonto osecaleni (\"%1$s\") awuphumelelanga: %2$s</string>
     <string name="rt_done">Kugqityiwe</string>
-    <string name="rt_interrupted_by_close">Bendiphakathi ndisenza \"%1$s\" xa i-app ivaliwe. Ndixelele ukuba ndiqhubeke ndiya kuqhubeka.</string>
     <string name="rt_not_claude_access">Oko akusosiqinisekiso se-Claude. Siqala nge-sk-ant-. Sebenzisa u-Ngena nge-Claude endaweni yoko.</string>
     <string name="rt_note_installed">Kufakiwe · ngena nge-%1$s</string>
     <string name="rt_note_no_pack">Ipakethe yexesha lokusebenza ye-%1$s ayikho kule nguqulelo</string>

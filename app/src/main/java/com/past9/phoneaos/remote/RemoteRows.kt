@@ -75,6 +75,25 @@ object RemoteRows {
     }
 
     /**
+     * A NEWER New chat divider has reached the phone: is this row of the phone's own table one it closed?
+     *
+     * Two clocks are in that table and they are never compared with each other (8 Dec 2026): a phone running behind the
+     * computer used to delete the message he had just sent in the new chat, and one running ahead kept old rows, so New
+     * chat did not open clean. A row mirrored from the computer carries the computer's time, so it is closed when it is
+     * older than the divider ([divider], the computer's clock). A row the phone wrote itself (a notice, a received file's
+     * card, his message still on its way, which carries "pending") carries the phone's time, so it is closed when the phone
+     * wrote it before it saw the divider ([seenAt], the phone's clock). A card still waiting on him is never closed; the
+     * divider row itself is the line the new chat opens at.
+     */
+    fun closedByNewChat(item: ChatItem, divider: Long, seenAt: Long): Boolean {
+        val m = runCatching { JSONObject(item.meta.ifBlank { "{}" }) }.getOrNull() ?: JSONObject()
+        if (m.optBoolean("divider")) return false
+        if ((item.kind == "question" || item.kind == "approval") && !m.has("answer")) return false
+        val mirrored = m.optString("rid").isNotEmpty() && !m.optBoolean("pending")
+        return if (mirrored) item.createdAt < divider else item.createdAt < seenAt
+    }
+
+    /**
      * One of the computer's chats as the phone should show it: its newest New chat onward, plus any card still waiting
      * on the person, however old (a question must never be cleared out from under them). A chat on the computer is not
      * deleted by a clear, only closed with a divider, so a window that reads the rows themselves (a project chat) has
@@ -105,8 +124,7 @@ object RemoteRows {
      * until a slow or frozen computer answered). It carries the id the computer will give the row, so when the real
      * row arrives it lands on this one and replaces it: no second copy, no clock deciding where it goes.
      */
-    fun sentEcho(sendId: String, words: String, at: Long, ids: RemoteIds): ChatItem =
-        ChatItem(ids.local(sentRowId(sendId), at), "user", words, JSONObject().put("pending", true).put("rid", sentRowId(sendId)).toString(), at)
+    fun sentEcho(sendId: String, words: String, at: Long, ids: RemoteIds): ChatItem = Outbox.echo(sendId, words, at, emptyList(), emptyList(), null, ids)
 
     /** How far back a row arriving live can be and still count as new (a sender clock this far off still sorts right). */
     const val LIVE_SKEW_MS = 6L * 3_600_000L

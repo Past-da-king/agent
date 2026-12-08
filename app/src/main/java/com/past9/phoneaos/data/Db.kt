@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.Flow
 @Entity(tableName = "chat_items")
 data class ChatItem(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    /** user | agent | activity | helper | question | notice | branch */
+    /** user | agent | activity | helper | question | notice (and "branch", from old builds: still loaded, never drawn) */
     val kind: String,
     val text: String,
     /** Free JSON: tool name, status, options, chosen answer... */
@@ -136,6 +136,8 @@ interface ChatDao {
 
     @Query("SELECT * FROM turns WHERE thread = :thread ORDER BY id DESC LIMIT :limit") suspend fun recentTurns(thread: String, limit: Int): List<TurnRow>
     @Insert suspend fun insertTurn(t: TurnRow): Long
+    /** The newest message of a thread, grown in place (a note he sent mid-turn joins the message it rode in on). */
+    @Query("UPDATE turns SET json = :json WHERE id = (SELECT MAX(id) FROM turns WHERE thread = :thread)") suspend fun replaceLastTurn(thread: String, json: String)
     @Query("DELETE FROM turns WHERE thread = :thread") suspend fun clearTurns(thread: String)
     @Query("DELETE FROM turns WHERE thread LIKE 'branch-%'") suspend fun clearBranchTurns()
 }

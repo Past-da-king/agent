@@ -44,7 +44,11 @@ class RemoteReplyNotificationTest {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         db = AppDb.inMemory(app)
         session = RemoteSession(app, Link("mesh-1", "dev-1", "pass", "Desk", emptyList(), 0), db)
+        // A finished turn waits this long for its reply rows (20 s on a phone); short here, the rows are already in.
+        session.replyWaitMs = 300
     }
+
+    @org.junit.After fun tearDown() { session.close() }
 
     private fun reply(): Notification? = shadowOf(nm).getNotification(AndroidPhone.NID_REPLY)
     private fun said(n: Notification) = n.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()

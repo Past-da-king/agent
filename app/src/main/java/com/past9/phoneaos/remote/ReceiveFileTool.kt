@@ -38,6 +38,20 @@ class ReceiveFileTool(private val context: Context) : Tool {
             if (input.has("name")) input.getString("name") else null,
             if (input.has("size")) input.getLong("size") else null,
             if (input.has("sha256")) input.getString("sha256") else null)
+        // Only when this chunk finished the file: a repeat of the last chunk (its answer was lost) reports "received"
+        // again without a name, and must not put a second card in the chat.
+        if (result.status == "received" && result.name != null) {
+            // The same card the chat draws for any file handed over (7 Dec 2026): a file that only lands in
+            // Downloads is a file he never sees.
+            runCatching {
+                val name = result.name ?: input.optString("name").ifBlank { "file" }
+                val source = File(context.filesDir, "received/" + name.replace(Regex("[\\\\/]"), "_"))
+                val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
+                // Into the chat he is looking at: the linked computer's copy while linked (8 Dec 2026: the card went into
+                // the phone's own database, which the chat does not show while the phone is linked).
+                if (source.exists()) FileCards.added(RemoteHub.session.value?.db ?: App.graph(context).db, source, name, mime, "")
+            }
+        }
         return JSONObject().put("status", result.status).put("bytes", result.bytes)
             .apply { result.path?.let { put("path", it) }; result.nextIndex?.let { put("nextIndex", it) } }.toString()
     }
@@ -62,6 +76,7 @@ class ReceiveFileTool(private val context: Context) : Tool {
             file.inputStream().use { input -> target.outputStream().use { input.copyTo(it) } }
             FileProvider.getUriForFile(context, "${context.packageName}.files", target)
         }
+        runCatching { FileCards.copy(context, name, file) }
         val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         val pi = PendingIntent.getActivity(context, uri.hashCode(), view, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notice = NotificationCompat.Builder(context, AndroidPhone.CH_MESSAGES)

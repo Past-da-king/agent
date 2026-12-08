@@ -33,14 +33,25 @@ class AndroidPhone(private val context: Context) : PhoneBridge {
         nm.createNotificationChannel(NotificationChannel(CH_WORK, context.getString(R.string.svc_work_channel), NotificationManager.IMPORTANCE_MIN))
     }
 
-    override fun notify(title: String, body: String, questionItemId: Long?, options: List<String>) {
+    override fun notify(title: String, body: String, questionItemId: Long?, options: List<String>) =
+        post(title, body, questionItemId, options, noteItem = null)
+
+    /** A note whose chat row is [item]: tapping it opens the chat at that row (7 Dec 2026). */
+    override fun notifyAt(title: String, body: String, item: Long) = post(title, body, null, emptyList(), noteItem = item)
+
+    private fun post(title: String, body: String, questionItemId: Long?, options: List<String>, noteItem: Long?) {
         // A notification can't draw cards: show what they are about instead of their code.
         // Never an empty notification: a body that comes to nothing is replaced by the title.
         val shown = com.past9.phoneaos.ui.openui.OpenUiLang.plainText(body).ifBlank { title }
         if (shown.isBlank()) return
         // A note the agent sent (not a question: those are asks): kept a few hours so the assistant can say what it just told him.
         if (questionItemId == null) com.past9.phoneaos.assist.NotifyLog.record(context, title, shown)
-        val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
+        // A note is a message in the chat (7 Dec 2026): tapping it opens the conversation, at the very row when the
+        // agent's note is in the chat, never just the app.
+        val open = PendingIntent.getActivity(context, 0,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("open", "chat")
+                .apply { if (noteItem != null) putExtra("item", noteItem) },
+            PendingIntent.FLAG_IMMUTABLE)
         val st = App.graph(context).settings.state.value
         val agent = Identity.publishAgentShortcut(context, st.agentName, st.mascot, st.accent)
         val me = androidx.core.app.Person.Builder().setName(st.userName.ifBlank { context.getString(R.string.svc_you) }).setKey("me").build()
@@ -49,7 +60,11 @@ class AndroidPhone(private val context: Context) : PhoneBridge {
             .setColor(tint(st.accent))
             .setContentText(shown).setStyle(style).setShortcutId("agent").setLargeIcon(Identity.avatar(context, st.mascot, st.accent, 192))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE).setAutoCancel(true).setContentIntent(open)
-        val nid = questionItemId?.toInt() ?: (System.currentTimeMillis() % 100000).toInt()
+        val nid = when {
+            questionItemId != null -> questionItemId.toInt()
+            noteItem != null -> (100_000 + (noteItem % 90_000)).toInt()
+            else -> (System.currentTimeMillis() % 100000).toInt()
+        }
         if (questionItemId != null) com.past9.phoneaos.agent.AskOptions.fit(options, 3).forEachIndexed { i, opt ->
             val pi = PendingIntent.getBroadcast(context, nid * 10 + i,
                 Intent(context, AnswerReceiver::class.java).putExtra("item", questionItemId).putExtra("option", opt).putExtra("nid", nid), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

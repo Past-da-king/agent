@@ -10,7 +10,19 @@ class PlaybackMix(private val cap: Int = 384_000) {
     private var start = 0
     private var size = 0
 
+    /**
+     * True when this piece of the capture is the agent's OWN voice (see [EchoGuard]). A capture should never hand us our
+     * own voice (it is declared as the assistant, which is not captured), but on a phone whose audio path folds the
+     * output back in it does, and the model then hears itself as "what was playing" and answers itself.
+     */
+    @Volatile var ownEcho: ((ByteArray, Int) -> Boolean)? = null
+
+    /** Pieces the capture offered that were our own voice and were not kept: for the logs and the regression tests. */
+    var dropped = 0
+        private set
+
     @Synchronized fun offer(pcm: ByteArray, n: Int) {
+        if (ownEcho?.invoke(pcm, n) == true) { dropped++; return }
         var i = 0
         while (i < n) {
             buf[(start + size) % cap] = pcm[i++]

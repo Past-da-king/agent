@@ -166,21 +166,6 @@
     <string name="chat_idea_week">ਮੇਰੇ ਹਫ਼ਤੇ ਦੀ ਯੋਜਨਾ ਬਣਾਓ: ਕੀ ਖੁੱਲ੍ਹਾ ਹੈ ਅਤੇ ਕੀ ਬਕਾਇਆ ਹੈ</string>
     <string name="chat_idea_news">ਹਰ ਸਵੇਰ 7 ਵਜੇ ਮੇਰੇ ਲਈ ਜ਼ਰੂਰੀ ਖ਼ਬਰਾਂ ਦਿਓ</string>
     <string name="chat_idea_flights">ਯਾਦ ਰੱਖੋ ਕਿ ਮੈਨੂੰ ਵਿੰਡੋ ਸੀਟ ਪਸੰਦ ਹੈ ਅਤੇ ਰਾਤ ਦੀਆਂ ਫ਼ਲਾਈਟਾਂ ਪਸੰਦ ਨਹੀਂ</string>
-    <string name="chat_branch_row">ਬ੍ਰਾਂਚ · %1$s · %2$s</string>
-    <string name="chat_branch_eyebrow">ਬ੍ਰਾਂਚ</string>
-    <string name="chat_branch_nothing">ਅਜੇ ਕੁਝ ਦਰਜ ਨਹੀਂ ਹੋਇਆ।</string>
-    <string name="chat_branch_said">ਕਿਹਾ: %1$s</string>
-    <string name="chat_branch_merged">ਮਿਲਾਇਆ ਗਿਆ</string>
-    <string name="chat_branch_working">ਕੰਮ ਚੱਲ ਰਿਹਾ ਹੈ</string>
-    <string name="chat_branch_done">ਮੁਕੰਮਲ</string>
-    <string name="chat_branch_superseded">ਤੁਹਾਡੇ ਸੁਧਾਰ ਨਾਲ ਬਦਲਿਆ ਗਿਆ</string>
-    <string name="chat_branch_interrupted">ਰੁਕਾਵਟ ਆਈ</string>
-    <string name="chat_branch_failed">ਅਸਫ਼ਲ</string>
-    <string name="chat_branch_stopped">ਰੋਕਿਆ ਗਿਆ</string>
-    <string name="chat_branch_rel_supersede">ਬਦਲੋ</string>
-    <string name="chat_branch_rel_related">ਸੰਬੰਧਿਤ</string>
-    <string name="chat_branch_rel_parallel">ਸਮਾਂਤਰ</string>
-    <string name="chat_branch_rel_ack">ਪੁਸ਼ਟੀ</string>
     <string name="chat_your_agent">ਤੁਹਾਡਾ ਏਜੰਟ</string>
     <string name="ui_helper_paused">ਰੁਕਿਆ ਹੋਇਆ</string>
     <!-- new in 0.12.12 -->

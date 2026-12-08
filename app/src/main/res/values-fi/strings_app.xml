@@ -27,9 +27,7 @@
     <string name="main_voice_preview_anon">Hei, tältä kuulostan.</string>
     <string name="rt_add_key">Lisää API-avain Asetuksissa, niin pääsen töihin.</string>
     <string name="rt_battery_tip">Vinkki: apulaiset jatkavat työtä sovelluksen ollessa suljettuna, mutta jotkin puhelimet (erityisesti Samsung) pysäyttävät taustasovellukset akun säästämiseksi. Avaa Asetukset ja napauta ”Akku: rajoittamaton”, niin niitä ei katkaista.</string>
-    <string name="rt_branch_failed">Sivupolku (”%1$s”) epäonnistui: %2$s</string>
     <string name="rt_done">Valmis</string>
-    <string name="rt_interrupted_by_close">Olin kesken työn ”%1$s”, kun sovellus suljettiin. Pyydä minua jatkamaan, niin jatkan.</string>
     <string name="rt_not_claude_access">Tämä ei ole Claude-tunnus. Se alkaa merkeillä sk-ant-. Käytä sen sijaan Kirjaudu Claudella -toimintoa.</string>
     <string name="rt_note_installed">Asennettu · kirjaudu sisään tilillä %1$s</string>
     <string name="rt_note_no_pack">%1$s-suoritusympäristöpakettia ei ole tässä versiossa</string>

@@ -46,7 +46,7 @@ object DeviceTools {
         "browser_upload", "browser_open", "site_probe", "site_catalog", "browser_read", "browser_click", "browser_type", "browser_press_key", "browser_wait_for", "browser_scroll",
         "browser_back", "browser_show_user", "browser_look", "browser_handoff", "browser_eval", "browser_network", "browser_console", "browser_call_voice", "place_whatsapp_call",
         "webapp_list", "webapp_test",
-        "receive_file", "notifications_read", "notifications_wait_code", "notification_act", "phone_files", "photos_recent", "ask_user", "request_approval", "notify_user", "phone_location",
+        "receive_file", "phone_file_get", "phone_files_organise", "notifications_read", "notifications_wait_code", "notification_act", "phone_files", "photos_recent", "ask_user", "request_approval", "notify_user", "phone_location",
         "vault_confirm", "vault_enrol",
         "android_intent", "android_apps", "macrodroid_run", "play_media", "media_control",
         "screen_open_app", "screen_look", "screen_tap", "screen_type", "screen_swipe", "screen_key", "screen_wait", "screen_close", "screen_status",
@@ -80,7 +80,7 @@ object DeviceTools {
         name.startsWith("browser_") || name == "site_probe" || name == "site_catalog" || name == "place_whatsapp_call" -> "browser"
         name == "webapp_list" || name == "webapp_test" || name.startsWith("web_") -> "browser"
         name == "notifications_read" || name == "notifications_wait_code" || name == "notification_act" -> "notifications"
-        name == "receive_file" || name == "phone_files" || name == "photos_recent" -> "files"
+        name == "receive_file" || name == "phone_files" || name == "photos_recent" || name == "phone_file_get" || name == "phone_files_organise" -> "files"
         name == "ask_user" || name == "request_approval" || name == "vault_confirm" || name == "vault_enrol" -> "approval"
         name == "notify_user" -> "phone"
         name == "phone_location" -> "location"
@@ -101,6 +101,8 @@ object DeviceTools {
             com.past9.phoneaos.tools.NotificationsTool(g.db.notifications()) { g.settings.state.value.notifApps },
             com.past9.phoneaos.tools.NotificationActTool { g.settings.state.value.notifApps },
             com.past9.phoneaos.tools.PhoneFilesTool(context), ReceiveFileTool(context),
+            // A computer's agent takes files from the phone and tidies its folders (8 Dec 2026).
+            PhoneFileGetTool(context), com.past9.phoneaos.tools.PhoneFilesOrganiseTool(context),
             com.past9.phoneaos.tools.AskUserTool(), com.past9.phoneaos.tools.ApprovalTool(), com.past9.phoneaos.tools.NotifyTool(),
             com.past9.phoneaos.tools.PhoneLocationTool(context),
             // The computer's Vault lock: his fingerprint confirms each use of a locked item (vaultgate/).
@@ -134,24 +136,48 @@ object DeviceTools {
             ?: return false to "This phone doesn't lend $name (it's off in its settings, or it has no such tool)."
         val out = withTimeoutOrNull(deadlineMs.coerceIn(1_000, 600_000)) { runCatching { tool.run(args, LentContext(context, session, command, name, args)) } }
             ?: return false to "The phone didn't finish $name in time."
-        return out.fold({ true to withImages(it) }, { false to (it.message ?: it::class.java.simpleName) })
+        return out.fold({ true to shaped(name, it) }, { false to (it.message ?: it::class.java.simpleName) })
     }
 
+    /**
+     * What goes back over the wire. receive_file answers as an object ({ status, bytes, nextIndex | path }): the
+     * computer's file relay reads it as one and refused the JSON text this used to send, so every chunk of every file
+     * sent to the phone failed with "Invalid phone response" (8 Dec 2026, desktop devices/sync.ts). Everything else is
+     * text, with pictures as parts.
+     */
+    internal fun shaped(name: String, value: String): Any =
+        if (name == "receive_file") runCatching { JSONObject(value) }.getOrElse { withImages(value) } else withImages(value)
+
     private val IMAGE = Regex("""\[\[image:([^\]]+)]]""")
+    /** A whole file handed back to the computer that asked (phone_file_get): see [withImages]. */
+    private val FILE = Regex("""\[\[file:([^\]]+)]]""")
+
+    /** The most a file part carries inline (the desktop's device-file contract, 8 Dec 2026: about 1.1 MB). */
+    const val MAX_INLINE_FILE = 1_100_000L
 
     /**
-     * The phone's tools hand pictures over as [[image:/path]] lines. Over the wire they travel as parts
-     * (protocol s11): { type: "text", text } and { type: "image", mime, data (base64) }.
+     * The phone's tools hand pictures over as [[image:/path]] lines and whole files as [[file:/path]] lines. Over the
+     * wire they travel as parts (protocol s11): { type: "text", text }, { type: "image", mime, data (base64) } and
+     * { type: "file", name, mime, size, data (base64) }; the computer that asked saves a file part in its
+     * attachments/from-devices and gives its agent the path.
      */
     fun withImages(text: String): Any {
         val paths = IMAGE.findAll(text).map { it.groupValues[1] }.toList()
-        if (paths.isEmpty()) return text
-        val parts = JSONArray().put(JSONObject().put("type", "text").put("text", IMAGE.replace(text, "").trim()))
+        val files = FILE.findAll(text).map { it.groupValues[1] }.toList()
+        if (paths.isEmpty() && files.isEmpty()) return text
+        val parts = JSONArray().put(JSONObject().put("type", "text").put("text", FILE.replace(IMAGE.replace(text, ""), "").trim()))
         for (p in paths) {
             val f = File(p)
             if (!f.isFile) continue
             val mime = if (p.endsWith(".png", true)) "image/png" else if (p.endsWith(".webp", true)) "image/webp" else "image/jpeg"
             parts.put(JSONObject().put("type", "image").put("mime", mime).put("data", java.util.Base64.getEncoder().encodeToString(f.readBytes())))
+        }
+        for (p in files) {
+            val f = File(p)
+            if (!f.isFile || f.length() > MAX_INLINE_FILE) continue
+            val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "application/octet-stream"
+            parts.put(JSONObject().put("type", "file").put("name", f.name).put("mime", mime).put("size", f.length())
+                .put("data", java.util.Base64.getEncoder().encodeToString(f.readBytes())))
         }
         return parts
     }
@@ -297,19 +323,30 @@ class DeviceCommands(private val context: Context, private val session: RemoteSe
         else -> false to "This phone doesn't know ${c.optString("kind")}."
     }
 
-    /** Download the file with this phone's pass into Downloads, then a notification that opens it. */
-    private fun receive(c: JSONObject, open: Boolean): Pair<Boolean, String> {
+    /**
+     * Download the file with this phone's pass, into Downloads and into the chat: a card he can open or save
+     * (7 Dec 2026). A file that only appeared in Downloads was a file he never saw, so the chat gets the copy and a
+     * row the chat draws as that card.
+     */
+    private suspend fun receive(c: JSONObject, open: Boolean): Pair<Boolean, String> {
         val (api, url) = session.downloader() ?: return false to "Not connected."
         val src = c.optString("url").takeIf { it.startsWith("/v1/") } ?: c.optString("path").ifBlank { c.optString("url") }
         if (src.isBlank()) return false to "No file named."
         val name = c.optString("name").ifBlank { Uri.decode(src.substringAfterLast('/').substringAfterLast("path=")).substringAfterLast('/').substringAfterLast('\\') }.ifBlank { "file" }
         var saved: Uri? = null
         var mime = "application/octet-stream"
+        var kept: java.io.File? = null
         api.download(url, src, session.pass) { input, type ->
             mime = type?.substringBefore(';')?.takeIf { it.isNotBlank() } ?: mimeOf(name)
-            saved = save(name, mime, input)
+            // One copy inside the app for the chat card, and one in Downloads as before.
+            val temp = java.io.File(context.cacheDir, "incoming/" + name.replace(Regex("[\\\\/]"), "_")).apply { parentFile?.mkdirs() }
+            temp.outputStream().use { out -> input.copyTo(out) }
+            kept = runCatching { FileCards.copy(context, name, temp) }.getOrNull()
+            saved = save(name, mime, temp.inputStream())
+            runCatching { temp.delete() }
         }
         val uri = saved ?: return false to "Couldn't save it."
+        kept?.let { file -> runCatching { FileCards.added(session.db, file, name, mime, session.brainName()) } }
         val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         if (open) runCatching { context.startActivity(view) }
         val pi = PendingIntent.getActivity(context, name.hashCode(), view, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

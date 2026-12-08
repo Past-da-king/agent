@@ -10,7 +10,13 @@ import kotlin.concurrent.thread
  * of audio, so "the user is talking over you" was read late and the agent kept talking. Now an interrupt empties
  * the queue and the speaker at once, and "speaking" means sound is really coming out.
  */
-class PlaybackQueue(private val sink: Sink, private val onSpeaking: (Boolean) -> Unit, private val onLevel: (Float) -> Unit = {}) {
+class PlaybackQueue(
+    private val sink: Sink,
+    private val onSpeaking: (Boolean) -> Unit,
+    private val onLevel: (Float) -> Unit = {},
+    /** Every piece of the agent's voice as it goes to the speaker: the reference an echo guard needs (see [EchoGuard]). */
+    private val onPlayed: (ByteArray) -> Unit = {},
+) {
     interface Sink {
         /** Plays [pcm]; may block while the speaker's buffer is full. */
         fun write(pcm: ByteArray)
@@ -63,7 +69,11 @@ class PlaybackQueue(private val sink: Sink, private val onSpeaking: (Boolean) ->
             val started = synchronized(lock) { if (c.epoch != epoch) return; mark(true) }
             if (started) onSpeaking(true)
             runCatching { onLevel(LiveSession.loudness(c.pcm, c.pcm.size)) }
-            if (c.epoch == epoch && open) runCatching { sink.write(c.pcm) }
+            // Publish the reference before write, which may block while audio is already playing.
+            if (c.epoch == epoch && open) {
+                runCatching { onPlayed(c.pcm) }
+                runCatching { sink.write(c.pcm) }
+            }
         }
         val ended = synchronized(lock) { if (pending == 0 && turnDone) mark(false) else false }
         if (ended) { onLevel(0f); onSpeaking(false) }

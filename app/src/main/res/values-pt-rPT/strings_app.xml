@@ -29,9 +29,7 @@
     <string name="main_voice_preview_anon">Olá, é assim que eu soo.</string>
     <string name="rt_add_key">Adicione uma chave de API nas Definições para eu poder começar.</string>
     <string name="rt_battery_tip">Sugestão: os ajudantes continuam a trabalhar com a app fechada, mas alguns telemóveis (sobretudo Samsung) param as apps em segundo plano para poupar bateria. Abra as Definições e toque em \"Bateria: sem restrições\" para que não sejam interrompidos.</string>
-    <string name="rt_branch_failed">Uma ramificação (\"%1$s\") falhou: %2$s</string>
     <string name="rt_done">Pronto</string>
-    <string name="rt_interrupted_by_close">Eu estava a meio de \"%1$s\" quando a app foi fechada. Diga-me para continuar e eu continuo.</string>
     <string name="rt_not_claude_access">Isso não é um token do Claude. Ele começa com sk-ant-. Use Iniciar sessão com o Claude.</string>
     <string name="rt_note_installed">Instalado · inicie sessão com %1$s</string>
     <string name="rt_note_no_pack">O pacote de execução do %1$s não está nesta versão</string>

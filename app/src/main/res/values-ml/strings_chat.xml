@@ -166,21 +166,6 @@
     <string name="chat_idea_week">എന്റെ ആഴ്ച ആസൂത്രണം ചെയ്യുക: തുറന്നിരിക്കുന്നതും അവസാന തീയതിയുള്ളതും എന്താണെന്ന്</string>
     <string name="chat_idea_news">എല്ലാ ദിവസവും രാവിലെ 7-ന് എനിക്ക് പ്രധാനപ്പെട്ട വാർത്തകൾ തരിക</string>
     <string name="chat_idea_flights">എനിക്ക് വിൻഡോ സീറ്റും റെഡ്-ഐ ഫ്ലൈറ്റുകൾ ഒഴിവാക്കലുമാണ് ഇഷ്ടമെന്ന് ഓർക്കുക</string>
-    <string name="chat_branch_row">ബ്രാഞ്ച് · %1$s · %2$s</string>
-    <string name="chat_branch_eyebrow">ബ്രാഞ്ച്</string>
-    <string name="chat_branch_nothing">ഇതുവരെ ഒന്നും രേഖപ്പെടുത്തിയിട്ടില്ല.</string>
-    <string name="chat_branch_said">പറഞ്ഞത്: %1$s</string>
-    <string name="chat_branch_merged">ലയിപ്പിച്ചു</string>
-    <string name="chat_branch_working">പ്രവർത്തിക്കുന്നു</string>
-    <string name="chat_branch_done">പൂർത്തിയായി</string>
-    <string name="chat_branch_superseded">നിങ്ങളുടെ തിരുത്തൽ മൂലം മാറ്റി</string>
-    <string name="chat_branch_interrupted">തടസ്സപ്പെട്ടു</string>
-    <string name="chat_branch_failed">പരാജയപ്പെട്ടു</string>
-    <string name="chat_branch_stopped">നിർത്തി</string>
-    <string name="chat_branch_rel_supersede">മാറ്റിസ്ഥാപിക്കുക</string>
-    <string name="chat_branch_rel_related">ബന്ധപ്പെട്ടത്</string>
-    <string name="chat_branch_rel_parallel">സമാന്തരം</string>
-    <string name="chat_branch_rel_ack">സ്ഥിരീകരണം</string>
     <string name="chat_your_agent">നിങ്ങളുടെ ഏജന്റ്</string>
     <string name="ui_helper_paused">നിർത്തിവെച്ചു</string>
     <!-- new in 0.12.12 -->

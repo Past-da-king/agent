@@ -71,6 +71,9 @@ object LiveHost {
     /** "Listen with me" came on (with the sound to mix in) or went off. */
     fun listening(mix: com.past9.phoneaos.voice.PlaybackMix?) { assistant?.listenAlong(mix) }
 
+    /** Whether Live is really seeing the screen, and how many frames have gone: only frames that reached it count. */
+    fun seeing(s: Seeing, frames: Int) { assistant?.seeing(s, frames) }
+
     /** Live handed a job off. */
     fun job(request: String) { job.value = FeedJob(request) }
 

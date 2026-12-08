@@ -29,9 +29,7 @@
     <string name="main_voice_preview_anon">Hi there, this is how I sound.</string>
     <string name="rt_add_key">Add an API key in Settings so I can start working.</string>
     <string name="rt_battery_tip">Tip: helpers keep working with the app closed, but some phones (Samsung especially) stop background apps to save battery. Open Settings and tap \"Battery: unrestricted\" so they aren\'t cut off.</string>
-    <string name="rt_branch_failed">A side thread (\"%1$s\") failed: %2$s</string>
     <string name="rt_done">Done</string>
-    <string name="rt_interrupted_by_close">I was partway through \"%1$s\" when the app closed. Tell me to carry on and I will.</string>
     <string name="rt_not_claude_access">That isn\'t a Claude token. It starts with sk-ant-. Use Sign in with Claude instead.</string>
     <string name="rt_note_installed">Installed · sign in with %1$s</string>
     <string name="rt_note_no_pack">%1$s runtime pack not in this build</string>

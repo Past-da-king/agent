@@ -29,9 +29,7 @@
     <string name="main_voice_preview_anon">হ্যালো, আমার কণ্ঠ এমন শোনায়।</string>
     <string name="rt_add_key">কাজ শুরু করতে সেটিংসে একটি API কী যোগ করুন।</string>
     <string name="rt_battery_tip">টিপস: অ্যাপ বন্ধ থাকলেও সহকারীরা কাজ চালিয়ে যায়, তবে কিছু ফোন (বিশেষ করে Samsung) ব্যাটারি বাঁচাতে ব্যাকগ্রাউন্ড অ্যাপ থামিয়ে দেয়। সেটিংস খুলে \"Battery: unrestricted\"-এ ট্যাপ করুন, যাতে তারা বাধাগ্রস্ত না হয়।</string>
-    <string name="rt_branch_failed">একটি সহ-থ্রেড (\"%1$s\") ব্যর্থ হয়েছে: %2$s</string>
     <string name="rt_done">সম্পন্ন</string>
-    <string name="rt_interrupted_by_close">অ্যাপ বন্ধ হওয়ার সময় আমি \"%1$s\" নিয়ে মাঝপথে ছিলাম। এগিয়ে যেতে বললেই আমি শুরু করব।</string>
     <string name="rt_not_claude_access">এটি Claude টোকেন নয়। এটি sk-ant- দিয়ে শুরু হয়। বরং Sign in with Claude ব্যবহার করুন।</string>
     <string name="rt_note_installed">ইনস্টল করা হয়েছে · %1$s দিয়ে সাইন ইন করুন</string>
     <string name="rt_note_no_pack">এই বিল্ডে %1$s runtime pack নেই</string>

@@ -144,7 +144,19 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         private set
     @Volatile private var helpersOpen = false
     private var syncJob: Job? = null
-    @Volatile private var lastSeq = -1L
+    /** Which change-log number this phone may write down for the computer it talks to (SyncSeq.kt). */
+    private val seqLedger = SeqLedger()
+    private val strikes = ApplyStrikes()
+    /** One number per connection: a change still queued from a socket that was replaced moves no number of the new one. */
+    @Volatile private var ledgerEpoch = 0
+    @Volatile private var ledgerPick: Pick? = null
+    /** The newest message the phone held when this connection opened: a fresh read must join up with it (ResetFill). */
+    @Volatile private var heldAtOpen: Long? = null
+    /** Live changes, applied one at a time in the order the socket brought them (each with its connection's number). */
+    private val changes = Channel<Pair<Int, JSONObject>>(Channel.UNLIMITED)
+    private val changeLoop: Job by lazy { scope.launch { for ((epoch, p) in changes) applyLive(epoch, p) } }
+    private var quietJob: Job? = null
+    private var retryCatchUpJob: Job? = null
     private val loadedKinds: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val _earlierMore = MutableStateFlow(false)
     /** Older messages are on the computer: the chat offers Load earlier. */
@@ -189,8 +201,11 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
     }
     @Volatile private var current: Pick? = null
     @Volatile private var turnRunning = false
-    /** Issue #15: the newest thing the agent had said when this turn started, so only the turn's own words are announced. */
-    @Volatile private var replyAfterId = 0L
+    /**
+     * Issue #15: the newest thing the agent had said when this turn started, so only the turn's own words are announced.
+     * -1 until a turn was seen starting: a turn's end heard with no start (just linked) rings only rows that arrived.
+     */
+    @Volatile private var replyAfterId = -1L
     /** The last finished turn's telling, so a test can wait for it. */
     internal var telling: Job? = null
     @Volatile private var foreground = true
@@ -353,8 +368,19 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
             override fun onOpen(rpc: RpcClient) {
                 if (this@RemoteSession.rpc !== rpc) return
                 _state.value = LinkState.Connected(pick.brain, pick.url)
+                // The numbers of this computer start from what was kept for it; nothing this socket brings moves them
+                // until the catch-up says how far it read (SeqLedger).
+                ledgerEpoch++; ledgerPick = pick
+                seqLedger.restart(loadSeq(pick)); seqLedger.beginSync()
+                heldAtOpen = runCatching { heldNewestAt() }.getOrNull()
                 syncJob?.cancel()
-                syncJob = scope.launch { connectSync(pick); runCatching { readRunState() }; pushDictations() }
+                syncJob = scope.launch {
+                    connectSync(pick); runCatching { readRunState() }; pushDictations()
+                    // Replies that came in the catch-up ring now (a reply wake, or the phone back after a while).
+                    if (!turnRunning) scheduleRing(0)
+                    // Messages still in the outbox go again, with their own send ids (Outbox.kt).
+                    resendOutbox()
+                }
                 // Answers to the computer's commands that a drop kept from arriving go now.
                 scope.launch { runCatching { commands.resendUndelivered() } }
             }
@@ -542,7 +568,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
     }
 
     /** Never a machine name in errors and status: which computer answers lives in Settings > Linked devices. Only a stand-in says its name, once. */
-    private fun brainName(): String = "your computer"
+    internal fun brainName(): String = "your computer"
 
     /** The chat line the same trouble keeps writing, and the row it is in, so a repeat folds in instead of piling up. */
     private val noticeLine = NoticeLine()
@@ -572,29 +598,33 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
      * A message on its way, to whichever brain will take it: see [SendFlow]. Returns once a brain holds it, which on a
      * computer before 0.2.115 (the old chat.send) means once its turn has ended, as it always did.
      */
-    private suspend fun deliver(words: String, images: List<String>, chat: String? = null, replyIn: String? = null, files: List<String> = emptyList()) {
+    private suspend fun deliver(words: String, images: List<String>, chat: String? = null, replyIn: String? = null, files: List<String> = emptyList(), queued: Outbox.Entry? = null) {
+        val main = chat == null && replyIn == null
+        // The turn this message starts: what the chat already holds is not its reply. Marked here, because the turn reads
+        // as running from this moment and the computer's run_started no longer moves the line (it did only when idle),
+        // so the notification read the turn before's words (8 Dec 2026 audit).
+        val marker = if (main && !turnRunning) newestAgentRowId() else null
         // Only selection and reservation are serialized. A send waiting for an absent brain
         // cannot hold another chat behind it.
         val lease = chooseMutex.withLock {
             if (shouldRecheck()) probeAndMoveUnlocked(true)
             inFlight.guarded {
                 pendingSends.incrementAndGet()
-                if (chat == null && replyIn == null) { turnRunning = true; publishStatus() }
+                if (main) { if (!turnRunning && marker != null) replyAfterId = marker; turnRunning = true; publishStatus() }
                 inFlight.acquire()
             }
         }
-        try { deliverNow(words, images, chat, replyIn, files) } finally { pendingSends.decrementAndGet(); lease.close() }
+        try { deliverNow(words, images, chat, replyIn, files, queued) } finally { pendingSends.decrementAndGet(); lease.close() }
     }
 
-    private suspend fun deliverNow(words: String, images: List<String>, chat: String?, replyIn: String?, files: List<String> = emptyList()) {
-        val sendId = java.util.UUID.randomUUID().toString()
-        val sentAt = System.currentTimeMillis()
-        // Instant send: a dictated message goes now with its live caption; its whole take is uploaded beside it (voice/Takes.kt)
+    private suspend fun deliverNow(words: String, images: List<String>, chat: String?, replyIn: String?, files: List<String> = emptyList(), queued: Outbox.Entry? = null) {
+        // A message from the outbox goes with the send id it was given when he sent it: the computer ignores one it has.
+        val sendId = queued?.sendId ?: java.util.UUID.randomUUID().toString()
+        val sentAt = queued?.sentAt ?: System.currentTimeMillis()
+        // Instant send: a dictated message goes with its live caption; its whole take was uploaded beside it (voice/Takes.kt)
         // and the computer replaces the message in place and holds the agent's turn for the clean text.
-        val takeId = kotlin.coroutines.coroutineContext[com.past9.phoneaos.voice.TakeContext]?.id
-        if (takeId != null) runCatching { com.past9.phoneaos.voice.Takes.of(app).submit(takeId, chat) }
-        // On screen at once, whichever computer is slow (26 Nov 2026): the real row replaces it when a brain takes the message.
-        val echo = if (chat == null && replyIn == null) runCatching { RemoteRows.sentEcho(sendId, words, sentAt, ids).also { putChat(it) } }.getOrNull() else null
+        val takeId = queued?.takeId ?: kotlin.coroutines.coroutineContext[com.past9.phoneaos.voice.TakeContext]?.id
+        if (queued == null && takeId != null) runCatching { com.past9.phoneaos.voice.Takes.of(app).submit(takeId, chat) }
         var attachments = JSONArray()
         var uploadedTo: String? = null
         // The same pictures and files go up once per brain, however many times the send has to be tried.
@@ -617,13 +647,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
             socketOpen = { rpc?.isOpen == true },
             leave = ::leaveUnanswering,
             legacy = { handOver(words, attachments, chat, replyIn) },
-        ).let { flow ->
-            try { flow.run() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
-                // Never taken: the words are back in the box, so the echo goes (a second copy would read as sent twice).
-                echo?.let { runCatching { db.chat().delete(it.id) } }
-                throw e
-            }
-        }
+        ).run()
         sayWhoIsStandingIn()
     }
 
@@ -662,19 +686,93 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
 
     override suspend fun sendAccepted(text: String, images: List<String>) = sendAccepted(text, images, emptyList())
 
+    /**
+     * His message to the main chat. It is in the outbox (the phone's database) before this returns, so it is safe: the
+     * box can clear, and it goes to a computer from there, again after a restart if Android stops the app first. The
+     * bubble says Sending while it is on its way, and Not sent with tap-to-retry if no computer took it.
+     */
     override suspend fun sendAccepted(text: String, images: List<String>, files: List<String>) {
         // His words as they are: photos or files with no words go out with empty text.
         val clean = Outgoing.words(text, images, files) ?: return
+        // Instant send: the whole take goes up beside the message (voice/Takes.kt); the outbox keeps its id for a resend.
+        val takeId = kotlin.coroutines.coroutineContext[com.past9.phoneaos.voice.TakeContext]?.id
+        if (takeId != null) runCatching { com.past9.phoneaos.voice.Takes.of(app).submit(takeId, null) }
+        val row = queueMain(clean, images, files, takeId)
+        scope.launch { sendQueued(row) }
+    }
+
+    /** Into the outbox: the echo row on screen at once, carrying all it needs to be sent again. */
+    private suspend fun queueMain(words: String, images: List<String>, files: List<String>, takeId: String?): Long {
+        val echo = Outbox.echo(java.util.UUID.randomUUID().toString(), words, System.currentTimeMillis(), images, files, takeId, ids)
+        putChat(echo)
+        return echo.id
+    }
+
+    /** Send ids being sent right now, so a reconnect does not start a second send of the same message beside the first. */
+    private val outboxBusy: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val outboxLock = Mutex()
+
+    /** Send the outbox entry in row [rowId] until a computer has it; if none did in time, the bubble says Not sent. */
+    private suspend fun sendQueued(rowId: Long) {
+        val entry = db.chat().get(rowId)?.let { Outbox.entry(it.meta) } ?: return
+        if (!outboxBusy.add(entry.sendId)) return
         try {
-            deliver(clean, images, null, null, files)
+            deliver(entry.text, entry.images, null, null, entry.files, entry)
+            outboxMark(rowId, entry.sendId) { Outbox.delivered(it) }
             runCatching { readRunState() }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e
         } catch (e: Exception) {
             turnRunning = false; publishStatus()
-            notice("Couldn't send that to ${brainName()}: ${e.message}. Your words are still in the message box.")
-            throw e
+            android.util.Log.w("RemoteLink", "message ${entry.sendId.take(8)} not sent: ${e.message}")
+            outboxMark(rowId, entry.sendId) { Outbox.failed(it, e.message.orEmpty()) }
+        } finally { outboxBusy.remove(entry.sendId) }
+    }
+
+    /** Change the outbox entry of a row, only while it is still that entry (the computer's own row may have replaced it). */
+    private suspend fun outboxMark(rowId: Long, sendId: String, change: (String) -> String) {
+        outboxLock.withLock {
+            val row = db.chat().get(rowId) ?: return
+            if (Outbox.entry(row.meta)?.sendId != sendId) return
+            runCatching { db.chat().update(row.copy(meta = change(row.meta))) }
         }
     }
+
+    /** He tapped a bubble that says Not sent: it goes again, with the same send id. */
+    fun retryQueued(rowId: Long) {
+        scope.launch {
+            val row = db.chat().get(rowId) ?: return@launch
+            val entry = Outbox.entry(row.meta) ?: return@launch
+            outboxMark(rowId, entry.sendId) { Outbox.retrying(it) }
+            sendQueued(rowId)
+        }
+    }
+
+    private var outboxJob: Job? = null
+
+    /**
+     * Everything still in the outbox goes again, oldest first (the app started, a link came up). One that gave up waits
+     * for his tap; one older than a day is marked Not sent instead of arriving out of the blue.
+     */
+    fun resendOutbox() {
+        if (outboxJob?.isActive == true) return
+        outboxJob = scope.launch {
+            val now = System.currentTimeMillis()
+            for ((id, meta) in outboxRows()) {
+                val e = Outbox.entry(meta) ?: continue
+                if (Outbox.resendsByItself(e, now)) runCatching { sendQueued(id) }
+                else if (e.failed.isBlank()) outboxMark(id, e.sendId) { Outbox.failed(it, "It waited more than a day for a computer.") }
+            }
+        }
+    }
+
+    /** The rows that are outbox entries, oldest first: (row id, meta). */
+    private fun outboxRows(): List<Pair<Long, String>> = runCatching {
+        db.query("SELECT id, meta FROM chat_items WHERE meta LIKE '%\"outbox\"%' ORDER BY id", null).use { c ->
+            val out = ArrayList<Pair<Long, String>>()
+            while (c.moveToNext()) out += c.getLong(0) to c.getString(1).orEmpty()
+            out
+        }
+    }.getOrDefault(emptyList())
 
     /** What the computer lacks of the dictations saved here: words only, never the audio. */
     fun pushDictations() {
@@ -686,17 +784,9 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
     override fun send(text: String, images: List<String>, files: List<String>, quiet: Boolean) {
         // His words as they are: photos or files with no words go out with empty text.
         val clean = Outgoing.words(text, images, files) ?: return
-        scope.launch {
-            try {
-                deliver(clean, images, null, null, files)
-                // A message the computer sent on to a project chat ('@Acme ...') starts no run here: read the real state,
-                // or the chat stays on "Working" with a Stop button (29 Oct 2026, seen on his phone).
-                runCatching { readRunState() }
-            } catch (e: Exception) {
-                turnRunning = false; publishStatus()
-                notice("Couldn't send that to ${brainName()}: ${e.message}")
-            }
-        }
+        // Through the outbox like every message of his to the main chat (sendQueued reads the real run state after, so a
+        // message the computer sent on to a project chat does not leave the chat on "Working", 29 Oct 2026).
+        scope.launch { sendQueued(queueMain(clean, images, files, null)) }
     }
 
     override fun answer(itemId: Long, option: String) {
@@ -842,7 +932,8 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
             val keep = chat.map { RemoteRows.chat(it, ids, notes) }.onEach { putChat(it) }.map { it.id }.toMutableSet()
             projectRows.keys.forEach { c -> projectRow(c)?.let { putChat(it); keep += it.id } }
             // Questions from lent tools stay; notices the phone wrote itself go at the next full read.
-            replace("chat_items", (keep + RemoteAsk.itemIds()).toList())
+            // ...and his messages still in the outbox: the computer has not got them yet, so it cannot list them.
+            replace("chat_items", (keep + RemoteAsk.itemIds() + FileCards.keptLocal(db) + outboxRows().map { it.first }).toList())
         }
         publishStatus()
         chat.forEach { fetchMedia(it) }
@@ -925,6 +1016,17 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
 
     /** When the computer last started a new main chat (its "New chat" divider); 0 when it never has. */
     @Volatile private var dividerMain = 0L
+
+    /**
+     * Take off this phone what a newer New chat divider closed. Each row is judged on its own clock (RemoteRows.closedByNewChat):
+     * the computer's rows against the divider, the phone's own rows against the moment the phone saw it, so a clock that is
+     * off on either side neither deletes his new message nor keeps the old chat.
+     */
+    private suspend fun closeBeforeDivider(divider: Long, seenAt: Long = System.currentTimeMillis()) = runCatching {
+        // A message still waiting in the outbox is never cleared: it has not reached a computer yet (Outbox.kt).
+        val gone = db.chat().all().first().filter { RemoteRows.closedByNewChat(it, divider, seenAt) && !it.meta.contains("\"outbox\"") }.map { it.id }
+        if (gone.isNotEmpty()) db.openHelper.writableDatabase.execSQL("DELETE FROM chat_items WHERE id IN (${gone.joinToString(",")})")
+    }
     private var reloadJob: Job? = null
     private fun reloadSoon() { reloadJob?.cancel(); reloadJob = scope.launch { delay(400); runCatching { reloadAll() } } }
 
@@ -955,12 +1057,9 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
                 val newCard = RemoteRows.isOpenCard(row) && ids.localOrNull(row.optString("id")) == null
                 // A New chat on the computer: what it closed comes off this phone at once, so the screen empties the
                 // moment the person clears the chat (cards still waiting on them stay, as they do everywhere).
-                if (c == "main" && RemoteRows.isDivider(row)) {
-                    dividerMain = maxOf(dividerMain, row.optLong("createdAt"))
-                    runCatching {
-                        db.openHelper.writableDatabase.execSQL(
-                            "DELETE FROM chat_items WHERE kind NOT IN ('question','approval') AND createdAt < $dividerMain")
-                    }
+                if (c == "main" && RemoteRows.isDivider(row) && row.optLong("createdAt") > dividerMain) {
+                    dividerMain = row.optLong("createdAt")
+                    closeBeforeDivider(dividerMain)
                 }
                 // A row from before that divider is history: it is not put back (its open card, if any, still is).
                 if (c == "main" && !RemoteRows.isDivider(row) && !RemoteRows.isOpenCard(row) && RemoteRows.closed(row, dividerMain)) return
@@ -968,7 +1067,13 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
                 if (c != "main" && (RemoteRows.isOpenCard(row) || (row.optString("kind") in setOf("question", "approval") && ids.localOrNull(row.optString("id")) != null))) {
                     putChat(RemoteRows.chat(row, ids, notes))
                 }
-                if (c == "main") { noteBrainRow(row); putChat(RemoteRows.chat(row, ids, notes, liveFloor(row))); fetchMedia(row) }
+                if (c == "main") {
+                    noteBrainRow(row)
+                    val item = RemoteRows.chat(row, ids, notes, liveFloor(row))
+                    putChat(item); fetchMedia(row)
+                    // A reply of his agent: it rings from the row itself, once (ReplyRows), whether it came live or in a catch-up.
+                    if (ReplyRows.isReply(row) && fresh(row)) replyArrived(ReplyRows.key(row.optString("id"), item.id), item.id)
+                }
                 else if (projectOf.containsKey(c)) {
                     val list = projectRows.getOrPut(c) { ArrayList() }
                     list.removeAll { it.optString("id") == row.optString("id") }; list += row
@@ -1004,6 +1109,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
             }
             "run_finished" -> {
                 turnRunning = false; publishStatus()
+                // Replies that landed during the turn are rung by tellReply below; any that land later ring as they come.
                 telling = scope.launch { runCatching { tellReply() } }
                 if (holdingWork && !foreground) scope.launch { delay(5_000); if (!foreground && !turnRunning) { if (mayPause()) pause() else hold(false) } }
                 // Between turns: a higher brain that came back takes over now.
@@ -1016,18 +1122,117 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
     }
 
     /**
-     * A mirrored turn has ended: hand its last words to the same notification the phone's own turns use, unless the
-     * chat is the screen in front of them. The words are read from the mirrored chat, because they arrive on their own
-     * stream (data.changed) and can land a moment after the event that closed the turn.
+     * A mirrored turn has ended: ring for its reply with the same notification the phone's own turns use, unless the
+     * chat is the screen in front of him. The reply rows come on their own stream (data.changed) and can land well
+     * after the event that closed the turn: the phone waits for them up to [replyWaitMs] (it gave up after 1.8 s, so a
+     * slow reply never rang, 8 Dec 2026 audit). A row that lands even later still rings when it arrives ([replyArrived]).
      */
     internal suspend fun tellReply() {
-        if (ChatOnScreen.showing()) return
-        repeat(3) {
-            val words = newestAgentWords()
-            if (words != null) { App.graph(app).phone.replyPosted(words, internal = !answersHim()); return }
-            delay(600)
+        val until = System.currentTimeMillis() + replyWaitMs
+        while (true) {
+            if (ringReplies()) return
+            if (System.currentTimeMillis() >= until) return
+            delay(500)
         }
     }
+
+    /** How long a finished turn waits for its reply rows. */
+    @Volatile internal var replyWaitMs = 20_000L
+
+    /** Replies that came in (live or in a catch-up) and have not rung yet: their key -> the phone's row id. */
+    private val arrived = LinkedHashMap<String, Long>()
+    private val rung by lazy { RungReplies({ App.graph(app).settings.extra(RUNG_KEY) }, { App.graph(app).settings.setExtra(RUNG_KEY, it) }) }
+    private val ringLock = Mutex()
+    private var ringJob: Job? = null
+
+    /** A row that is recent enough to be news (not an old row an edit or a backfill brought back). */
+    private fun fresh(row: JSONObject): Boolean = row.optLong("createdAt", 0L) >= System.currentTimeMillis() - RemoteRows.LIVE_SKEW_MS
+
+    /** A reply of his agent landed. During a turn it waits for the turn's end; otherwise it rings once the rows settle. */
+    private fun replyArrived(key: String, localId: Long) {
+        if (rung.has(key)) return
+        synchronized(arrived) { arrived[key] = localId }
+        if (!turnRunning) scheduleRing(REPLY_SETTLE_MS)
+    }
+
+    private fun scheduleRing(afterMs: Long) {
+        synchronized(arrived) { if (arrived.isEmpty()) return }
+        ringJob?.cancel()
+        ringJob = scope.launch { delay(afterMs); runCatching { ringReplies() } }
+    }
+
+    /**
+     * Ring for the newest reply that has not rung: the rows that arrived, and this turn's own rows (newer than
+     * [replyAfterId]). Each counts as told afterwards, so the live path and the catch-up never ring twice for a row.
+     * With the chat on screen he is reading them: they count as told and nothing rings. True when there was a reply.
+     */
+    private suspend fun ringReplies(): Boolean = ringLock.withLock {
+        val found = LinkedHashMap<String, Long>()
+        synchronized(arrived) { found.putAll(arrived); arrived.clear() }
+        turnReplies().forEach { (k, id) -> found.putIfAbsent(k, id) }
+        val fresh = found.filterKeys { !rung.has(it) }
+        if (fresh.isEmpty()) return@withLock false
+        if (ChatOnScreen.showing()) { rung.mark(fresh.keys); return@withLock true }
+        for ((_, id) in fresh.entries.sortedByDescending { it.value }) {
+            val item = runCatching { db.chat().get(id) }.getOrNull() ?: continue
+            if (!ReplyRows.isReply(item.kind, item.text, item.meta)) continue
+            // Never for a row flagged background (ui/MainThread.kt; desktop docs/main-chat-audience.md).
+            if (!com.past9.phoneaos.ui.MainThread.rings(item.text, item.meta)) continue
+            runCatching { App.graph(app).phone.replyPosted(item.text, internal = !answersHim()) }
+            rung.mark(fresh.keys)
+            return@withLock true
+        }
+        false
+    }
+
+    /** This turn's replies the phone holds: agent rows newer than the turn's line, as (key, row id), newest first. */
+    private fun turnReplies(): List<Pair<String, Long>> = if (replyAfterId < 0) emptyList() else runCatching {
+        db.query("SELECT id, text, meta FROM chat_items WHERE kind = 'agent' AND id > $replyAfterId ORDER BY id DESC LIMIT 8", null).use { c ->
+            val out = ArrayList<Pair<String, Long>>()
+            while (c.moveToNext()) {
+                val meta = c.getString(2).orEmpty()
+                if (!ReplyRows.isReply("agent", c.getString(1).orEmpty(), meta)) continue
+                val rid = runCatching { JSONObject(meta).optString("rid") }.getOrDefault("")
+                out += ReplyRows.key(rid, c.getLong(0)) to c.getLong(0)
+            }
+            out
+        }
+    }.getOrDefault(emptyList())
+
+    /**
+     * The always-on wake channel says a reply is waiting (the computer's reply wake, `wakeups.reply` { id, chat, text,
+     * at }): bring the link up if it was let go (mobile data, off screen), catch up, and ring from the reply row itself.
+     * If the row cannot come over the link in time (no signal for the main link), it rings from the wake's own words,
+     * under the row's id, so the row arriving later does not ring again.
+     */
+    fun replyWake(wake: JSONObject? = null) {
+        val rid = wake?.optString("id").orEmpty()
+        if (rid.isNotBlank() && rung.has(ReplyRows.key(rid, 0))) return
+        android.util.Log.i("RemoteLink", "reply wake: catching up")
+        if (rpc?.isOpen == true) scope.launch { runCatching { catchUpNow() }; if (!turnRunning) scheduleRing(0) }
+        else retry()
+        // Off screen on mobile data the link is let go again once it is idle.
+        if (!foreground) { pauseJob?.cancel(); pauseJob = scope.launch { delay(60_000); if (!foreground && mayPause()) pause() } }
+        val words = wake?.optString("text").orEmpty()
+        if (rid.isNotBlank() && words.isNotBlank()) scope.launch { delay(REPLY_WAKE_FALLBACK_MS); runCatching { ringWake(rid, words) } }
+    }
+
+    /** A reply wake's row did not ring by itself in time: ring from the row if it is here, else from the wake's words. */
+    internal suspend fun ringWake(rid: String, words: String) {
+        val key = ReplyRows.key(rid, 0)
+        if (rung.has(key)) return
+        val held = ids.localOrNull(rid)?.let { db.chat().get(it) }
+        // The row is here and a turn is still running on a live link: the turn's end rings it.
+        if (held != null && turnRunning && rpc?.isOpen == true) { synchronized(arrived) { arrived[key] = held.id }; return }
+        ringLock.withLock {
+            if (rung.has(key)) return@withLock
+            if (!ChatOnScreen.showing()) runCatching { App.graph(app).phone.replyPosted(held?.text?.takeIf { it.isNotBlank() } ?: words, internal = false) }
+            rung.mark(listOf(key))
+        }
+    }
+
+    /** Has this reply (by the computer's row id) rung already? */
+    fun replyRung(rid: String): Boolean = rung.has(ReplyRows.key(rid, 0))
 
     /**
      * Did he set this turn off? Yes when a message of his own (or his call's hand-off) landed after the agent's last
@@ -1044,13 +1249,6 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         }
     }.getOrDefault(true)
 
-    /** The newest thing the agent said since this turn started, if it said anything at all. */
-    private fun newestAgentWords(): String? = runCatching {
-        db.query("SELECT id, text FROM chat_items WHERE kind = 'agent' ORDER BY id DESC LIMIT 1", null).use { c ->
-            if (!c.moveToFirst() || c.getLong(0) <= replyAfterId) null else c.getString(1)?.takeIf { it.isNotBlank() }
-        }
-    }.getOrNull()
-
     /** The newest agent row the phone holds right now: the line this turn's own words will sit above. */
     private fun newestAgentRowId(): Long = runCatching {
         db.query("SELECT MAX(id) FROM chat_items WHERE kind = 'agent'", null).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L }
@@ -1066,7 +1264,9 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
     private fun onEvent(name: String, payload: Any?) {
         events.tryEmit(name to payload)
         when (name) {
-            EVT_DATA -> (payload as? JSONObject)?.let { p -> scope.launch { runCatching { applyChange(p) }; p.optLong("seq", -1L).takeIf { it >= 0 }?.let(::noteSeq) } }
+            // One at a time, in order (SyncSeq.kt): a change applied in a coroutine of its own could finish after a later
+            // one had already written down a higher number.
+            EVT_DATA -> (payload as? JSONObject)?.let { p -> changeLoop.start(); changes.trySend(ledgerEpoch to p) }
             EVT_CHAT -> (payload as? JSONObject)?.let { e ->
                 val chat = e.optString("chat")
                 if (chat.isNotEmpty() && chat != "main") {
@@ -1161,6 +1361,20 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         return attachments
     }
 
+    /**
+     * One of the phone's files onto the computer it is linked to (files.savePasted, as his attachments go): what the
+     * computer kept, with its path there. For an agent taking a file from the phone (PhoneFileGetTool).
+     */
+    suspend fun uploadFile(f: File): JSONObject? {
+        val b64 = android.util.Base64.encodeToString(f.readBytes(), android.util.Base64.NO_WRAP)
+        val mime = mimeOf(f.name).takeIf { it != "application/octet-stream" }
+            ?: android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "application/octet-stream"
+        return call("files.savePasted", listOf(f.name, mime, JSONObject().put("\$b64", b64)), 120_000) as? JSONObject
+    }
+
+    /** The computer answering now, by name, for an agent's tool result (the chat itself never names it, see brainName). */
+    fun answeringName(): String = current?.brain?.name?.ifBlank { null } ?: "the linked computer"
+
     /** What this kind of file is, so the computer reads it the right way. */
     private fun mimeOf(name: String): String = when {
         name.endsWith(".png", true) -> "image/png"; name.endsWith(".webp", true) -> "image/webp"
@@ -1237,11 +1451,63 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
     private fun seqKey(pick: Pick) = "remote_seq_${link.deviceId}_${pick.brain.id}"
     private fun loadSeq(pick: Pick): Long = App.graph(app).settings.extra(seqKey(pick))?.toLongOrNull() ?: -1L
 
-    /** The newest change-log number this phone holds; kept so a reconnect asks only for what came after. */
-    private fun noteSeq(seq: Long) {
-        if (seq <= lastSeq) return
-        lastSeq = seq
-        current?.let { p -> App.graph(app).settings.setExtra(seqKey(p), seq.toString()) }
+    /** Write down how far this phone's copy of that computer's log goes (SeqLedger decides when that is safe). */
+    private fun saveSeq(seq: Long) {
+        val p = ledgerPick ?: return
+        App.graph(app).settings.setExtra(seqKey(p), seq.toString())
+    }
+
+    /**
+     * One live change, in its turn. A change that throws is not counted as held: the number stops below it and a
+     * catch-up in a few seconds asks the computer for it again. One that keeps failing is passed over ([strikes]).
+     */
+    private suspend fun applyLive(epoch: Int, p: JSONObject) {
+        val key = ApplyStrikes.keyOf(p)
+        val ok = try {
+            applyChange(p); strikes.succeeded(key); true
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
+        } catch (e: Exception) {
+            val passOver = strikes.failed(key)
+            android.util.Log.w("RemoteLink", "change $key ${if (passOver) "failed again, passed over" else "failed, asked for again"}: ${e.message}")
+            passOver
+        }
+        // A change from a socket that was since replaced belongs to that connection's numbers, not this one's.
+        if (epoch != ledgerEpoch) return
+        val stamp = SeqStamp.of(p)
+        seqLedger.applied(stamp, ok)?.let(::saveSeq)
+        if (!ok) retryCatchUpSoon()
+        else if (stamp.own == null) quietSoon(epoch)
+    }
+
+    /** An older computer's number is safe once the stream has been quiet with the socket up (SeqLedger.quiet). */
+    private fun quietSoon(epoch: Int) {
+        quietJob?.cancel()
+        quietJob = scope.launch {
+            delay(QUIET_MS)
+            if (epoch == ledgerEpoch && rpc?.isOpen == true) seqLedger.quiet()?.let(::saveSeq)
+        }
+    }
+
+    /** A change failed: ask the computer again for everything after the last number held. */
+    private fun retryCatchUpSoon() {
+        if (retryCatchUpJob?.isActive == true) return
+        retryCatchUpJob = scope.launch { delay(RETRY_CATCH_UP_MS); runCatching { catchUpNow() } }
+    }
+
+    /** Catch up now on the open link, from the number held (a failed change, a reply wake). */
+    private suspend fun catchUpNow() {
+        if (!protocolV2 || rpc?.isOpen != true) return
+        val epoch = ledgerEpoch
+        val from = seqLedger.saved
+        if (from < 0) return
+        seqLedger.beginSync()
+        val r = try { catchUp(from) } catch (e: Exception) { seqLedger.endSync(null); throw e }
+        if (epoch != ledgerEpoch) return
+        when (r) {
+            is CatchUp.Done -> seqLedger.endSync(r.cursor)?.let(::saveSeq)
+            CatchUp.Partial -> seqLedger.endSync(null)
+            CatchUp.Reset -> freshRead(if (metered) FIRST_ROWS else CHAT_ROWS)
+        }
     }
 
     /** A live main-chat row goes after the newest row held here (RemoteRows.liveFloor), never by its sender's clock alone. */
@@ -1257,6 +1523,14 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
     }
 
     private fun chatRowCount(): Int = db.query("SELECT COUNT(*) FROM chat_items WHERE kind IN ('user','agent')", null).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+
+    /**
+     * The newest of the computer's messages this phone holds (its own notices, file cards and outbox entries are not the
+     * computer's): where a fresh read has to reach back to, or there is a hole (ResetFill).
+     */
+    private fun heldNewestAt(): Long? = db.query(
+        "SELECT MAX(createdAt) FROM chat_items WHERE kind IN ('user','agent') AND meta LIKE '%\"rid\"%' AND meta NOT LIKE '%\"outbox\"%' AND meta NOT LIKE '%\"keepLocal\":true%'", null,
+    ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
 
     /** First thing on every connection: say what this phone wants, then catch up by delta, or read the small first list. */
     private fun warmIds() {
@@ -1275,6 +1549,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         warmIds()
         protocolV2 = try { call("device.prefs", listOf(prefsJson()), 15_000); true } catch (e: RpcException) { false }
         if (!protocolV2) {
+            seqLedger.endSync(null)
             // An older computer: the way it always was (its own list is bounded).
             runCatching { refreshBrains(pick) }; runCatching { loadCards() }; runCatching { reloadAll() }
             // A helper row that ended while the phone was away takes the computer's word for it (HelperLive).
@@ -1282,11 +1557,16 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
             return
         }
         if (!metered) runCatching { refreshBrains(pick) }
-        lastSeq = loadSeq(pick)
-        val caught = lastSeq >= 0 && chatRowCount() > 0 && runCatching { catchUp(lastSeq) }.getOrDefault(false)
-        if (!caught) {
-            lastSeq = -1L
-            initialLoad(if (metered) FIRST_ROWS else CHAT_ROWS)
+        val epoch = ledgerEpoch
+        val from = seqLedger.saved
+        val r = if (from >= 0 && chatRowCount() > 0) runCatching { catchUp(from) }.getOrDefault(CatchUp.Reset) else CatchUp.Reset
+        val caught = r !is CatchUp.Reset
+        if (epoch == ledgerEpoch) when (r) {
+            is CatchUp.Done -> seqLedger.endSync(r.cursor)?.let(::saveSeq)
+            // Something in the catch-up did not apply: the number stays, so the next catch-up asks for it again.
+            CatchUp.Partial -> seqLedger.endSync(null)
+            CatchUp.Reset -> runCatching { freshRead(if (metered) FIRST_ROWS else CHAT_ROWS, held = heldAtOpen, syncOpen = true) }
+                .onFailure { seqLedger.endSync(null) }
         }
         // The cards ARE the working list and the Home count: read on every link-up, mobile data or not (a few KB), so a
         // helper that ended while the phone was away, or before the computer restarted, can never stay on screen.
@@ -1296,36 +1576,117 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         if (!metered) runCatching { fullSync(initial = caught) }
     }
 
-    /** What changed after [seq], applied row by row. False: too much changed or the number is not known: read afresh. */
-    private suspend fun catchUp(seq: Long): Boolean {
-        val v = call("data.since", listOf(seq), 30_000) as? JSONObject ?: return false
-        if (v.optBoolean("reset")) return false
-        val a = v.optJSONArray("changes")
-        if (a != null) for (i in 0 until a.length()) a.optJSONObject(i)?.let { runCatching { applyChange(it) } }
-        noteSeq(v.optLong("seq", seq))
-        publishStatus()
-        return true
+    /** What a catch-up came to. */
+    private sealed interface CatchUp {
+        /** Everything after the number was applied; [cursor] is how far the computer read. */
+        data class Done(val cursor: Long) : CatchUp
+        /** Applied, but a change failed: the number must not move past it. */
+        data object Partial : CatchUp
+        /** The computer will not send a delta (unknown number, or too much changed): read afresh. */
+        data object Reset : CatchUp
     }
 
-    /** The newest [limit] messages of the main chat and every card waiting for an answer: nothing else. */
-    private suspend fun initialLoad(limit: Int) {
-        val r = call("data.list", listOf("chat_item", JSONObject().put("v", 2).put("limit", limit).put("withSeq", true)), 60_000) as? JSONObject ?: return
-        val a = r.optJSONArray("rows") ?: return
+    /**
+     * What changed after [seq], applied row by row, in order. A computer from 0.2.169 on answers in pages
+     * ({ page: true }: a few hundred changes each, with `more`), so a night away is a few small reads instead of a reset;
+     * each page's seq is exact, so it is written down as it lands and a link that drops halfway resumes from there. An
+     * older computer ignores the option and answers everything at once, or a reset.
+     */
+    private suspend fun catchUp(seq: Long): CatchUp {
+        var from = seq
+        var allApplied = true
+        for (round in 0 until MAX_CATCH_UP_PAGES) {
+            val v = call("data.since", listOf(from, JSONObject().put("page", true).put("limit", CATCH_UP_PAGE)), 30_000) as? JSONObject ?: return CatchUp.Reset
+            if (v.optBoolean("reset")) return CatchUp.Reset
+            val a = v.optJSONArray("changes")
+            if (a != null) for (i in 0 until a.length()) a.optJSONObject(i)?.let { c ->
+                val key = ApplyStrikes.keyOf(c)
+                try { applyChange(c); strikes.succeeded(key) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                    if (!strikes.failed(key)) allApplied = false
+                    android.util.Log.w("RemoteLink", "catch-up change $key failed: ${e.message}")
+                }
+            }
+            from = v.optLong("seq", from)
+            if (!v.optBoolean("more")) break
+            // A page that all applied is held: a drop on the next page starts from here, not from the beginning.
+            if (allApplied) seqLedger.progress(from)?.let(::saveSeq)
+            if (round == MAX_CATCH_UP_PAGES - 1) return CatchUp.Reset
+        }
+        publishStatus()
+        return if (allApplied) CatchUp.Done(from) else CatchUp.Partial
+    }
+
+    /**
+     * Read the main chat afresh, as one step of the numbers: what was written down moves to the seq the read was taken
+     * at. [held] is the newest message held before (null: work it out now); [syncOpen]: the caller already began it.
+     */
+    private suspend fun freshRead(limit: Int, held: Long? = runCatching { heldNewestAt() }.getOrNull(), syncOpen: Boolean = false) {
+        val epoch = ledgerEpoch
+        if (!syncOpen) seqLedger.beginSync()
+        val seq = try { initialLoad(limit, held) } catch (e: Exception) { seqLedger.endSync(null); throw e }
+        if (epoch == ledgerEpoch) seqLedger.endSync(seq?.takeIf { it >= 0 })?.let(::saveSeq)
+    }
+
+    /**
+     * The newest [limit] messages of the main chat and every card waiting for an answer, then, when they do not join up
+     * with what the phone already held, the pages in between (or the stale tail goes): see [ResetFill]. Returns the
+     * change-log seq the read was taken at (null when the computer gave none).
+     */
+    private suspend fun initialLoad(limit: Int, held: Long? = runCatching { heldNewestAt() }.getOrNull()): Long? {
+        val r = call("data.list", listOf("chat_item", JSONObject().put("v", 2).put("limit", limit).put("withSeq", true)), 60_000) as? JSONObject ?: return null
+        val a = r.optJSONArray("rows") ?: return null
         val rows = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.optString("id").isNotBlank() }
         rows.forEach(::noteBrainRow)
         db.withTransaction { rows.forEach { putChat(RemoteRows.chat(it, ids, notes)) } }
-        _earlierMore.value = r.optBoolean("more")
-        noteSeq(r.optLong("seq", -1L))
+        // The oldest MESSAGE of the read (the open cards it brings can be weeks old and say nothing about the gap).
+        val oldest = rows.filter { RemoteRows.inMainChat(it) && !RemoteRows.isOpenCard(it) }.minOfOrNull { it.optLong("createdAt", Long.MAX_VALUE) }
+        val fill = ResetFill(page = ::chatPage, put = { page ->
+            page.forEach(::noteBrainRow)
+            db.withTransaction { page.forEach { putChat(RemoteRows.chat(it, ids, notes)) } }
+            page.forEach { fetchMedia(it) }
+        })
+        val out = fill.run(held, oldest, r.optBoolean("more"), fetch = !metered)
+        if (!out.joined) dropStaleTail(out.oldestAt)
+        if (out.pages > 0 || !out.joined) android.util.Log.i("RemoteLink", "fresh read: ${out.pages} page(s) back, ${if (out.joined) "joined up" else "stale tail dropped"} (metered=$metered)")
+        // Older rows on the computer: the read said so, or the walk back did (a bounded walk stops at the join and says
+        // no more, though the computer has older rows still).
+        _earlierMore.value = out.more || r.optBoolean("more")
         publishStatus()
         rows.forEach { fetchMedia(it) }
         rows.forEach { runCatching { cardNoticeIfOpen(it) } }
+        return r.optLong("seq", -1L).takeIf { it >= 0 }
+    }
+
+    /** One page of the main chat older than [before] and newer than [after] (data.page; a computer before 0.2.169 ignores after). */
+    private suspend fun chatPage(before: Long, limit: Int, after: Long): ResetFill.Page? {
+        val r = call("data.page", listOf(before, limit, after), 30_000) as? JSONObject ?: return null
+        val a = r.optJSONArray("rows")
+        val rows = if (a == null) emptyList() else (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.optString("id").isNotBlank() }
+        return ResetFill.Page(rows, r.optBoolean("more"), r.optLong("next", -1L).takeIf { it > 0 })
+    }
+
+    /**
+     * The rows older than [before] could not be joined to the fresh read: they go, so the chat has no hole in it, and
+     * Load earlier fetches them again from the computer when he scrolls up. Cards still waiting on him, the phone's own
+     * rows (lent questions, file cards) and his messages still in the outbox stay.
+     */
+    private fun dropStaleTail(before: Long) {
+        if (before <= 0L || before == Long.MAX_VALUE) return
+        val keep = RemoteAsk.itemIds()
+        runCatching {
+            db.openHelper.writableDatabase.execSQL(
+                "DELETE FROM chat_items WHERE createdAt < $before AND kind NOT IN ('question','approval') " +
+                    "AND meta NOT LIKE '%\"keepLocal\":true%' AND meta NOT LIKE '%\"outbox\"%'" +
+                    if (keep.isEmpty()) "" else " AND id NOT IN (${keep.joinToString(",")})",
+            )
+        }
     }
 
     private fun cardNoticeIfOpen(row: JSONObject) { if (row.optString("kind") in setOf("question", "approval") && RemoteRows.isOpenCard(row)) cardNotice(row, false) }
 
     /** Off mobile data: everything, in the background, so it is all here when it is wanted. */
     private suspend fun fullSync(initial: Boolean) {
-        if (initial) initialLoad(CHAT_ROWS)
+        if (initial) freshRead(CHAT_ROWS)
         for (e in LISTS) runCatching { loadEntity(e) }
     }
 
@@ -1357,7 +1718,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
 
     private var resyncJob: Job? = null
     /** The computer says many rows changed: read afresh, small on mobile data, everything off it. */
-    private fun resyncSoon() { resyncJob?.cancel(); resyncJob = scope.launch { delay(400); runCatching { loadedKinds.clear(); initialLoad(if (metered) FIRST_ROWS else CHAT_ROWS); if (!metered) fullSync(initial = false) } } }
+    private fun resyncSoon() { resyncJob?.cancel(); resyncJob = scope.launch { delay(400); runCatching { loadedKinds.clear(); freshRead(if (metered) FIRST_ROWS else CHAT_ROWS); if (!metered) fullSync(initial = false) } } }
 
     /** The network changed between mobile data and Wi-Fi: tell the computer; catch up in full on Wi-Fi, stop big transfers on mobile. */
     private fun networkChanged() {
@@ -1694,6 +2055,19 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         /** How many rows one connect asks the computer about (a handful in practice; the cap keeps the read small). */
         const val MAX_HELPER_CHECKS = 40
         const val EVT_COMMAND = "device.command"
+        /** An older computer's change number counts once its stream has been quiet this long (SeqLedger.quiet). */
+        const val QUIET_MS = 2_000L
+        /** A change that failed is asked for again this long after (a catch-up from the number held). */
+        const val RETRY_CATCH_UP_MS = 5_000L
+        /** A reply that came between turns rings once the rows have settled for this long (one ring for a burst). */
+        const val REPLY_SETTLE_MS = 2_500L
+        /** A paged catch-up: changes per page, and pages before a fresh read is cheaper. */
+        const val CATCH_UP_PAGE = 300
+        const val MAX_CATCH_UP_PAGES = 60
+        /** A reply wake whose row has not come over the link by then rings from the wake's own words. */
+        const val REPLY_WAKE_FALLBACK_MS = 25_000L
+        /** The replies that already rang, kept across restarts (ReplyRows.kt). */
+        const val RUNG_KEY = "remote_rung_replies"
     }
 }
 
@@ -1738,6 +2112,8 @@ object RemoteHub {
         App.graph(app).runtime.remote = s
         _session.value = s
         s.start()
+        // Messages a stopped app left in the outbox go now (Outbox.kt): with the same send ids, so none arrives twice.
+        s.resendOutbox()
         // Wake-ups reach the phone through their own tiny link while the app is off screen.
         runCatching { com.past9.phoneaos.wakeup.WakeChannel.ensure(app) }
     }
@@ -1777,5 +2153,14 @@ object RemoteHub {
     }
 
     fun onForeground() { _session.value?.onForeground() }
+
+    /**
+     * The computer's reply wake came on the always-on wake channel: a reply is waiting. The app's own link may be let
+     * go (mobile data, off screen), so nothing else would bring it; this does, catches up, and rings from the rows.
+     */
+    fun replyWake(context: Context, wake: JSONObject? = null) {
+        init(context)
+        _session.value?.replyWake(wake)
+    }
     fun onBackground() { _session.value?.onBackground() }
 }
