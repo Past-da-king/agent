@@ -27,6 +27,13 @@ class EchoGate(
     private val tailMs: Long = 250L,
     /** Below this there is nothing to learn and nothing worth holding. */
     private val floor: Float = 0.002f,
+    /**
+     * Once he has clearly talked over the agent, everything passes for this long. Speech has quiet gaps between
+     * syllables; holding those chopped his words into pieces Live could not hear as speech (8 Dec 2026).
+     */
+    private val hangMs: Long = 700L,
+    /** Loud chunks in a row (100 ms each) before the phone itself stops the agent's voice: one is a bump, two is him. */
+    private val overChunks: Int = 2,
 ) {
     @Volatile private var playing = false
     private var lastPlayedMs = 0L
@@ -45,6 +52,16 @@ class EchoGate(
     /** Times he clearly talked over the agent. */
     var bargeIns = 0
         private set
+
+    private var openUntil = 0L
+    private var streak = 0
+
+    /**
+     * He is talking over the agent right now: [overChunks] loud chunks in a row while it speaks. The phone then stops
+     * the agent's voice itself, at once, instead of waiting for Live's server to notice (8 Dec 2026: "I can't cut off
+     * the live agent when it speaks").
+     */
+    @Synchronized fun talkingOver(): Boolean = streak >= overChunks
 
     /** What the echo of our own playback currently sounds like here, 0..1. */
     val echoLevel: Float get() = echo
@@ -74,6 +91,7 @@ class EchoGate(
     @Synchronized fun hold(chunk: ByteArray, n: Int, ownVoice: Boolean = false, now: Long = nowMs()): Boolean {
         if (n < 2) return false
         if (!audible(now)) {
+            streak = 0
             passed++
             return false
         }
@@ -81,7 +99,14 @@ class EchoGate(
         val level = rms(chunk, n)
         val bar = maxOf(echo * openFactor, floor)
         val him = peak >= bar || (peak >= loud && peak >= echo * 1.3f)
-        if (!ownVoice && him) {
+        if (!ownVoice && peak >= bar) {
+            streak++
+            openUntil = now + hangMs
+        } else {
+            streak = 0
+        }
+        // He is mid-sentence over the agent: his quieter syllables go through with the loud ones.
+        if (!ownVoice && (him || now < openUntil)) {
             passed++
             if (peak >= bar) bargeIns++
             return false
