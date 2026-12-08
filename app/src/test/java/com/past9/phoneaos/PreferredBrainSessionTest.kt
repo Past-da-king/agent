@@ -119,6 +119,8 @@ class PreferredBrainSessionTest {
 
     @Test fun mainSendAcceptedRechecksAndHandsBackBeforeMarkingTheTurnBusy() = runBlocking {
         session.sendAccepted("accepted main", emptyList())
+        // sendAccepted returns once the message is safe in the outbox (remote/Outbox.kt); it goes out from there.
+        until("main send reached a brain") { pc.messages.isNotEmpty() || server.messages.isNotEmpty() }
         assertTrue("preferred health was probed", pc.probes > 0)
         assertEquals(listOf("accepted main"), pc.messages.toList())
         assertTrue(server.messages.isEmpty())
