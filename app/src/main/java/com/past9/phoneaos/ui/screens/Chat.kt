@@ -708,7 +708,7 @@ internal fun UserBubble(item: ChatItem) {
     }
     if (sender != null) return
     // Photos or files sent with no words are the whole message: no bubble, and no words put in his mouth.
-    if (text.substringBefore("\n\n[Attached document:").substringBefore("\n\n[Shared with you").substringBefore(com.past9.phoneaos.assist.AssistMessage.MARK).isBlank() && (images.isNotEmpty() || files.isNotEmpty())) return
+    if (text.substringBefore("\n\n[Attached document:").substringBefore("\n\n[Shared with you").substringBefore(com.past9.phoneaos.assist.AssistMessage.MARK).isBlank() && (images.isNotEmpty() || files.isNotEmpty())) { com.past9.phoneaos.remote.OutboxMark(item); return }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
         Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.lg, com.past9.phoneaos.ui.theme.Radius.lg, com.past9.phoneaos.ui.theme.Radius.xs, com.past9.phoneaos.ui.theme.Radius.lg), modifier = Modifier.widthIn(max = 320.dp).padding(start = 48.dp).testTag("own-message-bubble")) {
             Text(text.substringBefore("\n\n[Attached document:").substringBefore("\n\n[Shared with you").substringBefore(com.past9.phoneaos.assist.AssistMessage.MARK).ifBlank { stringResource(R.string.chat_heres_a_document) }, Modifier.padding(horizontal = 16.dp, vertical = 11.dp), style = MaterialTheme.typography.bodyLarge,
@@ -716,6 +716,8 @@ internal fun UserBubble(item: ChatItem) {
         }
     }
     TakeMarkRow(item)
+    // Still in the outbox: Sending, or Not sent with tap-to-retry (remote/Outbox.kt).
+    com.past9.phoneaos.remote.OutboxMark(item)
 }
 
 /** Agent-to-agent messages have their own left-aligned card, distinct from the person's bubble. */

@@ -105,6 +105,9 @@ object WakeChannel {
             }
             override fun onEvent(rpc: RpcClient, name: String, payload: Any?) {
                 if (name == "wakeups.changed") WakeSnapshot.fromWire(payload as? JSONObject, System.currentTimeMillis())?.let { WakeHub.apply(app, it) }
+                // A reply is waiting on the computer (8 Dec 2026): the app's own link may be paused off screen on mobile
+                // data, so this is the only way the reply can reach him. It wakes the link, which catches up and rings.
+                else if (isReplyWake(name)) { Log.i(WakeHub.TAG, "reply wake"); runCatching { replyWake(app, payload as? JSONObject) } }
             }
             override fun onClosed(rpc: RpcClient, why: String, opened: Boolean, problem: LinkProblem) {
                 done.complete(false)
@@ -117,6 +120,13 @@ object WakeChannel {
         return kotlinx.coroutines.withTimeoutOrNull(15_000) { done.await() } ?: run { client.close(); false }
     }
 
+    /** The computer's reply wake. A wake channel hears only wakeups.* events, so that is where it lives. */
+    internal fun isReplyWake(name: String): Boolean = name == REPLY_WAKE || (name.startsWith("wakeups.") && name.contains("reply", ignoreCase = true))
+
+    const val REPLY_WAKE = "wakeups.reply"
+    /** The recent replies, for a channel that was down (computer 0.2.169 on). */
+    const val REPLY_LIST = "wakeups.replies"
+
     private fun hello(context: Context): JSONObject = JSONObject().put("device", phoneFacts(context).toJson().put("wakeOnly", true))
 
     private suspend fun onConnected(context: Context, rpc: RpcClient) {
@@ -126,6 +136,33 @@ object WakeChannel {
             .onFailure { lacksWakeups = (it.message ?: "").contains("not available", ignoreCase = true); Log.w(WakeHub.TAG, "wakeups.list: ${it.message}") }
         report(context)
         flush(context)
+        catchUpReplies(context, rpc)
+    }
+
+    private const val K_REPLY_AT = "reply_wake_at"
+
+    /** One reply wake: noted (its time, for [catchUpReplies]) and handed to the link, which catches up and rings. */
+    private fun replyWake(context: Context, wake: JSONObject?) {
+        val at = wake?.optLong("at", 0L) ?: 0L
+        val prefs = context.getSharedPreferences("wakeups", Context.MODE_PRIVATE)
+        if (at > prefs.getLong(K_REPLY_AT, 0L)) prefs.edit().putLong(K_REPLY_AT, at).apply()
+        RemoteHub.replyWake(context, wake)
+    }
+
+    /**
+     * The channel was down when a reply was written: ask the computer for the recent ones (wakeups.replies) and wake
+     * for the newest that has not rung. Only the newest, since the shade shows one reply line anyway. A computer before
+     * reply wakes has no such call; that is fine.
+     */
+    private suspend fun catchUpReplies(context: Context, rpc: RpcClient) {
+        val prefs = context.getSharedPreferences("wakeups", Context.MODE_PRIVATE)
+        val after = prefs.getLong(K_REPLY_AT, 0L)
+        val list = runCatching { (rpc.call(REPLY_LIST, listOf(after), 15_000) as? JSONObject)?.optJSONArray("replies") }.getOrNull() ?: return
+        val replies = (0 until list.length()).mapNotNull { list.optJSONObject(it) }
+        val newest = replies.lastOrNull { w -> RemoteHub.session.value?.replyRung(w.optString("id")) != true } ?: return
+        replies.maxOfOrNull { it.optLong("at", 0L) }?.let { top -> if (top > after) prefs.edit().putLong(K_REPLY_AT, top).apply() }
+        Log.i(WakeHub.TAG, "reply wake missed while the channel was down: catching up")
+        RemoteHub.replyWake(context, newest)
     }
 
     /** Send his answers the computer has not had yet. */
