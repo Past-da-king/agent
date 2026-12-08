@@ -30,9 +30,7 @@
     <string name="main_voice_preview_anon">Cześć! Tak brzmię.</string>
     <string name="rt_add_key">Dodaj klucz API w ustawieniach, żebym mógł zacząć pracę.</string>
     <string name="rt_battery_tip">Wskazówka: pomocnicy pracują dalej przy zamkniętej aplikacji, ale niektóre telefony (zwłaszcza Samsung) zatrzymują aplikacje w tle, by oszczędzać baterię. Otwórz ustawienia i dotknij „Bateria: bez ograniczeń”, żeby ich nie wyłączało.</string>
-    <string name="rt_branch_failed">Boczny wątek („%1$s”) zakończył się błędem: %2$s</string>
     <string name="rt_done">Gotowe</string>
-    <string name="rt_interrupted_by_close">Byłem w połowie zadania „%1$s”, gdy aplikacja się zamknęła. Powiedz, żebym kontynuował, a to zrobię.</string>
     <string name="rt_not_claude_access">To nie jest token Claude. Zaczyna się od sk-ant-. Użyj logowania przez Claude.</string>
     <string name="rt_note_installed">Zainstalowano · zaloguj się przez %1$s</string>
     <string name="rt_note_no_pack">Pakietu środowiska %1$s nie ma w tej wersji</string>

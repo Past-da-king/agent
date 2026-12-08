@@ -30,9 +30,7 @@
     <string name="main_voice_preview_anon">Hola, así suena mi voz.</string>
     <string name="rt_add_key">Añade una clave API en Ajustes para que pueda empezar a trabajar.</string>
     <string name="rt_battery_tip">Consejo: los ayudantes siguen trabajando con la app cerrada, pero algunos móviles (sobre todo Samsung) detienen las apps en segundo plano para ahorrar batería. Abre Ajustes y toca «Batería: sin restricciones» para que no se corten.</string>
-    <string name="rt_branch_failed">Un hilo paralelo («%1$s») ha fallado: %2$s</string>
     <string name="rt_done">Listo</string>
-    <string name="rt_interrupted_by_close">Estaba a medias con «%1$s» cuando se cerró la app. Dime que siga y lo haré.</string>
     <string name="rt_not_claude_access">Eso no es un token de Claude: empiezan por sk-ant-. Usa Iniciar sesión con Claude.</string>
     <string name="rt_note_installed">Instalado · inicia sesión con %1$s</string>
     <string name="rt_note_no_pack">El paquete del entorno de %1$s no está en esta versión</string>

@@ -925,6 +925,16 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
 
     /** When the computer last started a new main chat (its "New chat" divider); 0 when it never has. */
     @Volatile private var dividerMain = 0L
+
+    /**
+     * Take off this phone what a newer New chat divider closed. Each row is judged on its own clock (RemoteRows.closedByNewChat):
+     * the computer's rows against the divider, the phone's own rows against the moment the phone saw it, so a clock that is
+     * off on either side neither deletes his new message nor keeps the old chat.
+     */
+    private suspend fun closeBeforeDivider(divider: Long, seenAt: Long = System.currentTimeMillis()) = runCatching {
+        val gone = db.chat().all().first().filter { RemoteRows.closedByNewChat(it, divider, seenAt) }.map { it.id }
+        if (gone.isNotEmpty()) db.openHelper.writableDatabase.execSQL("DELETE FROM chat_items WHERE id IN (${gone.joinToString(",")})")
+    }
     private var reloadJob: Job? = null
     private fun reloadSoon() { reloadJob?.cancel(); reloadJob = scope.launch { delay(400); runCatching { reloadAll() } } }
 
@@ -955,12 +965,9 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
                 val newCard = RemoteRows.isOpenCard(row) && ids.localOrNull(row.optString("id")) == null
                 // A New chat on the computer: what it closed comes off this phone at once, so the screen empties the
                 // moment the person clears the chat (cards still waiting on them stay, as they do everywhere).
-                if (c == "main" && RemoteRows.isDivider(row)) {
-                    dividerMain = maxOf(dividerMain, row.optLong("createdAt"))
-                    runCatching {
-                        db.openHelper.writableDatabase.execSQL(
-                            "DELETE FROM chat_items WHERE kind NOT IN ('question','approval') AND createdAt < $dividerMain")
-                    }
+                if (c == "main" && RemoteRows.isDivider(row) && row.optLong("createdAt") > dividerMain) {
+                    dividerMain = row.optLong("createdAt")
+                    closeBeforeDivider(dividerMain)
                 }
                 // A row from before that divider is history: it is not put back (its open card, if any, still is).
                 if (c == "main" && !RemoteRows.isDivider(row) && !RemoteRows.isOpenCard(row) && RemoteRows.closed(row, dividerMain)) return
@@ -1023,8 +1030,14 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
     internal suspend fun tellReply() {
         if (ChatOnScreen.showing()) return
         repeat(3) {
-            val words = newestAgentWords()
-            if (words != null) { App.graph(app).phone.replyPosted(words, internal = !answersHim()); return }
+            val newest = newestAgentWords()
+            if (newest != null) {
+                // Only a reply for him rings (ui/MainThread.kt, the desktop's docs/main-chat-audience.md): flagged foreground
+                // or written for him; an unflagged one only when this turn answered him.
+                val his = answersHim()
+                if (com.past9.phoneaos.ui.MainThread.rings(newest.first, newest.second, his)) App.graph(app).phone.replyPosted(newest.first, internal = !his)
+                return
+            }
             delay(600)
         }
     }
@@ -1045,15 +1058,15 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
     }.getOrDefault(true)
 
     /** The newest thing the agent said since this turn started, if it said anything at all. */
-    private fun newestAgentWords(): String? = runCatching {
+    private fun newestAgentWords(): Pair<String, String>? = runCatching {
         // Only words the chat actually shows. A reply to another agent (a background row) is folded out of the
         // conversation on this phone, so ringing for it told him about a message he then could not find (7 Dec 2026).
         db.query("SELECT id, text, meta FROM chat_items WHERE kind = 'agent' ORDER BY id DESC LIMIT 8", null).use { c ->
             while (c.moveToNext()) {
                 if (c.getLong(0) <= replyAfterId) return@use null
                 val text = c.getString(1)?.takeIf { it.isNotBlank() } ?: continue
-                if (Background.of("agent", text, c.getString(2).orEmpty())) continue
-                return@use text
+                if (!com.past9.phoneaos.ui.MainThread.shows("agent", text, c.getString(2).orEmpty())) continue
+                return@use text to c.getString(2).orEmpty()
             }
             null
         }

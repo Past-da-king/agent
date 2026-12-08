@@ -28,9 +28,7 @@
     <string name="main_voice_preview_anon">Báwo, báyìí ni mo ṣe ń dún.</string>
     <string name="rt_add_key">Fi kọ́kọ́rọ́ API kún Ètò kí n lè bẹ̀rẹ̀ iṣẹ́.</string>
     <string name="rt_battery_tip">Ìmọ̀ràn: àwọn olùrànlọ́wọ́ ń tẹ̀síwájú ní ṣíṣiṣẹ́ nígbà tí app bá wà ní títì, ṣùgbọ́n àwọn fóònù kan (pàápàá Samsung) ń dá àwọn app ẹ̀yìn dúró láti fi agbára bátìrì pamọ́. Ṣí Ètò kí o sì tẹ “Battery: unrestricted” kí a má baà gé wọn kúrò.</string>
-    <string name="rt_branch_failed">Okùn ẹ̀gbẹ́ kan (\"%1$s\") kùnà: %2$s</string>
     <string name="rt_done">Ti parí</string>
-    <string name="rt_interrupted_by_close">Mo wà láàrín \"%1$s\" nígbà tí app tì. Sọ fún mi kí n tẹ̀síwájú, èmi yóò sì tẹ̀síwájú.</string>
     <string name="rt_not_claude_access">Èyí kì í ṣe àmì Claude. Ó bẹ̀rẹ̀ pẹ̀lú sk-ant-. Lo Wọlé pẹ̀lú Claude dípò.</string>
     <string name="rt_note_installed">A ti fi sílẹ̀ · wọlé pẹ̀lú %1$s</string>
     <string name="rt_note_no_pack">Àpò ìgbà ṣíṣiṣẹ́ %1$s kò sí nínú ẹ̀yà yìí</string>

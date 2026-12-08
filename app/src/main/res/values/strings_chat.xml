@@ -171,21 +171,6 @@
     <string name="chat_idea_week">Plan my week: what\'s open and what\'s due</string>
     <string name="chat_idea_news">Every morning at 7, give me the news that matters to me</string>
     <string name="chat_idea_flights">Remember that I prefer window seats and no red-eye flights</string>
-    <string name="chat_branch_row">Branch · %1$s · %2$s</string>
-    <string name="chat_branch_eyebrow">BRANCH</string>
-    <string name="chat_branch_nothing">Nothing logged yet.</string>
-    <string name="chat_branch_said">Said: %1$s</string>
-    <string name="chat_branch_merged">merged</string>
-    <string name="chat_branch_working">working</string>
-    <string name="chat_branch_done">done</string>
-    <string name="chat_branch_superseded">replaced by your correction</string>
-    <string name="chat_branch_interrupted">interrupted</string>
-    <string name="chat_branch_failed">failed</string>
-    <string name="chat_branch_stopped">stopped</string>
-    <string name="chat_branch_rel_supersede">Supersede</string>
-    <string name="chat_branch_rel_related">Related</string>
-    <string name="chat_branch_rel_parallel">Parallel</string>
-    <string name="chat_branch_rel_ack">Ack</string>
     <string name="chat_your_agent">Your agent</string>
     <string name="ui_helper_paused">Paused</string>
     <!-- new in 0.12.12 -->

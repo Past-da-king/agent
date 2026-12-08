@@ -25,7 +25,7 @@ class ComposioEnsureLoadedGuardTest {
         val rt = src("agent/AgentRuntime.kt")
         assertTrue("AgentRuntime.ensureAppTools is gone", rt.contains("private suspend fun ensureAppTools()"))
         assertTrue("ensureAppTools no longer calls ComposioConnect.ensureLoaded", Regex("""ensureAppTools\(\)\s*\{[^}]*ComposioConnect\.ensureLoaded\(""").containsMatchIn(rt.replace("\n", " ")))
-        for (fn in listOf("runTurn", "runBranchTurn", "runHelper", "runBackground")) {
+        for (fn in listOf("runTurn", "runHelper", "runBackground")) {
             val at = rt.indexOf("fun $fn(")
             assertTrue("$fn is gone", at >= 0)
             val head = rt.substring(at, minOf(rt.length, at + 900))

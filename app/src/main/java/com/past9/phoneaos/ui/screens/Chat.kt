@@ -203,7 +203,8 @@ fun group(items: List<ChatItem>, hideHelpers: Boolean = false, background: Set<L
         flushCall()
         when {
             it.kind == "activity" && m.has("helper") -> {} // shown inside its helper's card
-            it.kind == "activity" && m.has("branch") -> {} // shown inside its branch's sheet
+            // Old double-texting rows (before 8 Dec 2026): still in the data, never drawn.
+            it.kind == "branch" || (it.kind == "activity" && m.has("branch")) -> {}
             hideHelpers && it.kind == "helper" -> {} // shown as a live card at the foot of the chat
             // A helper only shows while it works: once it's done or stopped it leaves the chat; its result lives in the agent's reply.
             it.kind == "helper" && run {
@@ -249,6 +250,11 @@ fun ChatScreen(
     showBackground: Boolean = false,
 ) {
     val byId = remember(items) { items.associateBy { it.id } }
+    // The main chat is him and his main agent (ui/MainThread.kt): everything else stays in the data and out of the thread.
+    // Settings' "Show background agent messages" puts it back inline, muted, exactly as the chat drew it before.
+    val offThread = remember(items) { com.past9.phoneaos.ui.MainThread.hidden(items) }
+    val allItems = items
+    @Suppress("NAME_SHADOWING") val items = remember(allItems, offThread, showBackground) { if (showBackground || offThread.isEmpty()) allItems else allItems.filter { it.id !in offThread } }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     // The chat opens where he left off: at the first unread message, else at the latest. `baseline` is what he had
@@ -267,17 +273,16 @@ fun ChatScreen(
         minOf(byWindow, byUnread)
     }
     val hideHelpers = live != null
-    // Background rows: what the agent's own project chats, helpers, routines and desks sent it. group() leaves them out and
-    // draws one quiet line per run; switched on in Settings they stay inline, muted (remote/Background.kt).
-    val background = remember(items) { com.past9.phoneaos.remote.Background.hidden(items) }
-    /** The runs he opened by tapping their line: the id of each run's first row. */
+    // Rows off the main thread are not in `items` at all now, so there is no folded "N background updates" line left to draw
+    // (8 Dec 2026: those lines ended up being all he saw). With the setting on they are inline and muted instead.
+    val background = if (showBackground) offThread else emptySet()
+    /** The runs he opened by tapping their line: the id of each run's first row (the main chat folds none now). */
     var opened by remember { mutableStateOf<Set<Long>>(emptySet()) }
-    val folded = if (showBackground) emptySet<Long>() else background
-    val rows = remember(items, firstShown, markerId, markerCount, hideHelpers, background, folded, opened) {
-        val g = withMarker(group(items.drop(firstShown), hideHelpers, folded, opened), markerId, markerCount)
+    val rows = remember(items, firstShown, markerId, markerCount, hideHelpers, opened) {
+        val g = withMarker(group(items.drop(firstShown), hideHelpers, emptySet(), opened), markerId, markerCount)
         if (firstShown > 0) listOf<Row_>(Row_.Earlier) + g else g
     }
-    /** The thread as it reads: a background row is in the data, never in a count of what is new for him. */
+    /** The thread as it reads: a row off the main thread is in the data, never in a count of what is new for him. */
     val counted = remember(items, background) { if (background.isEmpty()) items else items.filter { it.id !in background } }
     /** Tap a quote: jump to the message it quotes (loading earlier history first if it is not on screen). */
     val jumpTo: (Long) -> Unit = { id ->
@@ -442,7 +447,8 @@ private fun ThreadItem(
                 "card" -> { val id = JSONObject(item.meta).optString("card"); com.past9.phoneaos.ui.CardChatRow(LocalCards.current.firstOrNull { it.id == id }, item.text) { actions.onCard(id) } }
                 // A video, picture or sound an agent showed on the computer, playing here (0.15.27).
                 "media" -> com.past9.phoneaos.ui.MediaChatRow(item, rs)
-                "branch" -> BranchRow(item, items.filter { a -> JSONObject(a.meta).optLong("branch") == item.id && (a.kind == "activity" || a.kind == "agent") })
+                // An old double-texting row (before 8 Dec 2026): it loads, and draws nothing.
+                "branch" -> {}
                 "helper" -> HelperRow(item, items.filter { a -> a.kind == "activity" && JSONObject(a.meta).optLong("helper") == item.id })
                 "activity" -> if (JSONObject(item.meta).has("file")) FileCard(item) else ImageActivity(item)
                 else -> { val sent = com.past9.phoneaos.remote.Mentions.noticeOf(item.meta)
@@ -986,60 +992,6 @@ private fun HelperRow(item: ChatItem, steps: List<ChatItem>) {
     val onStop = LocalStopHelper.current
     com.past9.phoneaos.ui.HelperCard(h, onClick = { open = true })
     if (open) com.past9.phoneaos.ui.HelperSheet(h, onStop, onDismiss = { open = false })
-}
-
-/**
- * A message sent while the agent was busy ran as a branch of it. One quiet line in the chat; tap for the branch's own steps
- * and what it said (a bottom sheet, never a dialog).
- */
-@Composable
-fun BranchRow(item: ChatItem, steps: List<ChatItem>) {
-    var open by remember { mutableStateOf(false) }
-    val m = JSONObject(item.meta); val cs = MaterialTheme.colorScheme
-    val state = m.optString("state")
-    val label = branchStateLabel(state, m.optBoolean("merged"))
-    Surface(onClick = { open = true }, shape = RoundedCornerShape(50), color = cs.surfaceContainer, modifier = Modifier.padding(start = 4.dp)) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.CallSplit, null, Modifier.size(14.dp), tint = if (state == "failed") cs.error else cs.onSurfaceVariant)
-            Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.chat_branch_row, label, item.text.take(32) + if (item.text.length > 32) "..." else ""), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-    if (open) com.past9.phoneaos.ui.AgentSheet({ open = false }) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
-            Text(stringResource(R.string.chat_branch_eyebrow), style = com.past9.phoneaos.ui.theme.Eyebrow, color = cs.onSurfaceVariant)
-            Text(item.text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
-            Text("${relationLabel(m.optString("relation"))} · $label", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp, bottom = 16.dp))
-            if (steps.isEmpty()) Text(stringResource(R.string.chat_branch_nothing), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
-            steps.forEach { a ->
-                Text(if (a.kind == "agent") stringResource(R.string.chat_branch_said, a.text) else a.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 5.dp))
-            }
-            m.optString("error").takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.error, modifier = Modifier.padding(top = 10.dp)) }
-        }
-    }
-}
-
-/** "working", "done", "merged"... */
-@Composable
-fun branchStateLabel(state: String, merged: Boolean) = when {
-    merged -> stringResource(R.string.chat_branch_merged)
-    state == "running" -> stringResource(R.string.chat_branch_working)
-    state == "done" -> stringResource(R.string.chat_branch_done)
-    state == "superseded" -> stringResource(R.string.chat_branch_superseded)
-    state == "interrupted" -> stringResource(R.string.chat_branch_interrupted)
-    state == "failed" -> stringResource(R.string.chat_branch_failed)
-    state == "stopped" -> stringResource(R.string.chat_branch_stopped)
-    else -> state
-}
-
-/** How a branch relates to the work it joined (Relation.word), for its sheet. */
-@Composable
-private fun relationLabel(word: String) = when (word) {
-    "supersede" -> stringResource(R.string.chat_branch_rel_supersede)
-    "related" -> stringResource(R.string.chat_branch_rel_related)
-    "parallel" -> stringResource(R.string.chat_branch_rel_parallel)
-    "ack" -> stringResource(R.string.chat_branch_rel_ack)
-    else -> word.replaceFirstChar { it.uppercase() }
 }
 
 /** The user's cards, so a card in the chat can show its live headline. */

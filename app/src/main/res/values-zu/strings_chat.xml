@@ -166,21 +166,6 @@
     <string name="chat_idea_week">Hlela iviki lami: okuvulekile nokufanele kuphele</string>
     <string name="chat_idea_news">Njalo ekuseni ngo-7, ngiphe izindaba ezibalulekile kimi</string>
     <string name="chat_idea_flights">Khumbula ukuthi ngithanda isihlalo esiseduze nefasitela futhi ngingathandi ukundiza ebusuku</string>
-    <string name="chat_branch_row">Igatsha · %1$s · %2$s</string>
-    <string name="chat_branch_eyebrow">IGATSHA</string>
-    <string name="chat_branch_nothing">Akukabikho okulogiwe.</string>
-    <string name="chat_branch_said">Kuthiwe: %1$s</string>
-    <string name="chat_branch_merged">kuhlanganisiwe</string>
-    <string name="chat_branch_working">kuyasebenza</string>
-    <string name="chat_branch_done">kwenziwe</string>
-    <string name="chat_branch_superseded">kushintshwe ukulungisa kwakho</string>
-    <string name="chat_branch_interrupted">kuphazanyisiwe</string>
-    <string name="chat_branch_failed">kuhlulekile</string>
-    <string name="chat_branch_stopped">kumisiwe</string>
-    <string name="chat_branch_rel_supersede">Shintsha</string>
-    <string name="chat_branch_rel_related">Okuhlobene</string>
-    <string name="chat_branch_rel_parallel">Ngasikhathi sinye</string>
-    <string name="chat_branch_rel_ack">Kwemukelwe</string>
     <string name="chat_your_agent">I-agent yakho</string>
     <string name="ui_helper_paused">Kumiswe okwesikhashana</string>
     <!-- new in 0.12.12 -->

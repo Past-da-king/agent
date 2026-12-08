@@ -38,8 +38,10 @@ class BackgroundRuleTest {
     }
 
     @Test
-    fun aCallSystemDeviceOrUnsignedRowStaysVisible() {
-        for (from in listOf("call", "system", "device")) assertFalse(from, Background.of("user", "the call ended", via(from)))
+    fun aCallDeviceOrUnsignedRowStaysVisible() {
+        for (from in listOf("call", "device")) assertFalse(from, Background.of("user", "the call ended", via(from)))
+        // 8 Dec 2026, as on the desktop: the app telling the agent something is for the agent.
+        assertTrue(Background.of("user", "The phone answered: done.", via("system")))
         assertFalse(Background.of("user", "anything with no sender at all", "{}"))
     }
 

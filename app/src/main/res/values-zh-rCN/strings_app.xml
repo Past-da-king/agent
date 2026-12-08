@@ -27,9 +27,7 @@
     <string name="main_voice_preview_anon">你好，这就是我的说话方式。</string>
     <string name="rt_add_key">请在设置中添加 API 密钥，我才能开始工作。</string>
     <string name="rt_battery_tip">提示：应用关闭后帮手仍会继续工作，但部分手机（尤其是三星）为省电会停止后台应用。打开设置，点按“电池：不受限制”，避免它们被中断。</string>
-    <string name="rt_branch_failed">一个旁支任务（“%1$s”）失败了：%2$s</string>
     <string name="rt_done">完成</string>
-    <string name="rt_interrupted_by_close">应用关闭时，我正在处理“%1$s”。告诉我继续，我就接着做。</string>
     <string name="rt_not_claude_access">这不是 Claude 令牌。它以 sk-ant- 开头。请改用“使用 Claude 登录”。</string>
     <string name="rt_note_installed">已安装 · 使用 %1$s 登录</string>
     <string name="rt_note_no_pack">此版本不包含 %1$s 运行包</string>

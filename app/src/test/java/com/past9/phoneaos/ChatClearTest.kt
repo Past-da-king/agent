@@ -26,8 +26,10 @@ import org.robolectric.annotation.Config
 
 /**
  * Clearing the chat (issue #14, 4 Nov 2026). With a computer paired the chat on screen is that computer's, so the clear
- * is two halves in one order: the computer is asked for a new chat (memory.newChat) first, then this phone's copy goes.
- * Doing it the other way round put the whole old conversation back at the next read, and the next turn still carried it.
+ * is two halves: this phone's copy, and a new chat on the computer (memory.newChat). Clearing only the phone put the
+ * whole old conversation back at the next read. Since 8 Dec 2026 the phone's copy goes first, so New chat opens clean
+ * at once instead of after the computer answers; what the computer sends of the old chat meanwhile is closed by its
+ * divider (NewChatCleanTest).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -70,6 +72,17 @@ class ChatClearTest {
         assertNull("nothing to resume", settings.extra("claude_session"))
         assertNull("nothing to resume", settings.extra("conversation_id"))
         assertNull("no branch left waiting", settings.extra("branch_pending"))
+    }
+
+    @Test fun thePhoneIsAlreadyClearWhileTheComputerIsAsked() = runBlocking {
+        seed()
+        val rt = runtime()
+        var rowsWhenAsked = -1
+        rt.newChatOnComputer = { rowsWhenAsked = count("chat_items") + count("turns"); NewChatOutcome.STARTED }
+        val epoch = rt.chatEpoch.value
+        rt.clearChat()
+        assertEquals("the chat on screen was empty before the computer answered", 0, rowsWhenAsked)
+        assertEquals("the chat screen starts over", epoch + 1, rt.chatEpoch.value)
     }
 
     @Test fun anOlderComputerIsClearedHereAndSaidSoPlainly() = runBlocking {

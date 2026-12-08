@@ -599,6 +599,9 @@ class MainActivity : ComponentActivity() {
                         beforeSend()
                         g.runtime.sendAccepted(text, pics, files, voiceReply = true, dictation = kotlin.coroutines.coroutineContext[com.past9.phoneaos.voice.TakeContext]?.id)
                     })
+                    // A New chat starts the screen over: no scroll place, unread divider or opened row from the old chat.
+                    val chatEpoch by g.runtime.chatEpoch.collectAsStateWithLifecycle()
+                    androidx.compose.runtime.key(chatEpoch) {
                     ChatScreen(items, status, settings.agentName, settings.userName, browserLive, draft, { draft = it },
                         listening = composerTools.listening(mainBox), live = liveUi, showBackground = settings.showBackgroundMessages,
                         readMark = { g.settings.extra("chatRead")?.toLongOrNull() ?: Long.MAX_VALUE },
@@ -628,6 +631,7 @@ class MainActivity : ComponentActivity() {
                         morning = if (!morningNow) null else (brief?.takeIf { it.ideas.isNotEmpty() }?.let { b ->
                             com.past9.phoneaos.ui.screens.MorningUi(b.greeting, b.line, b.body, b.ideas.map { it.icon to it.text }, preparingBrief, { com.past9.phoneaos.triggers.Overnight.dismissMorning(this@MainActivity) })
                         } ?: com.past9.phoneaos.ui.screens.MorningUi(preparing = preparingBrief, onBackToChat = { com.past9.phoneaos.triggers.Overnight.dismissMorning(this@MainActivity) })))
+                    }
                 }
                 composable("pchat/{chat}?name={name}") { e ->
                     com.past9.phoneaos.ui.screens.ProjectChatScreen(e.arguments?.getString("chat").orEmpty(), e.arguments?.getString("name").orEmpty(),

@@ -159,21 +159,6 @@
     <string name="chat_idea_week">Ṣètò ọ̀sẹ̀ mi: ohun tó ṣí sílẹ̀ àti èyí tó yẹ kó parí</string>
     <string name="chat_idea_news">Ní òwúrọ̀ kọ̀ọ̀kan ní agogo 7, fún mi ní àwọn ìròyìn tó ṣe pàtàkì fún mi</string>
     <string name="chat_idea_flights">Rántí pé mo fẹ́ ìjókòó lẹ́gbẹ̀ẹ́ fèrèsé, mi ò sì fẹ́ ìrìnàjò òfúrufú òru</string>
-    <string name="chat_branch_row">Ẹ̀ka · %1$s · %2$s</string>
-    <string name="chat_branch_eyebrow">Ẹ̀KA</string>
-    <string name="chat_branch_nothing">Kò tíì sí ohun tí a kọ sílẹ̀.</string>
-    <string name="chat_branch_said">Ó sọ pé: %1$s</string>
-    <string name="chat_branch_merged">a ti dàpọ̀</string>
-    <string name="chat_branch_working">ń ṣiṣẹ́</string>
-    <string name="chat_branch_done">ti parí</string>
-    <string name="chat_branch_superseded">a ti fi àtúnṣe rẹ rọ́pò rẹ̀</string>
-    <string name="chat_branch_interrupted">a ti dá a dúró</string>
-    <string name="chat_branch_failed">ó kùnà</string>
-    <string name="chat_branch_stopped">a ti dá a dúró</string>
-    <string name="chat_branch_rel_supersede">Rọ́pò</string>
-    <string name="chat_branch_rel_related">Tó jọmọ́</string>
-    <string name="chat_branch_rel_parallel">Ní àkókò kan náà</string>
-    <string name="chat_branch_rel_ack">A gbà á</string>
     <string name="chat_your_agent">Agent rẹ</string>
     <string name="ui_helper_paused">A dá dúró fún ìgbà díẹ̀</string>
     <!-- new in 0.12.12 -->

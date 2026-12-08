@@ -18,7 +18,7 @@ import org.json.JSONObject
  * in the background, then ends its turn, so the user can keep talking to it while helpers run.
  * When a helper finishes, its result comes back to the main agent as a new message.
  */
-class DelegateTool(private val start: suspend (task: String, label: String, model: String?, profile: String?, batch: String?, pinned: String?) -> Long) : Tool {
+class DelegateTool(private val start: suspend (task: String, label: String, model: String?, profile: String?, batch: String?, pinned: String?, fork: Boolean) -> Long) : Tool {
     override val spec = ToolSpec("delegate", "Set helper agents working in the background. They do ALL the actual work: browsing, searching the web, apps, booking, " +
         "sending, files, code, machines, creating routines. Each brief must stand alone: the goal, everything you know that matters (names, dates, the user's " +
         "preferences and constraints from memory), exactly what to do or find, what to hand back, and anything that needs the user's approval. Returns at once; " +
@@ -28,16 +28,18 @@ class DelegateTool(private val start: suspend (task: String, label: String, mode
             "models" to strList("Optional: which helper model runs each brief, same order (an id or name from YOUR HELPERS). Leave out for the default."),
             "profiles" to strList("Optional: the user's profile each helper works in, same order (e.g. 'Acme work'). It can then only use that profile's connected accounts."),
             "together" to bool("These briefs are parts of ONE answer: hold every result until all are done and hand them to you as one message. Default false."),
-            "agents" to strList("Optional: send a brief to one of YOUR PINNED AGENTS instead of a fresh helper, same order (its name; an empty string means a fresh helper). It keeps its whole earlier context, so the brief can be just the new job.")))
+            "agents" to strList("Optional: send a brief to one of YOUR PINNED AGENTS instead of a fresh helper, same order (its name; an empty string means a fresh helper). It keeps its whole earlier context, so the brief can be just the new job."),
+            "fork" to bool("RARELY needed, and costly: start these helpers with your WHOLE conversation so far instead of only the brief. It carries all your context and uses far more of the user's usage. Only when the job truly depends on everything said and can't be put in a brief. Default false.")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val arr = input.optJSONArray("tasks") ?: return "No tasks given"
         val labels = input.optJSONArray("labels"); val models = input.optJSONArray("models"); val profiles = input.optJSONArray("profiles"); val agents = input.optJSONArray("agents")
         val tasks = (0 until arr.length()).map { arr.getString(it) }.filter { it.isNotBlank() }.take(5)
         if (tasks.isEmpty()) return "No tasks given"
         val batch = if (input.optBoolean("together") && tasks.size > 1) "b" + java.util.UUID.randomUUID().toString().take(8) else null
+        val fork = input.optBoolean("fork")
         val started = tasks.mapIndexed { i, t ->
             val label = labels?.optString(i)?.trim()?.takeIf { it.isNotBlank() }?.take(40) ?: t.trim().split(Regex("\\s+")).take(4).joinToString(" ")
-            val id = runCatching { start(t, label, models?.optString(i)?.takeIf { it.isNotBlank() }, profiles?.optString(i)?.takeIf { it.isNotBlank() }, batch, agents?.optString(i)?.takeIf { it.isNotBlank() }) }
+            val id = runCatching { start(t, label, models?.optString(i)?.takeIf { it.isNotBlank() }, profiles?.optString(i)?.takeIf { it.isNotBlank() }, batch, agents?.optString(i)?.takeIf { it.isNotBlank() }, fork) }
                 .getOrElse { return "Couldn't start helpers: ${it.message}" }
             "#$id $label"
         }

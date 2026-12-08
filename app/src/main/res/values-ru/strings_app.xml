@@ -30,9 +30,7 @@
     <string name="main_voice_preview_anon">Привет! Вот так я звучу.</string>
     <string name="rt_add_key">Добавьте API-ключ в настройках, чтобы я мог начать работу.</string>
     <string name="rt_battery_tip">Совет: помощники продолжают работать при закрытом приложении, но некоторые телефоны (особенно Samsung) останавливают фоновые приложения для экономии заряда. Откройте настройки и нажмите «Батарея: без ограничений», чтобы их не отключали.</string>
-    <string name="rt_branch_failed">Побочная ветка («%1$s») завершилась ошибкой: %2$s</string>
     <string name="rt_done">Готово</string>
-    <string name="rt_interrupted_by_close">Я был на середине задачи «%1$s», когда приложение закрылось. Скажите мне продолжить, и я продолжу.</string>
     <string name="rt_not_claude_access">Это не токен Claude. Он начинается с sk-ant-. Лучше используйте вход через Claude.</string>
     <string name="rt_note_installed">Установлено · войдите через %1$s</string>
     <string name="rt_note_no_pack">Пакет среды выполнения %1$s не включён в эту сборку</string>

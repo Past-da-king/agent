@@ -29,9 +29,7 @@
     <string name="main_voice_preview_anon">નમસ્તે, હું આવો અવાજ ધરાવું છું.</string>
     <string name="rt_add_key">હું કામ શરૂ કરી શકું એ માટે સેટિંગ્સમાં API કી ઉમેરો.</string>
     <string name="rt_battery_tip">સૂચન: એપ બંધ હોય ત્યારે પણ મદદનીશ્સ કામ કરતા રહે છે, પણ કેટલાક ફોન (ખાસ કરીને Samsung) બેટરી બચાવવા બૅકગ્રાઉન્ડ એપ બંધ કરી દે છે. સેટિંગ્સ ખોલો અને \"Battery: unrestricted\" પર ટૅપ કરો, જેથી તેઓ બંધ ન થાય.</string>
-    <string name="rt_branch_failed">એક સાઇડ થ્રેડ (\"%1$s\") નિષ્ફળ ગયો: %2$s</string>
     <string name="rt_done">થઈ ગયું</string>
-    <string name="rt_interrupted_by_close">એપ બંધ થઈ ત્યારે હું \"%1$s\" પર અધવચ્ચે હતો. આગળ વધવાનું કહો, હું આગળ વધીશ.</string>
     <string name="rt_not_claude_access">એ Claude ટોકન નથી. તે sk-ant- થી શરૂ થાય છે. તેના બદલે Sign in with Claude નો ઉપયોગ કરો.</string>
     <string name="rt_note_installed">ઇન્સ્ટૉલ થયું · %1$s વડે સાઇન ઇન કરો</string>
     <string name="rt_note_no_pack">આ બિલ્ડમાં %1$s રનટાઇમ પૅક નથી</string>

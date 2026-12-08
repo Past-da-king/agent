@@ -57,16 +57,22 @@ class AgentLoop(
         ctx: ToolContext,
         onEvent: suspend (AgentEvent) -> Unit = {},
         onAppend: suspend (Msg) -> Unit = {},
-        /** Messages sent in while it works (the main agent steering a helper). Read before every step. */
+        /** Messages sent in while it works (the main agent steering a helper, or the user writing to the main agent). Read before every step. */
         incoming: suspend () -> List<String> = { emptyList() },
+        /** How each incoming message is labelled for the model. A helper hears its main agent; the main agent's notes come labelled already. */
+        frame: (String) -> String = { "[The main agent, while you work] $it" },
+        /** The message the incoming notes went into, so the caller can save it: replaced = the last message grew, else a new one. */
+        onIncoming: suspend (Msg, replaced: Boolean) -> Unit = { _, _ -> },
     ): String {
         var lastText = ""
         for (step in 1..maxSteps) {
             incoming().takeIf { it.isNotEmpty() }?.let { notes ->
-                val text = Block.Text(notes.joinToString("\n\n") { "[The main agent, while you work] $it" })
+                val text = Block.Text(notes.joinToString("\n\n") { frame(it) })
                 // Ride along in the last user message (after tool results) so the turn order stays valid everywhere.
                 val last = history.lastOrNull()
-                if (last != null && last.role == Role.USER) history[history.lastIndex] = Msg(Role.USER, last.blocks + text) else history += Msg(Role.USER, listOf(text))
+                val replaced = last != null && last.role == Role.USER
+                if (replaced) history[history.lastIndex] = Msg(Role.USER, last!!.blocks + text) else history += Msg(Role.USER, listOf(text))
+                onIncoming(history.last(), replaced)
             }
             onEvent(AgentEvent.Thinking(step))
             Trim.fit(history)

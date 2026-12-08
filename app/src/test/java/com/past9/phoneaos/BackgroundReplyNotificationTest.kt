@@ -22,11 +22,11 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * A reply the chat folds away must not ring (7 Dec 2026).
+ * A reply the chat leaves out must not ring (7 Dec 2026), and the phone rings only for what the main thread shows
+ * (8 Dec 2026, ui/MainThread.kt): the main agent's replies to him, never its answers to another agent.
  *
  * His phone notified him of a reply the chat then folded away: the shade said a message had arrived and there was
- * nothing in the conversation, which is how a message "goes missing". A reply of the agent's own is always drawn now,
- * so it always rings; only what the agent RECEIVES from its own machinery folds away.
+ * nothing in the conversation, which is how a message "goes missing". So what rings and what is drawn are one rule.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -51,16 +51,35 @@ class BackgroundReplyNotificationTest {
         db.chat().insert(ChatItem(kind = "agent", text = text, meta = meta))
     }
 
-    @Test fun aReplyMarkedBackgroundByAComputerStillRings() = runBlocking {
-        // 7 Dec 2026: his answers were marked background and folded away, so the shade announced words the chat never
-        // showed. A reply is the conversation now, so it is drawn and it rings.
+    @Test fun aReplyTheComputerMarkedAsAnsweringAnotherAgentDoesNotRing() = runBlocking {
+        // 8 Dec 2026: the computer marks the main agent's rows background exactly when its turn answers another agent
+        // (desktop shared/sender.ts turnAudienceMeta). That reply is not drawn in his chat, so it does not ring either.
         session.runEvent("run_started")
-        said("Both of your questions got answers: two agents are running.", """{"visibility":"background"}""")
+        said("Noted, the build is done.", """{"visibility":"background"}""")
+        session.runEvent("run_finished")
+        session.tellReply()
+        assertEquals("nothing for him, nothing announced", null, reply())
+    }
+
+    @Test fun anUnflaggedReplyInHisTurnRings() = runBlocking {
+        session.runEvent("run_started")
+        db.chat().insert(ChatItem(kind = "user", text = "how is everything?", meta = """{"own":true}"""))
+        said("Both of your questions got answers: two agents are running.")
         session.runEvent("run_finished")
         session.tellReply()
         val n = reply()
-        assertNotNull("a reply is always drawn, so it is always announced", n)
+        assertNotNull("a reply to him is drawn, so it is announced", n)
         assertEquals(true, n!!.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.contains("Both of your questions"))
+    }
+
+    @Test fun anUnflaggedReplyToAnotherAgentDoesNotRing() = runBlocking {
+        // An older computer writes no flag: the reply takes its turn's audience, and this turn answered a project.
+        session.runEvent("run_started")
+        db.chat().insert(ChatItem(kind = "user", text = "[From project LondaCorp] build is out", meta = """{"via":{"from":"project","name":"LondaCorp","chat":"pc1"}}"""))
+        said("Noted.")
+        session.runEvent("run_finished")
+        session.tellReply()
+        assertEquals(null, reply())
     }
 
     @Test fun theNewestWordTheChatShowsIsTheOneAnnounced() = runBlocking {
