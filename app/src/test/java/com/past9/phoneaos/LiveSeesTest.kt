@@ -113,6 +113,10 @@ class LiveSeesTest {
         // 8 Dec 2026: "summarise the video I'm watching" got "I cannot hear any video playing" and no look at all.
         assertTrue(p.contains("they are watching, reading or looking at"))
         assertTrue(p.contains("Never say you cannot see or hear it before you have looked"))
+        // 8 Dec 2026, 23:14: "can you see my screen?" got "I can't see it yet" before the look, and "where is it now?" an
+        // answer from the old picture.
+        assertTrue(p.contains("call look_at_screen BEFORE you say a word, every single time"))
+        assertTrue(p.contains("an earlier look is out of date"))
         assertFalse(p.contains("pictures of it arrive"))
         assertTrue(p.contains("hand_to_agent")); assertTrue(p.contains("include_screen"))
     }

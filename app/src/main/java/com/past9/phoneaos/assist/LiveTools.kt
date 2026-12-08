@@ -38,7 +38,7 @@ object LiveTools {
     }
 
     fun declarations(): List<JSONObject> = listOf(
-        fn(LOOK, "Take one fresh look at what is on their screen right now. Call it ONLY when they ask: whether you can see their screen, what is on it, about a video, page, post or photo they are watching or reading, or this, that or here about something they are looking at. Never call it on your own. Then answer from the picture."),
+        fn(LOOK, "Take one fresh look at what is on their screen right now. Call it ONLY when they ask: whether you can see their screen, what is on it, about a video, page, post or photo they are watching or reading, or this, that or here about something they are looking at. Never call it on your own. Call it BEFORE you answer, and again for every new question about the screen, even if you looked a moment ago: an earlier picture is out of date. Then answer from the picture."),
         fn(LOCATION, "Where the user is right now.", listOf("reason"), "reason" to str("Why, finishing 'so I can...'")),
         fn(NOTIFICATIONS, "Read the phone's recent notifications (messages, alerts) from the apps they allowed.", emptyList(),
             "app" to str("App name to filter, e.g. WhatsApp"), "query" to str("Words to look for")),
