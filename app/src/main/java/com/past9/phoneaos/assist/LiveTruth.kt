@@ -32,7 +32,7 @@ object LiveTruth {
     /** The tool answer to hand_to_agent: the model is told, in the one place it reads right after calling, that nothing is done yet. */
     fun ack(tracked: Boolean, where: String): String =
         (if (tracked) "The job is with the agent. It is NOT done: there is no result yet. " else "The job went to ${where.ifBlank { "the other chat" }}. It is NOT done: there is no result yet. ") +
-            "Say ONE short holding line (a few words, like \"On it.\") and nothing more. Never say done, uploaded, sent, confirmed, finished or any outcome, and never guess one. " +
+            "Say ONE short line in your own words naming what is being done (like \"Okay, emailing Londa the pack.\"), and nothing more. Never say \"on it\". Never say done, uploaded, sent, confirmed, finished or any outcome, and never guess one. " +
             "The agent's own reply arrives as a message starting \"${com.past9.phoneaos.voice.SpokenResult.HEAD}\": read it out as written. If they ask meanwhile, say there is no result yet."
 
     /** Told to the voice once when the agent is late. */
@@ -54,11 +54,57 @@ object LiveTruth {
                 com.past9.phoneaos.remote.ReplyRows.isReply(it.kind, it.text, it.meta) && com.past9.phoneaos.ui.MainThread.rings(it.text, it.meta)
         }
 
+    /** The agent saying it has taken the job: "On it", "Let me do that", "Handing this to a helper". */
+    private val INTENT = Regex(
+        """\b(on it|will do|let me|i'?ll|i will|i'?m going to|i am going to|handing|passing|sending (this|it|that) to|asking|getting (on|started)|starting|working on|looking into|checking|give me a (sec|second|moment|minute)|one (sec|second|moment))\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Words that carry news: an outcome, a finding or a failure. */
+    private val NEWS = Regex(
+        """\b(done|sent|uploaded|saved|found|finished|ready|failed|fails|couldn'?t|could not|can'?t|cannot|unable|here'?s|here is|posted|created|booked|replied|answered|deleted|moved|fixed|installed|it'?s (on|in)|they'?re (on|in)|no result|nothing (new|found))\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * The main agent only took the job ("Got it, handing this to a helper"), with nothing new in it. Live has already said
+     * "on it", so saying this too told him the same thing twice (8 Dec 2026). Short, no question, an intent and no news.
+     */
+    fun isAck(text: String): Boolean {
+        val t = text.trim()
+        if (t.isEmpty() || t.length > 240 || '?' in t) return false
+        return INTENT.containsMatchIn(t) && !NEWS.containsMatchIn(t)
+    }
+
+    /** Background for Live, never said: a main chat message he did not ask about, or the agent only taking a job. */
+    fun background(text: String): String =
+        LiveAssistCore.SILENT + "New in the main chat (background, do not say it; use it only if they ask about it): " + text.replace(Regex("\\s+"), " ").trim().take(1_500)
+
+    /** At most this many of the replies from while no call was open go in, the newest. */
+    const val AWAY_MAX = 10
+
+    /** Each one cut to this length, and all of them together to [AWAY_CHARS]. */
+    const val AWAY_EACH = 600
+    const val AWAY_CHARS = 5_000
+
+    /**
+     * The agent's replies from while no call was open, as BACKGROUND context for the call that opens now: sent as a client
+     * turn with turnComplete false (Live API incremental context), never read out. 8 Dec 2026: he opened the app and it
+     * read out 11 replies from the whole afternoon; he wants them known, not spoken. Empty when there are none.
+     */
+    fun awayContext(missed: List<ChatItem>): String {
+        if (missed.isEmpty()) return ""
+        val out = StringBuilder("Background only, do not read this out or mention it unless they ask: the agent's replies in their main chat since your last call, oldest first. They have them in the chat already. Use them to answer if they ask what happened or what is new.\n")
+        for (r in missed.takeLast(AWAY_MAX)) {
+            val line = "- " + r.text.replace(Regex("\\s+"), " ").trim().take(AWAY_EACH) + "\n"
+            if (out.length + line.length > AWAY_CHARS) break
+            out.append(line)
+        }
+        return out.toString().trimEnd()
+    }
+
     private fun isCall(i: ChatItem) = runCatching { JSONObject(i.meta) }.getOrNull()?.let { it.optBoolean("call") || it.optBoolean("live") } ?: false
 
-    /** What the next call opens with: the replies that came while nobody was on the line, in order, each framed to be read as written. */
-    fun whileAway(rows: List<ChatItem>): List<String> =
-        rows.map { "[While the call was closed the agent replied. This is its real answer; read it as written, once.]\n" + com.past9.phoneaos.voice.SpokenResult.frame(it.text) }
 
     /** How many lines of the last call the next call is given, and how many characters at most. */
     const val PREVIOUS_LINES = 30

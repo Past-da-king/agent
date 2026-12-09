@@ -217,11 +217,13 @@ class LiveVoiceV2Test {
 
     private val longAnswer = (1..40).joinToString(" ") { "Item $it is done and checked, and the result was filed under the March folder." }
 
-    @Test fun aFinishedAnswerIsFramedWithTheSpeakAsWrittenMarkerAndIsNotCutAt1500Characters() {
-        assertTrue(longAnswer.length > 1500 && longAnswer.length < SpokenResult.MAX_CHARS)
+    // 8 Dec 2026: he could not stop a long answer. About 40 seconds is read; the rest is in the chat.
+    @Test fun aFinishedAnswerIsFramedWithTheSpeakAsWrittenMarkerAndALongOneIsCutToAboutFortySeconds() {
+        assertTrue(longAnswer.length > SpokenResult.MAX_CHARS)
         val framed = SpokenResult.frame(longAnswer)
         assertTrue(framed.startsWith(SpokenResult.HEAD)); assertTrue(framed.trimEnd().endsWith(SpokenResult.END))
-        assertTrue("the whole answer is there", framed.contains("Item 40 is done"))
+        assertTrue("it starts at the start", framed.contains("Item 1 is done"))
+        assertTrue("and says where the rest is", framed.contains(SpokenResult.REST))
     }
 
     @Test fun aVeryLongAnswerIsCutAtASentenceAndSaysTheRestIsInTheChat() {
@@ -247,7 +249,7 @@ class LiveVoiceV2Test {
             ChatItem(id = 6, kind = "agent", text = longAnswer, meta = "{}")), false)
         assertEquals(1, told.size)
         assertTrue(told[0].startsWith(SpokenResult.HEAD))
-        assertTrue("every detail", told[0].contains("Item 40 is done"))
+        assertTrue("from the start, the rest in the chat", told[0].contains("Item 1 is done") && told[0].contains(SpokenResult.REST))
         assertFalse(told[0].contains("do not read it out word for word"))
     }
 
