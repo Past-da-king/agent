@@ -86,7 +86,10 @@ object Takes {
     }
 }
 
-/** Carries the id of the take through a send, from the message box to wherever the message is delivered. */
-class TakeContext(val id: String) : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+/**
+ * Carries the id of the take through a send, from the message box to wherever the message is delivered. [voice]: the
+ * take is a voice message (voice/VoiceMessage.kt), shown as his recording, not as words.
+ */
+class TakeContext(val id: String, val voice: Boolean = false) : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
     companion object Key : kotlin.coroutines.CoroutineContext.Key<TakeContext>
 }

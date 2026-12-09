@@ -121,10 +121,14 @@ data class ChatActions(
     val composerFailed: String? = null,
     val onComposerRetry: (() -> Unit)? = null,
     val onRecordings: (() -> Unit)? = null,
+    /** Send and Delete on the recording bar of a voice message (voice/VoiceMessage.kt). */
+    val composerVoiceSend: (() -> Unit)? = null,
+    val composerVoiceDelete: () -> Unit = {},
 ) {
     /** The message box's part: the same [com.past9.phoneaos.ui.ComposerActions] every chat's box takes. */
     fun composer() = com.past9.phoneaos.ui.ComposerActions(onSend = composerSend ?: onSend, onSendVoice = composerVoice ?: onSendVoice, onStop = onStop, onAttach = onAttach, onAttachDoc = onAttachDoc,
-        onCamera = onCamera, onMic = onMic, onRemoveAttachment = onRemoveAttachment, onRemoveDoc = onRemoveDoc, onRecordings = onRecordings)
+        onCamera = onCamera, onMic = onMic, onRemoveAttachment = onRemoveAttachment, onRemoveDoc = onRemoveDoc, onRecordings = onRecordings,
+        onVoiceSend = composerVoiceSend, onVoiceDelete = composerVoiceDelete)
 }
 
 /**
@@ -728,6 +732,13 @@ internal fun UserBubble(item: ChatItem) {
         }
     }
     if (sender != null) return
+    // A voice message (voice/VoiceMessage.kt): his recording to play, the words behind "Read it".
+    if (com.past9.phoneaos.voice.VoiceMessage.isVoice(item.meta)) {
+        VoiceMessageBubble(item)
+        TakeMarkRow(item)
+        com.past9.phoneaos.remote.OutboxMark(item)
+        return
+    }
     // Photos or files sent with no words are the whole message: no bubble, and no words put in his mouth.
     if (text.substringBefore("\n\n[Attached document:").substringBefore("\n\n[Shared with you").substringBefore(com.past9.phoneaos.assist.AssistMessage.MARK).isBlank() && (images.isNotEmpty() || files.isNotEmpty())) { com.past9.phoneaos.remote.OutboxMark(item); return }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
@@ -739,6 +750,76 @@ internal fun UserBubble(item: ChatItem) {
     TakeMarkRow(item)
     // Still in the outbox: Sending, or Not sent with tap-to-retry (remote/Outbox.kt).
     com.past9.phoneaos.remote.OutboxMark(item)
+}
+
+/**
+ * His voice message (voice/VoiceMessage.kt), on his side in his colour: play it, and "Read it" shows the words written
+ * down from it (the caption until the one pass replaces it; the marker under it says while that is still running).
+ * The audio is the phone's own copy while it has one (the dictation's tape, or the take still queued), else the
+ * computer's (`take-<id>.wav` through voice.noteAudio), fetched when he taps play.
+ */
+@Composable
+internal fun VoiceMessageBubble(item: ChatItem) {
+    val cs = MaterialTheme.colorScheme
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val take = remember(item.meta) { com.past9.phoneaos.voice.VoiceMessage.takeIdOf(item.meta) }
+    val name = remember(item.meta) { com.past9.phoneaos.voice.VoiceMessage.fileNameOf(item.meta) }
+    val notes = remember(ctx) { com.past9.phoneaos.App.graph(ctx).voiceNotes }
+    val playback = remember(item.id) { notes.get(item.id) }
+    val rs = com.past9.phoneaos.remote.RemoteHub.session.collectAsStateWithLifecycle().value
+    var path by remember(take, name) { mutableStateOf<String?>(null) }
+    var fetching by remember { mutableStateOf(false) }
+    var playError by remember { mutableStateOf<String?>(null) }
+    var showText by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(take, name) {
+        path = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.past9.phoneaos.voice.VoiceMessage.localFile(ctx.filesDir, ctx.cacheDir, take, name)?.path
+        }
+    }
+    DisposableEffect(playback) {
+        notes.attach(item.id)
+        onDispose { notes.detach(item.id) }
+    }
+    LaunchedEffect(playback, path) {
+        val p = path ?: return@LaunchedEffect
+        runCatching { notes.prepare(item.id, p) }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; playError = ctx.getString(R.string.chat_audio_cant_play) }
+    }
+    fun play(p: String) { playError = null; notes.play(item.id, p) { playError = ctx.getString(R.string.chat_audio_cant_play) } }
+    val onPlay: () -> Unit = {
+        val p = path
+        when {
+            p != null -> if (playback.playing) playback.pause() else play(p)
+            rs != null && name != null && !fetching -> {
+                fetching = true; playError = null
+                scope.launch {
+                    val f = rs.fetchVoiceMessage(name)
+                    fetching = false
+                    if (f != null) { path = f.path; play(f.path) } else playError = ctx.getString(R.string.chat_audio_unavailable)
+                }
+            }
+            else -> playError = ctx.getString(R.string.chat_audio_unavailable)
+        }
+    }
+    val words = item.text.substringBefore("\n\n[Attached document:").trim()
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        Column(Modifier.widthIn(max = 320.dp).padding(start = 48.dp).testTag("own-voice-message"), horizontalAlignment = Alignment.End) {
+            VoiceNoteControls(playback.playing, playback.duration, { playback.position }, playback.started, showText,
+                onPlay = onPlay, onSeek = playback::seek, onRead = { showText = !showText }, failed = playback.error || (path == null && !fetching))
+            val why = playError ?: if (playback.error || playback.focusBlocked) stringResource(R.string.chat_audio_cant_play) else null
+            if (why != null) Row(Modifier.padding(top = 6.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.ErrorOutline, null, Modifier.size(16.dp), tint = cs.error); Spacer(Modifier.width(6.dp))
+                Text(why, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
+            AnimatedVisibility(showText && words.isNotBlank()) {
+                Surface(color = cs.primaryContainer, shape = RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.lg, com.past9.phoneaos.ui.theme.Radius.lg, com.past9.phoneaos.ui.theme.Radius.xs, com.past9.phoneaos.ui.theme.Radius.lg),
+                    modifier = Modifier.padding(top = 6.dp)) {
+                    Text(words, Modifier.padding(horizontal = 16.dp, vertical = 11.dp), style = MaterialTheme.typography.bodyLarge, color = cs.onPrimaryContainer)
+                }
+            }
+        }
+    }
 }
 
 /** Agent-to-agent messages have their own left-aligned card, distinct from the person's bubble. */
@@ -1457,6 +1538,11 @@ fun MessageComposer(draft: String, onDraft: (String) -> Unit, working: Boolean, 
         }
         // The photos to send (camera, gallery), each with an X; a send that failed shows on them with a tap to try again.
         com.past9.phoneaos.ui.ComposerPhotos(attachments, actions.onRemoveAttachment, failed = !failed.isNullOrBlank(), onRetry = onRetry)
+        // A voice message being recorded into this box (voice/VoiceMessage.kt): the recording bar stands in for the box.
+        val voiceRec = com.past9.phoneaos.voice.VoiceMessage.rec.collectAsStateWithLifecycle().value
+        val recordingHere = dictationOwner != null && voiceRec != null && voiceRec.owner == dictationOwner && actions.onVoiceSend != null
+        if (recordingHere && voiceRec != null) com.past9.phoneaos.ui.VoiceRecordBar(voiceRec.startedAt, onDelete = actions.onVoiceDelete, onSend = { actions.onVoiceSend?.invoke() })
+        else {
         // While he dictates into this box: listening, reconnecting, paused, writing down the rest, or Retry.
         com.past9.phoneaos.ui.DictationStatus(dictationOwner)
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.Bottom) {
@@ -1532,6 +1618,7 @@ fun MessageComposer(draft: String, onDraft: (String) -> Unit, working: Boolean, 
                     }
                 }
             }
+        }
         }
       }
     }

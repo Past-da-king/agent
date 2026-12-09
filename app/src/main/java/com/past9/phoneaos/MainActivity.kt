@@ -403,6 +403,8 @@ class MainActivity : ComponentActivity() {
         // A dictation the last run of the app was cut off in: its audio and words are safe, say where.
         LaunchedEffect(Unit) { if (com.past9.phoneaos.voice.DictationHub.takeInterrupted()) com.past9.phoneaos.ui.AppNotice.say(getString(R.string.main_dictation_cut_off)) }
         val hubActive = hubUi?.view?.ended == false
+        // A voice message whose recording ended some other way (the app was closed for good): the recording bar goes.
+        LaunchedEffect(hubActive) { if (!hubActive) com.past9.phoneaos.voice.VoiceMessage.ended() }
         // The screen stays on while he dictates (the mic service also keeps it going if he locks the phone).
         LaunchedEffect(hubActive) {
             if (hubActive) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -425,7 +427,15 @@ class MainActivity : ComponentActivity() {
             // saved audio (voice/DictationEngine.kt). The older paths below are for phones that can do neither.
             if (com.past9.phoneaos.voice.DictationHub.supported(this@MainActivity)) {
                 val owner: Any = if (box === mainBox) "main" else box
-                if (com.past9.phoneaos.voice.DictationHub.start(this@MainActivity, owner, box.key) { t, final -> write(t, final) }) return
+                // The main chat's mic records a voice message (voice/VoiceMessage.kt, 9 Dec 2026): no words in the box while he
+                // talks; what the recogniser hears is kept out of sight as the fallback caption.
+                if (box === mainBox) {
+                    val vm = com.past9.phoneaos.voice.VoiceMessage
+                    vm.caption = ""
+                    if (com.past9.phoneaos.voice.DictationHub.start(this@MainActivity, owner, box.key) { t, _ -> if (t.isNotBlank()) vm.caption = t }) {
+                        vm.began(owner, System.currentTimeMillis()); return
+                    }
+                } else if (com.past9.phoneaos.voice.DictationHub.start(this@MainActivity, owner, box.key) { t, final -> write(t, final) }) return
             }
             if (com.past9.phoneaos.voice.SystemDictation.available(this@MainActivity)) {
                 val d = com.past9.phoneaos.voice.SystemDictation(this@MainActivity, onText = { t -> runOnUiThread { write(t) } }, onEnd = done)
@@ -440,6 +450,8 @@ class MainActivity : ComponentActivity() {
         }
         val dictPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) startDictation() else say(getString(R.string.main_mic_needs_permission)) }
         fun toggleMic(box: com.past9.phoneaos.ui.ComposerBox = mainBox) {
+            // A second tap while a voice message records: it is sent, as Send on the recording bar does.
+            if (com.past9.phoneaos.voice.DictationHub.active && com.past9.phoneaos.voice.VoiceMessage.recording(if (box === mainBox) "main" else box)) { box.voiceSend?.invoke(); return }
             if (com.past9.phoneaos.voice.DictationHub.active) { com.past9.phoneaos.voice.DictationHub.stop(); return }
             val d = dictation
             if (d != null) { d.finish(); return }
@@ -460,6 +472,11 @@ class MainActivity : ComponentActivity() {
                 override fun recordings(box: com.past9.phoneaos.ui.ComposerBox) { nav.navigate("recordings?box=" + Uri.encode(box.key)) }
                 override fun instantTake(box: com.past9.phoneaos.ui.ComposerBox): String? =
                     com.past9.phoneaos.voice.DictationHub.handOff(if (box === mainBox) "main" else box, box.draft)
+                override fun voiceTake(box: com.past9.phoneaos.ui.ComposerBox, caption: String): String? =
+                    com.past9.phoneaos.voice.DictationHub.handOffVoice(if (box === mainBox) "main" else box, caption)
+                override fun discardVoice(box: com.past9.phoneaos.ui.ComposerBox) {
+                    if (com.past9.phoneaos.voice.VoiceMessage.recording(if (box === mainBox) "main" else box)) com.past9.phoneaos.voice.DictationHub.discard()
+                }
             }
         }
         fun refreshConnections() = scope.launch {
@@ -607,7 +624,7 @@ class MainActivity : ComponentActivity() {
                         readMark = { g.settings.extra("chatRead")?.toLongOrNull() ?: Long.MAX_VALUE },
                         onRead = { id -> if (id > (g.settings.extra("chatRead")?.toLongOrNull() ?: 0L)) g.settings.setExtra("chatRead", id.toString()) },
                         actions = ChatActions(
-                            composerSend = mainActs.onSend, composerVoice = mainActs.onSendVoice, sending = { mainBox.sending }, waiting = { mainBox.finishing }, onRecordings = mainActs.onRecordings,
+                            composerSend = mainActs.onSend, composerVoice = mainActs.onSendVoice, composerVoiceSend = mainActs.onVoiceSend, composerVoiceDelete = mainActs.onVoiceDelete, sending = { mainBox.sending }, waiting = { mainBox.finishing }, onRecordings = mainActs.onRecordings,
                             composerFailed = mainBox.failed, onComposerRetry = mainBox.retry,
                             onCard = { openCard = it },
                             onAct = { g.stopSpeaking(); com.past9.phoneaos.triggers.Overnight.dismissMorning(this@MainActivity); g.runtime.sendQuiet(it) },

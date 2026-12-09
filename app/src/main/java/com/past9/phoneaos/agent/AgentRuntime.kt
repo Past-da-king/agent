@@ -614,28 +614,32 @@ class AgentRuntime(
     /** Like [send], and returns only once the message was accepted; throws when it was not (the message box keeps its words). */
     suspend fun sendAccepted(text: String, images: List<String> = emptyList(), files: List<String> = emptyList(), voiceReply: Boolean = false, dictation: String? = null) {
         val r = remote
+        // A voice message (voice/VoiceMessage.kt): his recording is the message, the text comes from the one pass over it.
+        val voiceMessage = dictation != null && kotlin.coroutines.coroutineContext[com.past9.phoneaos.voice.TakeContext]?.voice == true
         if (r != null) r.sendAccepted(text, images, files)
-        else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { send(text, images, files, voiceReply, dictation = dictation) }
+        else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { send(text, images, files, voiceReply, dictation = dictation, voiceMessage = voiceMessage) }
     }
 
     /** [dictation]: the recording id of a take still being written down; the message goes now with its caption and is replaced in place (voice/Takes.kt). */
-    fun send(text: String, images: List<String> = emptyList(), files: List<String> = emptyList(), voiceReply: Boolean = false, fromCall: String? = null, quiet: Boolean = false, dictation: String? = null) {
+    fun send(text: String, images: List<String> = emptyList(), files: List<String> = emptyList(), voiceReply: Boolean = false, fromCall: String? = null, quiet: Boolean = false, dictation: String? = null,
+             voiceMessage: Boolean = false) {
         remote?.let { it.send(text, images, files, quiet); return }
-        val clean = com.past9.phoneaos.remote.Outgoing.words(text, images, files) ?: return
+        val clean = com.past9.phoneaos.remote.Outgoing.words(text, images, files) ?: if (voiceMessage && dictation != null) "" else return
         // A question card is waiting and the user typed instead of tapping: the typed words ARE the answer.
         // Before, the message queued behind the open question and nothing happened.
         if (fromCall == null && !quiet && images.isEmpty() && files.isEmpty() && mainQuestions.isNotEmpty()) {
             val id = mainQuestions.maxOrNull()
             if (id != null) {
                 dictation?.let { com.past9.phoneaos.voice.Takes.of(context).discard(it) }
-                scope.launch { db.chat().insert(ChatItem(kind = "user", text = clean, meta = """{"own":true}""")) }
+                val m = JSONObject().put("own", true).apply { if (voiceMessage && dictation != null) put("voice", com.past9.phoneaos.voice.VoiceMessage.voiceMeta(dictation)) }
+                scope.launch { db.chat().insert(ChatItem(kind = "user", text = clean, meta = m.toString())) }
                 answer(id, clean)
                 return
             }
         }
         // Messages are admitted one at a time, in the order sent, so a dictation still being written down never lets a later message overtake it.
         var prev: Job? = null
-        val j = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) { prev?.join(); admit(clean, images, files, voiceReply, fromCall, quiet, dictation) }
+        val j = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) { prev?.join(); admit(clean, images, files, voiceReply, fromCall, quiet, dictation, voiceMessage) }
         prev = admitTail.getAndSet(j)
         admitJobs += j; j.invokeOnCompletion { admitJobs.remove(j) }
         j.start()
@@ -646,7 +650,7 @@ class AgentRuntime(
      * decides what the message "means" (8 Dec 2026): a turn already running reads it before its next step, and if none is
      * running, or the running one ends first, the turn queued here takes it. The turn lock keeps turns one after another.
      */
-    private suspend fun admit(caption: String, images: List<String>, files: List<String>, voiceReply: Boolean, fromCall: String?, quiet: Boolean = false, dictation: String? = null) {
+    private suspend fun admit(caption: String, images: List<String>, files: List<String>, voiceReply: Boolean, fromCall: String?, quiet: Boolean = false, dictation: String? = null, voiceMessage: Boolean = false) {
         var clean = caption
         // Instant send: the caption is in the chat now; the whole take is written down here (own key) and replaces it in place
         // BEFORE the agent reads the message (it waits at most the take's cap), never the other way round.
@@ -655,7 +659,8 @@ class AgentRuntime(
         if (dictation != null && fromCall == null && !quiet) {
             val takes = com.past9.phoneaos.voice.Takes.of(context)
             dictRow = db.chat().insert(ChatItem(kind = "user", text = caption, meta = JSONObject().put("own", true).put("images", org.json.JSONArray(images.filter { !it.contains("/pdf-") }))
-                .put("files", org.json.JSONArray(files)).put("voiceReply", voiceReply).put("dictation", JSONObject().put("id", dictation).put("state", "refining")).toString()))
+                .put("files", org.json.JSONArray(files)).put("voiceReply", voiceReply).put("dictation", JSONObject().put("id", dictation).put("state", "refining"))
+                .apply { if (voiceMessage) put("voice", com.past9.phoneaos.voice.VoiceMessage.voiceMeta(dictation)) }.toString()))
             takes.submit(dictation)
             val got = takes.settled(dictation)
             if (got != null) {

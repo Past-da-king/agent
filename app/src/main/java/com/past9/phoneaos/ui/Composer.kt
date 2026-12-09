@@ -32,6 +32,8 @@ class ComposerBox(val state: MutableState<String>, val key: String = "") {
     /** The last send that did not get through, with its words still in the box, for the Retry line under it. */
     var failed by mutableStateOf<String?>(null)
     var retry: (() -> Unit)? = null
+    /** Send on the voice message being recorded into this box (voice/VoiceMessage.kt); set by [composerActionsFor]. */
+    var voiceSend: (() -> Unit)? = null
     fun beganSending() { flying += 1 }
     fun endedSending() { flying = (flying - 1).coerceAtLeast(0) }
     /** Photos to send: paths on this phone, already scaled to 1568 px JPEG. */
@@ -116,6 +118,10 @@ data class ComposerActions(
     val onRemoveDoc: (String) -> Unit = {},
     /** The saved dictations, to copy or insert. Null: no such choice. */
     val onRecordings: (() -> Unit)? = null,
+    /** Send on the recording bar: the voice message goes (voice/VoiceMessage.kt). Null: this box has no voice messages. */
+    val onVoiceSend: (() -> Unit)? = null,
+    /** Delete on the recording bar: the recording stops and is thrown away. */
+    val onVoiceDelete: () -> Unit = {},
 )
 
 /**
@@ -139,6 +145,10 @@ interface ComposerTools {
      * off, the words go as they are.
      */
     fun instantTake(box: ComposerBox): String? = null
+    /** Send on [box]'s voice message: the recording stops and leaves as a take; returns its id, or null when nothing goes. */
+    fun voiceTake(box: ComposerBox, caption: String): String? = null
+    /** Delete on [box]'s voice message: the recording stops and is gone. */
+    fun discardVoice(box: ComposerBox) {}
 }
 
 val LocalComposerTools = staticCompositionLocalOf<ComposerTools?> { null }
@@ -191,6 +201,36 @@ fun composerActionsFor(box: ComposerBox, tools: ComposerTools?, working: Boolean
             } finally { if (onItsWay == key) onItsWay = null; box.endedSending() }
         }
     }
+    /**
+     * Send on the recording bar (voice/VoiceMessage.kt): the recording leaves as a take and the message goes with the
+     * caption heard so far (never shown, the fallback when the one pass over the audio fails). Nothing in the box is
+     * touched: words he typed before he tapped the mic stay for later. [again]: Retry after it did not get through.
+     */
+    fun sendVoice(again: Pair<String, String>? = null) {
+        val caption = again?.second ?: com.past9.phoneaos.voice.VoiceMessage.caption
+        val take = again?.first ?: tools?.voiceTake(box, caption)
+        com.past9.phoneaos.voice.VoiceMessage.ended()
+        if (take == null) return
+        box.beganSending()
+        scope.launch {
+            try {
+                kotlinx.coroutines.withTimeout(BOX_GIVE_UP_MS) {
+                    kotlinx.coroutines.withContext(com.past9.phoneaos.voice.TakeContext(take, voice = true)) { send(caption, emptyList(), emptyList()) }
+                }
+                box.failed = null; box.retry = null
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                box.failed = "That took too long to send. Your recording is still on this phone."
+                box.retry = { sendVoice(take to caption) }
+                onFailed(box.failed.orEmpty())
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: Exception) {
+                box.failed = e.message.orEmpty().ifBlank { "That didn't send." }
+                box.retry = { sendVoice(take to caption) }
+                onFailed(box.failed.orEmpty())
+            } finally { box.endedSending() }
+        }
+    }
+    box.voiceSend = { sendVoice() }
     return ComposerActions(
         onSend = { go(it, send) }, onSendVoice = sendVoice?.let { v -> { w: String -> go(w, v) } }, onStop = stop,
         onAttach = { tools?.pickPhotos(box) }, onAttachDoc = { tools?.pickDocs(box) },
@@ -199,5 +239,7 @@ fun composerActionsFor(box: ComposerBox, tools: ComposerTools?, working: Boolean
         onMic = { tools?.mic(box) },
         onRemoveAttachment = { box.attachments.remove(it) }, onRemoveDoc = { box.docs.remove(it); box.docPaths.remove(it) },
         onRecordings = tools?.let { t -> { t.recordings(box) } },
+        onVoiceSend = { sendVoice() },
+        onVoiceDelete = { tools?.discardVoice(box); com.past9.phoneaos.voice.VoiceMessage.ended() },
     )
 }

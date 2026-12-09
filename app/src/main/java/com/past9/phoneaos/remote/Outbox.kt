@@ -26,6 +26,8 @@ object Outbox {
         val takeId: String?,
         /** Why the last try gave up; empty while it is still on its way. */
         val failed: String,
+        /** A voice message (voice/VoiceMessage.kt): the take is his recording, shown as audio. */
+        val voice: Boolean = false,
     )
 
     enum class State { NONE, SENDING, FAILED }
@@ -34,11 +36,16 @@ object Outbox {
     const val AUTO_RESEND_MS = 24L * 3_600_000L
 
     /** The echo row for a message just sent: on screen at once, and kept until a computer has it. */
-    fun echo(sendId: String, words: String, at: Long, images: List<String>, files: List<String>, takeId: String?, ids: RemoteIds): ChatItem {
+    fun echo(sendId: String, words: String, at: Long, images: List<String>, files: List<String>, takeId: String?, ids: RemoteIds, voice: Boolean = false): ChatItem {
         val box = JSONObject().put("sendId", sendId).put("sentAt", at).put("text", words)
             .put("images", JSONArray(images)).put("files", JSONArray(files)).put("failed", "")
         if (takeId != null) box.put("takeId", takeId)
         val meta = JSONObject().put("pending", true).put("rid", RemoteRows.sentRowId(sendId)).put("outbox", box)
+        // A voice message shows as his recording at once, before the computer's own row lands on this one.
+        if (voice && takeId != null) {
+            box.put("voice", true)
+            meta.put("voice", com.past9.phoneaos.voice.VoiceMessage.voiceMeta(takeId)).put("dictation", JSONObject().put("id", takeId).put("pending", true))
+        }
         // The bubble shows his pictures and the names of his files while they are on their way.
         if (images.isNotEmpty()) meta.put("images", JSONArray(images))
         if (files.isNotEmpty()) meta.put("files", JSONArray(files.map { java.io.File(it).name }))
@@ -52,7 +59,7 @@ object Outbox {
         val id = b.optString("sendId")
         if (id.isBlank()) return null
         return Entry(id, b.optLong("sentAt"), b.optString("text"), b.optJSONArray("images").strings(), b.optJSONArray("files").strings(),
-            b.optString("takeId").ifBlank { null }, b.optString("failed"))
+            b.optString("takeId").ifBlank { null }, b.optString("failed"), b.optBoolean("voice"))
     }
 
     fun state(meta: String): State {

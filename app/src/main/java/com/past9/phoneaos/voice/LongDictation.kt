@@ -381,6 +381,38 @@ object DictationHub {
         return if (ok || Takes.of(ctx).states.value.containsKey(id)) id else null
     }
 
+    /**
+     * Send on a voice message (voice/VoiceMessage.kt): like [handOff], but the recording itself is the message, so it goes
+     * whatever was heard and whether or not this phone can write it down (the take says so if it cannot). A recording
+     * shorter than [VoiceMessage.MIN_MS] was a slip and is thrown away. Returns the take's id, or null when nothing goes.
+     * Main thread.
+     */
+    fun handOffVoice(owner: Any?, caption: String): String? {
+        val ui = _ui.value ?: return null
+        if (ui.owner != owner || ui.view.ended) return null
+        val ctx = appContext ?: return null
+        val id = currentId ?: return null
+        val t = tape ?: return null
+        mic?.stop(); mic = null
+        if (DictationTape.ms(t.bytes) < VoiceMessage.MIN_MS) { discard(); return null }
+        onText = null
+        engine?.handOff()
+        val pcm = t.read(0, t.bytes)
+        val ok = runCatching { Takes.of(ctx).enqueue(id, null, caption, pcm) }.getOrDefault(false)
+        return if (ok || Takes.of(ctx).states.value.containsKey(id)) id else null
+    }
+
+    /** Delete on a voice message: the recording stops and is gone, its audio and its words too. Nothing is sent. */
+    fun discard() {
+        val c = appContext; val id = currentId
+        cancel()
+        c?.let { runCatching { DictationService.stop(it) } }
+        if (c != null && id != null) runCatching { Dictations.of(c).forget(id) }
+    }
+
+    /** The newest [n] loudness blocks of the recording running now (0..1), for the recording bar. */
+    fun levels(n: Int): FloatArray = if (active) tape?.lastLevels(n) ?: FloatArray(0) else FloatArray(0)
+
     /** Throw it away. */
     fun cancel() {
         mic?.stop(); mic = null

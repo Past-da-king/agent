@@ -624,6 +624,8 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         // Instant send: a dictated message goes with its live caption; its whole take was uploaded beside it (voice/Takes.kt)
         // and the computer replaces the message in place and holds the agent's turn for the clean text.
         val takeId = queued?.takeId ?: kotlin.coroutines.coroutineContext[com.past9.phoneaos.voice.TakeContext]?.id
+        // A voice message (voice/VoiceMessage.kt): the computer keeps the recording beside the row and shows it as his audio.
+        val voice = if (queued != null) queued.voice else kotlin.coroutines.coroutineContext[com.past9.phoneaos.voice.TakeContext]?.voice == true
         if (queued == null && takeId != null) runCatching { com.past9.phoneaos.voice.Takes.of(app).submit(takeId, chat) }
         var attachments = JSONArray()
         var uploadedTo: String? = null
@@ -641,7 +643,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
                 val body = JSONObject().put("sendId", sendId).put("sentAt", sentAt).put("fresh", fresh).put("text", words).put("attachments", attachments)
                 if (chat != null) body.put("chat", chat)
                 if (replyIn != null) body.put("replyIn", replyIn)
-                if (takeId != null) body.put("dictation", JSONObject().put("id", takeId).put("pending", true).put("caption", words))
+                if (takeId != null) body.put("dictation", com.past9.phoneaos.voice.VoiceMessage.dictation(takeId, words, voice))
                 call("chat.sendOnce", listOf(body), SendFlow.ACK_WAIT_MS + 1_000) as? JSONObject
             },
             socketOpen = { rpc?.isOpen == true },
@@ -692,18 +694,21 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
      * bubble says Sending while it is on its way, and Not sent with tap-to-retry if no computer took it.
      */
     override suspend fun sendAccepted(text: String, images: List<String>, files: List<String>) {
+        val take = kotlin.coroutines.coroutineContext[com.past9.phoneaos.voice.TakeContext]
+        // A voice message is its recording: it goes even when nothing was heard live (the text comes from the one pass).
+        val voice = take?.voice == true
         // His words as they are: photos or files with no words go out with empty text.
-        val clean = Outgoing.words(text, images, files) ?: return
+        val clean = Outgoing.words(text, images, files) ?: if (voice) "" else return
         // Instant send: the whole take goes up beside the message (voice/Takes.kt); the outbox keeps its id for a resend.
-        val takeId = kotlin.coroutines.coroutineContext[com.past9.phoneaos.voice.TakeContext]?.id
+        val takeId = take?.id
         if (takeId != null) runCatching { com.past9.phoneaos.voice.Takes.of(app).submit(takeId, null) }
-        val row = queueMain(clean, images, files, takeId)
+        val row = queueMain(clean, images, files, takeId, voice)
         scope.launch { sendQueued(row) }
     }
 
     /** Into the outbox: the echo row on screen at once, carrying all it needs to be sent again. */
-    private suspend fun queueMain(words: String, images: List<String>, files: List<String>, takeId: String?): Long {
-        val echo = Outbox.echo(java.util.UUID.randomUUID().toString(), words, System.currentTimeMillis(), images, files, takeId, ids)
+    private suspend fun queueMain(words: String, images: List<String>, files: List<String>, takeId: String?, voice: Boolean = false): Long {
+        val echo = Outbox.echo(java.util.UUID.randomUUID().toString(), words, System.currentTimeMillis(), images, files, takeId, ids, voice)
         putChat(echo)
         return echo.id
     }
@@ -1919,6 +1924,25 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
 
     /** He tapped "Try again" on a note whose audio did not come. */
     fun retryNote(localId: Long) = getNote(localId)
+
+    /**
+     * His own voice message's recording, from the computer (voice.noteAudio serves `take-<id>.wav`, voice/VoiceMessage.kt):
+     * the phone's copy, fetched now if it is not here yet. Null when the computer has no such recording or can't be reached.
+     * Never touches the row: his message stays his message.
+     */
+    suspend fun fetchVoiceMessage(name: String): File? {
+        if (!com.past9.phoneaos.voice.VoiceMessage.NOTE_NAME.matches(name)) return null
+        val f = notes.local(name)
+        if (f.isFile && f.length() > 44) return f
+        val bytes = try { RemoteRows.noteBytes(call("voice.noteAudio", listOf(name), 120_000)) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+            android.util.Log.w("VoiceNote", "voice message $name: ${e.message}"); null
+        } ?: return null
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val tmp = File(noteDir, "$name.part")
+            tmp.writeBytes(bytes)
+            if (tmp.renameTo(f)) f else { tmp.delete(); null }
+        }
+    }
 
     /** Pictures in a chat row are paths on the computer: fetch each once through /v1/file and point the row at the copy. */
     private fun fetchMedia(row: JSONObject) {
