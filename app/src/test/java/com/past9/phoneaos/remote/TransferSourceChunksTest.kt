@@ -18,17 +18,18 @@ class TransferSourceChunksTest {
     }
 
     @Test
-    fun `index 0 carries the whole file's facts and its first 256 KB`() {
+    fun `index 0 carries the whole file's facts and its first chunk`() {
         TransferSourceChunks.clear()
         val bytes = ByteArray(600 * 1024) { (it * 7 % 251).toByte() }
         val file = tempFile(bytes)
         val first = TransferSourceChunks.read(file, 0)
         assertEquals(false, first.end)
-        assertEquals(3, first.meta.total)
+        // One chunk now, because 1 MiB is under the 600 KB file's size: the chunk size is the transfer's own.
+        assertEquals(1, first.meta.total)
         assertEquals(bytes.size.toLong(), first.meta.size)
         assertEquals(sha(bytes), first.meta.sha256)
-        assertEquals(256 * 1024, first.bytes.size)
-        assertTrue(first.bytes.contentEquals(bytes.copyOfRange(0, 256 * 1024)))
+        assertEquals(TransferSourceChunks.CHUNK, first.bytes.size)
+        assertTrue(first.bytes.contentEquals(bytes.copyOfRange(0, TransferSourceChunks.CHUNK)))
     }
 
     @Test
