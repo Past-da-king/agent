@@ -46,7 +46,7 @@ object DeviceTools {
         "browser_upload", "browser_open", "site_probe", "site_catalog", "browser_read", "browser_click", "browser_type", "browser_press_key", "browser_wait_for", "browser_scroll",
         "browser_back", "browser_show_user", "browser_look", "browser_handoff", "browser_eval", "browser_network", "browser_console", "browser_call_voice", "place_whatsapp_call",
         "webapp_list", "webapp_test",
-        "receive_file", "phone_file_get", "phone_files_organise", "notifications_read", "notifications_wait_code", "notification_act", "phone_files", "photos_recent", "ask_user", "request_approval", "notify_user", "phone_location",
+        "receive_file", "transfer_serve", "phone_file_get", "phone_files_organise", "notifications_read", "notifications_wait_code", "notification_act", "phone_files", "photos_recent", "ask_user", "request_approval", "notify_user", "phone_location",
         "vault_confirm", "vault_enrol",
         "android_intent", "android_apps", "macrodroid_run", "play_media", "media_control",
         "screen_open_app", "screen_look", "screen_tap", "screen_type", "screen_swipe", "screen_key", "screen_wait", "screen_close", "screen_status",
@@ -80,7 +80,7 @@ object DeviceTools {
         name.startsWith("browser_") || name == "site_probe" || name == "site_catalog" || name == "place_whatsapp_call" -> "browser"
         name == "webapp_list" || name == "webapp_test" || name.startsWith("web_") -> "browser"
         name == "notifications_read" || name == "notifications_wait_code" || name == "notification_act" -> "notifications"
-        name == "receive_file" || name == "phone_files" || name == "photos_recent" || name == "phone_file_get" || name == "phone_files_organise" -> "files"
+        name == "receive_file" || name == "transfer_serve" || name == "phone_files" || name == "photos_recent" || name == "phone_file_get" || name == "phone_files_organise" -> "files"
         name == "ask_user" || name == "request_approval" || name == "vault_confirm" || name == "vault_enrol" -> "approval"
         name == "notify_user" -> "phone"
         name == "phone_location" -> "location"
@@ -100,7 +100,7 @@ object DeviceTools {
         return com.past9.phoneaos.tools.browserTools(context) + listOf(
             com.past9.phoneaos.tools.NotificationsTool(g.db.notifications()) { g.settings.state.value.notifApps },
             com.past9.phoneaos.tools.NotificationActTool { g.settings.state.value.notifApps },
-            com.past9.phoneaos.tools.PhoneFilesTool(context), ReceiveFileTool(context),
+            com.past9.phoneaos.tools.PhoneFilesTool(context), ReceiveFileTool(context), TransferServeTool(context),
             // A computer's agent takes files from the phone and tidies its folders (8 Dec 2026).
             PhoneFileGetTool(context), com.past9.phoneaos.tools.PhoneFilesOrganiseTool(context),
             com.past9.phoneaos.tools.AskUserTool(), com.past9.phoneaos.tools.ApprovalTool(), com.past9.phoneaos.tools.NotifyTool(),
@@ -146,7 +146,7 @@ object DeviceTools {
      * text, with pictures as parts.
      */
     internal fun shaped(name: String, value: String): Any =
-        if (name == "receive_file") runCatching { JSONObject(value) }.getOrElse { withImages(value) } else withImages(value)
+        if (name == "receive_file" || name == "transfer_serve") runCatching { JSONObject(value) }.getOrElse { withImages(value) } else withImages(value)
 
     private val IMAGE = Regex("""\[\[image:([^\]]+)]]""")
     /** A whole file handed back to the computer that asked (phone_file_get): see [withImages]. */
