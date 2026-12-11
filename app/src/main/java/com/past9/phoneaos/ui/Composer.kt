@@ -61,6 +61,11 @@ class ComposerBox(val state: MutableState<String>, val key: String = "") {
 
     fun clear() { attachments.clear(); docs.clear(); docPaths.clear() }
 
+    /** The photos and documents of a sent message leave the box; the words are left alone (a voice note sent them). */
+    fun acceptedAttachments(pics: List<String>) {
+        attachments.removeAll(pics.toSet()); docs.clear(); docPaths.clear()
+    }
+
     /** The send of [words] and [pics] was accepted: only now do they leave the box. Words that came since stay. */
     fun accepted(words: String, pics: List<String>) {
         val d = draft
@@ -211,12 +216,17 @@ fun composerActionsFor(box: ComposerBox, tools: ComposerTools?, working: Boolean
         val take = again?.first ?: tools?.voiceTake(box, caption)
         com.past9.phoneaos.voice.VoiceMessage.ended()
         if (take == null) return
+        // The photos and documents already in the box go WITH the voice note (11 Dec 2026: a photo attached and then a voice
+        // note recorded went out as the voice note alone, and the photo was silently dropped). The words he typed stay.
+        val pics = box.images()
+        val docs = box.docPaths.values.toList()
         box.beganSending()
         scope.launch {
             try {
                 kotlinx.coroutines.withTimeout(BOX_GIVE_UP_MS) {
-                    kotlinx.coroutines.withContext(com.past9.phoneaos.voice.TakeContext(take, voice = true)) { send(caption, emptyList(), emptyList()) }
+                    kotlinx.coroutines.withContext(com.past9.phoneaos.voice.TakeContext(take, voice = true)) { send(caption, pics, docs) }
                 }
+                box.acceptedAttachments(pics)
                 box.failed = null; box.retry = null
             } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
                 box.failed = "That took too long to send. Your recording is still on this phone."

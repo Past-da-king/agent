@@ -13,7 +13,14 @@ object TakeMark {
 
     private val NONE = Mark(Kind.NONE)
 
-    fun of(meta: String, text: String, takes: Map<String, Take>, now: Long): Mark {
+    /**
+     * How long a row may say "Refining" with nothing behind it. A take the computer never answers (the link was down, the
+     * computer was restarted, the take was written off) used to keep the spinner for ever: an eight minute note still said
+     * Refining eight minutes after the computer had marked it failed (10 Dec 2026). Past this, the row offers Retry instead.
+     */
+    val REFINE_CEILING_MS = TakeFlow.holdCapMs(0) + 240_000L
+
+    fun of(meta: String, text: String, takes: Map<String, Take>, now: Long, sentAt: Long = 0L): Mark {
         val d = runCatching { JSONObject(meta.ifBlank { "{}" }).optJSONObject("dictation") }.getOrNull()
         val state = d?.optString("state").orEmpty()
         // The computer's row: {id, pending: true} while refining, {id, pending: false, final: true} when replaced,
@@ -26,13 +33,19 @@ object TakeMark {
             ?: return NONE
         if (doneRow) return NONE
         val t = takes[id]
+        // The row has been waiting on the computer for longer than any pass could take: say so and offer Retry, never a
+        // spinner that can never end.
+        val stale = sentAt > 0L && now - sentAt > REFINE_CEILING_MS
         if (failedRow || t?.state == "failed") return Mark(Kind.FAILED, id)
-        if (t == null) return if (pendingRow) Mark(Kind.REFINING, id) else NONE
+        if (t == null) return if (pendingRow) (if (stale) Mark(Kind.FAILED, id) else Mark(Kind.REFINING, id)) else NONE
         return when (t.state) {
             "queued", "running" -> Mark(Kind.REFINING, id)
             // The computer has it: it replaces the message when the pass is done. A message whose words changed is done; one that
             // never changed after the take's own cap was answered some other way (an older computer): no marker forever.
-            "handed" -> if (text != t.live) NONE else if (now - t.acceptedAt > TakeFlow.holdCapMs(t.seconds) + 15_000) NONE else Mark(Kind.REFINING, id)
+            "handed" -> if (text != t.live) NONE
+                else if (now - t.acceptedAt > TakeFlow.holdCapMs(t.seconds) + 15_000) NONE
+                else if (stale) Mark(Kind.FAILED, id)
+                else Mark(Kind.REFINING, id)
             else -> NONE
         }
     }

@@ -945,11 +945,11 @@ private fun TakeMarkRow(item: ChatItem) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val flow = remember { com.past9.phoneaos.voice.Takes.of(ctx) }
     val takes by flow.states.collectAsStateWithLifecycle()
-    var mark = com.past9.phoneaos.voice.TakeMark.of(item.meta, item.text, takes, System.currentTimeMillis())
+    var mark = com.past9.phoneaos.voice.TakeMark.of(item.meta, item.text, takes, System.currentTimeMillis(), item.createdAt)
     // Only a message that is still being refined needs a clock: a marker for a take nobody answers goes away by itself.
     if (mark.kind == com.past9.phoneaos.voice.TakeMark.Kind.REFINING) {
         val now by produceState(System.currentTimeMillis()) { while (true) { kotlinx.coroutines.delay(5_000); value = System.currentTimeMillis() } }
-        mark = com.past9.phoneaos.voice.TakeMark.of(item.meta, item.text, takes, now)
+        mark = com.past9.phoneaos.voice.TakeMark.of(item.meta, item.text, takes, now, item.createdAt)
     }
     val scope = rememberCoroutineScope()
     TakeMarkLine(mark.kind) { scope.launch { flow.retry(mark.id) } }
