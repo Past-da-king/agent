@@ -25,7 +25,7 @@ import java.security.MessageDigest
  * Nothing here is stateful on the phone: the far end keeps what it has, so a dropped link just asks again.
  */
 object TransferSourceChunks {
-    const val CHUNK = 256 * 1024
+    const val CHUNK = 1024 * 1024
 
     data class Meta(val size: Long, val mtime: Long, val sha256: String, val total: Int)
 
