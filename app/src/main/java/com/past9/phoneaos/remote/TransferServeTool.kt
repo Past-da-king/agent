@@ -86,8 +86,7 @@ class TransferServeTool(
     private val root: () -> File = { Environment.getExternalStorageDirectory() },
     private val access: suspend (ToolContext) -> String? = { askForFilesAccess(context, it) },
 ) : Tool {
-    override val spec = ToolSpec(
-        "transfer_serve",
+    override val spec = ToolSpec("transfer_serve",
         "The pull half of a file transfer: give a linked computer one 256 KB chunk of a file on this phone. The computer sends path and index; index 0 also answers the whole file's name, size, sha256 and chunk count, and an index past the end answers 'end'. A big file is pulled in pieces and resumes where it stopped.",
         schema(listOf("path", "index"),
             "path" to str("The file on the phone, e.g. Download/invoice.pdf or its full path"),
