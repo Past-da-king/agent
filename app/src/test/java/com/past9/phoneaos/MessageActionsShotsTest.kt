@@ -68,7 +68,7 @@ class MessageActionsShotsTest(private val dark: Boolean) {
         rule.setContent {
             AppTheme(dark = dark) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-                    com.past9.phoneaos.ui.ReplyBar(target, onCancel = {})
+                    androidx.compose.foundation.layout.Column { com.past9.phoneaos.ui.ReplyBar(target, onCancel = {}) }
                 }
             }
         }

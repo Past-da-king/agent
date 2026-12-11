@@ -403,7 +403,7 @@ private fun TableView(t: MdTable, style: TextStyle, color: Color, onWikiLink: ((
     val widths = remember(t) {
         t.header.indices.map { c ->
             val longest = (listOf(t.header[c]) + t.rows.map { it.getOrElse(c) { "" } }).maxOf { it.replace("**", "").length }
-            (longest * 7.5f + 28f).coerceIn(64f, 220f).dp
+            (longest * 9.2f + 30f).coerceIn(72f, 230f).dp
         }
     }
     val alignOf = { c: Int -> when (t.align.getOrElse(c) { 'l' }) { 'r' -> TextAlign.End; 'c' -> TextAlign.Center; else -> if (t.numeric(c)) TextAlign.End else TextAlign.Start } }

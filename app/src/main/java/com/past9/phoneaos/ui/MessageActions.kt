@@ -18,7 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -182,9 +182,9 @@ fun MessageActionSheet(item: ChatItem, canSelect: Boolean, onAction: (String) ->
     val cs = MaterialTheme.colorScheme
     val ctx = LocalContext.current
     val actions = buildList {
-        add(MessageAction("copy", ctx.getString(R.string.chat_copy_text), ctx.getString(R.string.chat_copy), Icons.Rounded.ContentCopy))
+        add(MessageAction("copy", ctx.getString(R.string.chat_copy_text), ctx.getString(R.string.chat_copy_whole), Icons.Rounded.ContentCopy))
         add(MessageAction("reply", ctx.getString(R.string.chat_reply_action), ctx.getString(R.string.chat_swipe_to_reply), Icons.AutoMirrored.Rounded.Reply))
-        if (canSelect) add(MessageAction("select", ctx.getString(R.string.chat_select_text), ctx.getString(R.string.chat_reply_with_selection), Icons.Rounded.ContentCut))
+        if (canSelect) add(MessageAction("select", ctx.getString(R.string.chat_select_text), ctx.getString(R.string.chat_select_sub), Icons.Rounded.TextFields))
     }
     AgentSheet(onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
