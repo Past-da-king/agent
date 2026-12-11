@@ -123,7 +123,8 @@ class MarkdownRenderTest {
     @Test fun inlineCodeKeepsEveryCharacterAndAddsNoSpaces() {
         val s = "run `strat audit verify` now"
         val out = inline(s, link, bg)
-        assertEquals(s, out.text)
+        // The backticks are the markdown; the code between them is untouched, and no spaces are added around it.
+        assertEquals("run strat audit verify now", out.text)
         val code = s.indexOf("strat")
         assertEquals(bg, out.spanStyles.first { it.start <= code && it.end >= code + 5 }.item.background)
     }
@@ -164,8 +165,11 @@ class MarkdownRenderTest {
     }
 
     @Test fun aSecretIsNeverPutThroughTheMarkdownPass() {
-        // The whole message is a password: Markdown draws it verbatim, which the composable decides with this.
+        // A message that is only the value, or a sentence that carries the value, is drawn verbatim: nothing in it may
+        // be styled, linked or shortened. A message that also says other things is drawn normally, line by line, and
+        // only the secret line itself is verbatim (the renderer does that per line).
         assertTrue(Secrets.whole("Pa*ss_w0rd`1"))
-        assertFalse(Secrets.whole("Your password is Pa*ss_w0rd`1"))
+        assertTrue(Secrets.whole("Your password is Pa*ss_w0rd`1"))
+        assertFalse(Secrets.whole("Here is the login\nPa*ss_w0rd`1"))
     }
 }

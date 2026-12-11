@@ -71,7 +71,12 @@ object Secrets {
         if (url.matches(t)) return false
         if (plainWord.matches(t)) return false
         if (plainNumber.matches(t)) return false
-        return t.length >= 6 && t.any { c -> c in marks } || (t.length >= 12 && t.any { !it.isLetterOrDigit() })
+        // A single run of characters that carries a mark markdown eats, mixes letters and digits, starts or ends on a
+        // symbol, or is simply long: a bare password, token, key, code or path. A sentence is never one of these.
+        val marky = t.any { c -> c in marks }
+        val mixed = t.any { it.isLetter() } && t.any { it.isDigit() }
+        val edged = !t.first().isLetterOrDigit() || !t.last().isLetterOrDigit()
+        return marky || t.length >= 12 || (mixed && t.length >= 6) || (edged && t.length >= 6)
     }
 
     /** The whole message is secret: nothing in it may be styled, linked, trimmed or shortened. */
