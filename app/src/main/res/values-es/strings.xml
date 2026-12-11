@@ -63,4 +63,32 @@
         <item quantity="one">%1$d novedad en segundo plano</item>
         <item quantity="other">%1$d novedades en segundo plano</item>
     </plurals>
+    <string name="vg_action">Que</string>
+    <string name="vg_asked_by">Lo pide</string>
+    <string name="vg_bio_cancel">Cancelar</string>
+    <string name="vg_bio_title">Confirma que eres tu</string>
+    <string name="vg_code_line">Tu ordenador muestra un codigo ahora. Conserva este telefono solo si es %1$s.</string>
+    <string name="vg_code_title">Comprueba el codigo</string>
+    <string name="vg_done">Hecho</string>
+    <string name="vg_enrol_line">Desde ahora, cada uso de un elemento bloqueado del Vault te lo pregunto aqui primero.</string>
+    <string name="vg_expires">Caduca en %1$d s</string>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_enrol">Configurar</string>
+    <string name="vg_eyebrow_pay">Pago</string>
+    <string name="vg_eyebrow_unlock">Quitar un bloqueo</string>
+    <string name="vg_fields">Campos</string>
+    <string name="vg_item">Elemento</string>
+    <string name="vg_no">No</string>
+    <string name="vg_no_biometric">Este telefono no tiene huella ni cara configurada.</string>
+    <string name="vg_note_title">Tu agente pide usar el Vault</string>
+    <string name="vg_purpose">Para</string>
+    <string name="vg_site">Sitio</string>
+    <string name="vg_title_enrol">Confirma el uso del Vault con tu huella</string>
+    <string name="vg_title_pay">¿Pagar %1$s %2$s a %3$s?</string>
+    <string name="vg_title_unlock">¿Quitar el bloqueo de %1$s?</string>
+    <string name="vg_title_use">¿Usar %1$s?</string>
+    <string name="vg_unlock_line">Los agentes lo usaran sin preguntarte. Hazlo solo si era tu intencion.</string>
+    <string name="vg_yes">Si, confirmar con huella</string>
+    <string name="vg_yes_enrol">Configurar con huella</string>
+    <string name="vg_yes_unlock">Quitar el bloqueo con huella</string>
 </resources>
