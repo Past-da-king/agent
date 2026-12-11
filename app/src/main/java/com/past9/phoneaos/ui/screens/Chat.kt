@@ -23,6 +23,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -137,7 +138,17 @@ data class ChatActions(
  */
 fun quotedFor(item: ChatItem, items: List<ChatItem>, byId: Map<Long, ChatItem>): ChatItem? {
     val meta = JSONObject(item.meta)
-    val q = meta.optLong("replyTo").takeIf { it > 0 }?.let { byId[it] }?.takeIf { it.kind == "user" } ?: return null
+    val qid = meta.optLong("replyTo").takeIf { it > 0 } ?: return null
+    // His own reply (11 Dec 2026): it quotes whatever it answers, and the quote is kept on the row, so it still shows
+    // after the message it answers has scrolled out of the loaded history.
+    if (item.kind == "user") {
+        val quoted = byId[qid]
+        if (quoted != null && quoted.kind != "user") return quoted
+        val stored = meta.optString("quote")
+        if (stored.isNotBlank()) return quoted ?: ChatItem(id = qid, kind = "agent", text = stored, createdAt = 0)
+        return null
+    }
+    val q = byId[qid]?.takeIf { it.kind == "user" } ?: return null
     val between = items.filter { it.id > q.id && it.id < item.id }
     val interrupted = meta.optBoolean("late") || meta.has("branch") || between.any { it.kind == "user" }
     // Quote once: the first message of a late answer carries it, the rest of that answer follows it.
@@ -262,6 +273,17 @@ fun ChatScreen(
     @Suppress("NAME_SHADOWING") val items = remember(allItems, offThread, showBackground) { if (showBackground || offThread.isEmpty()) allItems else allItems.filter { it.id !in offThread } }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    // Message actions (11 Dec 2026): long press for Copy / Reply / Select text, swipe to reply, Reply from a selection.
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+    val exactCopy = com.past9.phoneaos.ui.rememberExactCopy()
+    val replyTarget by com.past9.phoneaos.ui.ReplyTarget.current.collectAsStateWithLifecycle()
+    var actionFor by remember { mutableStateOf<ChatItem?>(null) }
+    var selecting by remember { mutableStateOf<Long?>(null) }
+    val replyTo: (ChatItem, String?) -> Unit = { it, piece ->
+        com.past9.phoneaos.ui.ReplyTarget.to(it.id, piece?.takeIf { p -> p.isNotBlank() } ?: it.text, selected = !piece.isNullOrBlank() && piece != it.text, whole = it.text)
+        selecting = null
+    }
     // The chat opens where he left off: at the first unread message, else at the latest. `baseline` is what he had
     // seen when he came in; it stays put while he reads so the divider does not vanish under his thumb.
     var baseline by remember { mutableLongStateOf(readMark()) }
@@ -377,6 +399,19 @@ fun ChatScreen(
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = { ChatTopBar(if (agentName == "Your agent") stringResource(R.string.chat_your_agent) else agentName, status, browserLive, waitingOnYou, openCount, actions, modelLabel) },
         bottomBar = { Box(Modifier.fillMaxWidth().padding(horizontal = com.past9.phoneaos.ui.sidePad(0.dp, com.past9.phoneaos.ui.Readable.CHAT + 32.dp))) { Column {
+            // A selection takes the bar: Copy it, or reply quoting it. Otherwise the reply he is writing shows here.
+            if (com.past9.phoneaos.ui.SelectionUi.shown) com.past9.phoneaos.ui.SelectionBar(
+                onCopy = { com.past9.phoneaos.ui.SelectionUi.onCopy?.invoke() },
+                onReply = {
+                    // The selection is read the way a person reads it: copy, then look at the clipboard.
+                    com.past9.phoneaos.ui.SelectionUi.onCopy?.invoke()
+                    val piece = runCatching { clip.getText()?.text }.getOrNull().orEmpty()
+                    val target = items.firstOrNull { it.id == selecting }
+                    if (target != null) replyTo(target, piece)
+                    else { selecting = null; com.past9.phoneaos.ui.SelectionUi.end() }
+                },
+                onDone = { selecting = null; com.past9.phoneaos.ui.SelectionUi.end() })
+            else replyTarget?.let { t -> com.past9.phoneaos.ui.ReplyBar(t, onCancel = { com.past9.phoneaos.ui.ReplyTarget.clear() }) }
             if (live != null && agentsFolded && morning == null) Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(start = 16.dp, end = 16.dp, top = 6.dp)) {
                 com.past9.phoneaos.remote.AgentsPill(live, onOpen = {
                     fold.set(true)
@@ -384,9 +419,33 @@ fun ChatScreen(
                     scope.launch { kotlinx.coroutines.delay(120); stick = true; list.animateScrollToItem(rows.size) }
                 })
             }
-            MessageComposer(draft, onDraft, status.working, actions.composer(), attachments, docs, listening, dictationOwner = "main",
+            // Sending while a reply is open: the words go as usual, and the quote is written onto his own row once it lands,
+            // so the chat shows what he answered. Nothing about the send itself changes.
+            val composerBase = actions.composer()
+            val composerNow = composerBase.copy(onSend = { text ->
+                val target = replyTarget
+                composerBase.onSend(text)
+                if (target != null) {
+                    com.past9.phoneaos.ui.ReplyTarget.clear()
+                    val dao = rs?.db?.chat() ?: com.past9.phoneaos.App.graph(ctx).db.chat()
+                    scope.launch { runCatching { com.past9.phoneaos.ui.ReplyTarget.stamp(dao, target, text) } }
+                }
+            })
+            MessageComposer(draft, onDraft, status.working, composerNow, attachments, docs, listening, dictationOwner = "main",
                 sending = actions.sending(), waiting = actions.waiting(), failed = actions.composerFailed, onRetry = actions.onComposerRetry) } } },
     ) { pad ->
+        actionFor?.let { item ->
+            com.past9.phoneaos.ui.MessageActionSheet(item, canSelect = item.kind == "agent" || item.kind == "report",
+                onAction = { id ->
+                    val it2 = item
+                    actionFor = null
+                    when (id) {
+                        "copy" -> exactCopy(it2.text)
+                        "reply" -> replyTo(it2, null)
+                        "select" -> { selecting = it2.id; com.past9.phoneaos.ui.SelectionUi.end() }
+                    }
+                }, onDismiss = { actionFor = null })
+        }
         if (items.isEmpty() || morning != null) Welcome(userName, Modifier.padding(pad), actions.onSend, morning, hasChat = items.isNotEmpty())
         else LazyColumn(
             state = list, modifier = Modifier.fillMaxSize().padding(pad),
@@ -403,7 +462,8 @@ fun ChatScreen(
                     is Row_.NewMarker -> NewMarker(r.count)
                     is Row_.Steps -> StepsRow(r.items)
                     is Row_.Call -> CallRow(r.items, if (agentName == "Your agent") stringResource(R.string.chat_your_agent) else agentName)
-                    is Row_.Single -> ThreadItem(r.item, items, byId, agentName, actions, rs, jumpTo, muted = showBackground && r.item.id in background)
+                    is Row_.Single -> ThreadItem(r.item, items, byId, agentName, actions, rs, jumpTo, muted = showBackground && r.item.id in background,
+                        onLongPress = { actionFor = it }, onReplyTo = { item -> replyTo(item, null) }, selecting = selecting)
                     is Row_.Background -> BackgroundRun(r, items, byId, agentName, actions, rs, jumpTo) { id -> opened = if (id in opened) opened - id else opened + id }
                 }
             }
@@ -434,11 +494,21 @@ private fun ThreadItem(
     rs: com.past9.phoneaos.remote.RemoteSession?,
     onJump: (Long) -> Unit,
     muted: Boolean = false,
+    /** Long press on the row: the slide-up action menu (Copy, Reply, Select). */
+    onLongPress: ((ChatItem) -> Unit)? = null,
+    /** Swipe right on the row: reply to it. */
+    onReplyTo: ((ChatItem) -> Unit)? = null,
+    /** The message he is selecting text in, if any. */
+    selecting: Long? = null,
 ) {
     val drawn: @Composable () -> Unit = {
     when (item.kind) {
-                "user" -> UserBubble(item)
-                "agent" -> AgentMessage(item, quotedFor(item, items, byId), onJump)
+                "user" -> Column {
+                    // A reply he made: what it answers, above his words, exactly where WhatsApp puts it.
+                    quotedFor(item, items, byId)?.let { ReplyQuote(it) { onJump(it.id) }; Spacer(Modifier.height(6.dp)) }
+                    UserBubble(item)
+                }
+                "agent" -> AgentMessage(item, quotedFor(item, items, byId), onJump, selecting == item.id)
                 "report" -> { val path = JSONObject(item.meta).optString("path")
                     Column { quotedFor(item, items, byId)?.let { ReplyQuote(it) { onJump(it.id) }; Spacer(Modifier.height(8.dp)) }; ReportCard(item) { actions.onReport(path) } } }
                 "question" -> when {
@@ -465,7 +535,14 @@ private fun ThreadItem(
                     } }
     }
     }
-    if (muted) Box(Modifier.alpha(0.62f)) { drawn() } else drawn()
+    val body: @Composable () -> Unit = { if (muted) Box(Modifier.alpha(0.62f)) { drawn() } else drawn() }
+    // A long press opens the message's actions; a swipe to the right starts a reply to it. Both are the app's own:
+    // no pop-up, no stock menu (11 Dec 2026).
+    val canReply = onReplyTo != null && (item.kind == "user" || item.kind == "agent")
+    Box(Modifier.fillMaxWidth()
+        .pointerInput(item.id) { if (onLongPress != null) detectTapGestures(onLongPress = { onLongPress(item) }) }) {
+        com.past9.phoneaos.ui.SwipeToReply(canReply, { onReplyTo?.invoke(item) }) { body() }
+    }
 }
 
 /**
@@ -906,7 +983,7 @@ private fun senderIcon(s: com.past9.phoneaos.remote.Sender): ImageVector = when 
 }
 
 @Composable
-private fun AgentMessage(item: ChatItem, quoted: ChatItem? = null, onQuote: (Long) -> Unit = {}) {
+private fun AgentMessage(item: ChatItem, quoted: ChatItem? = null, onQuote: (Long) -> Unit = {}, selecting: Boolean = false) {
     val routine = JSONObject(item.meta).optString("routine")
     Column(Modifier.fillMaxWidth().padding(end = 12.dp, top = 2.dp)) {
         if (quoted != null) { ReplyQuote(quoted) { onQuote(quoted.id) }; Spacer(Modifier.height(8.dp)) }
@@ -917,7 +994,10 @@ private fun AgentMessage(item: ChatItem, quoted: ChatItem? = null, onQuote: (Lon
                 Text(stringResource(R.string.chat_routine_eyebrow, routine.uppercase()), style = Eyebrow, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Markdown(com.past9.phoneaos.voice.Tts.stripEmoji(item.text))
+        // Selecting text is a deliberate step (long press > Select text), so a long press on a message opens the menu
+        // instead of starting a selection by accident. While selecting, the app's own bar offers Copy and Reply.
+        val body = com.past9.phoneaos.voice.Tts.stripEmoji(item.text)
+        if (selecting) com.past9.phoneaos.ui.SelectionBox { Markdown(body) } else Markdown(body)
         // A reply that links a mini-app (agent://miniapp/<id>, from miniapp_open): a card that opens it on this phone.
         com.past9.phoneaos.miniapps.MiniAppRules.linksIn(item.text).forEach { id -> Spacer(Modifier.height(8.dp)); com.past9.phoneaos.miniapps.MiniAppCard(id) }
     }
