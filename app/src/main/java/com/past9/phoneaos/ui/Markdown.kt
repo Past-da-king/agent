@@ -35,6 +35,7 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
+import com.past9.phoneaos.ui.theme.DomainNote
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -116,7 +117,7 @@ private fun BulletRow(b: MdBlock.Bullet, style: TextStyle, color: Color, onWikiL
 private fun QuoteBlock(b: MdBlock.Quote, style: TextStyle, color: Color, onWikiLink: ((String) -> Unit)?, known: Set<String>) {
     val cs = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth()) {
-        Box(Modifier.width(3.dp).heightIn(min = 20.dp).background(cs.primary.copy(alpha = 0.6f), RoundedCornerShape(2.dp)))
+        Box(Modifier.width(3.dp).heightIn(min = 20.dp).background(cs.primary.copy(alpha = 0.6f), RoundedCornerShape(50)))
         Spacer(Modifier.width(10.dp))
         Text(inline(b.lines.joinToString("\n"), cs.primary, cs.surfaceContainerHigh, onWikiLink, known, cs.onSurfaceVariant), style = style, color = cs.onSurfaceVariant)
     }
@@ -207,7 +208,7 @@ fun inline(s: String, linkColor: Color, codeBg: Color, onWiki: ((String) -> Unit
                 // [label](url): the label, and the domain after it so he knows where the tap goes.
                 withLink(LinkAnnotation.Url(g[4], linkStyle)) { append(g[3]) }
                 val host = g[4].substringAfter("://").substringBefore('/')
-                if (!g[3].contains(host)) withStyle(SpanStyle(color = muted, fontSize = 12.sp)) { append(" (" + host + ")") }
+                if (!g[3].contains(host)) withStyle(SpanStyle(color = muted, fontSize = DomainNote.fontSize)) { append(" (" + host + ")") }
             }
             g[5].isNotEmpty() -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(g[5]) }
             g[6].isNotEmpty() -> withLink(LinkAnnotation.Url(g[6], linkStyle)) { append(g[6]) }

@@ -20,12 +20,27 @@ class RegexAndroidSafeTest {
                     val raw = m.groups[1]?.value
                     val pattern = raw ?: m.groups[2]!!.value.replace("\\\\", "\u0000")   // a Kotlin "\\" is one backslash in the pattern
                     // \p{L}, \P{N}, \x{1F000}: a brace that belongs to a valid escape.
-                    val cleaned = pattern.replace(Regex("""[\\\u0000][pPxX]\{[^}]*\}"""), "").replace(Regex("""\\\}"""), "").replace(Regex("""\u0000\}"""), "")
+                    // A } inside a character class ([^}], [}]) is literal to ICU, so classes go first. Then a valid
+                    // escape (\p{L}, \x{1F000}), an escaped \} and a {n,m} quantifier.
+                    val cleaned = pattern.replace(Regex("""\[(?:\\.|[^\]])*\]"""), "")
+                        .replace(Regex("""[\\\u0000][pPxX]\{[^}]*\}"""), "").replace(Regex("""\\\}"""), "").replace(Regex("""\u0000\}"""), "")
                         .replace(Regex("""\{\d+(,\d*)?\}"""), "")
                     if ('}' in cleaned) bad += "${f.path}:${i + 1}: $pattern"
                 }
             }
         }
         assertTrue("Regex with an unescaped } (crashes on Android):\n" + bad.joinToString("\n"), bad.isEmpty())
+    }
+
+    @Test fun theCheckCatchesABareBraceAndLetsACharacterClassThrough() {
+        fun bad(pattern: String): Boolean {
+            val cleaned = pattern.replace(Regex("""\[(?:\\.|[^\]])*\]"""), "")
+                .replace(Regex("""[\\\u0000][pPxX]\{[^}]*\}"""), "").replace(Regex("""\\\}"""), "").replace(Regex("""\u0000\}"""), "")
+                .replace(Regex("""\{\d+(,\d*)?\}"""), "")
+            return '}' in cleaned
+        }
+        assertTrue("a bare } is caught", bad("""\{\{vault:[^}]+}}"""))
+        assertTrue("a } in a class is not a bare }", !bad("""\{\{vault:[^}]+\}\}"""))
+        assertTrue("a class with its own } is fine", !bad("""[^}]+"""))
     }
 }

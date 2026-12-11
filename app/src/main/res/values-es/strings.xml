@@ -9,4 +9,58 @@
 
     <string name="share_label">Enviar a tu agente</string>
     <string name="assist_label">Habla con tu agente</string>
+
+    <!-- 11 Dec 2026: the screen-watching, live-feed, message-action and background-update text. -->
+    <string name="see_channel">Vigilando por ti</string>
+    <string name="see_channel_desc">Se muestra mientras el agente puede ver tu pantalla o tu camara</string>
+    <string name="see_notif_title">Vigilando tu pantalla</string>
+    <string name="see_notif_watching">Buscando: %1$s</string>
+    <string name="see_notif_idle">Compartiendo tu pantalla con el agente</string>
+    <string name="see_stop">Detener</string>
+    <string name="see_share_screen">Compartir pantalla</string>
+    <string name="see_share_camera">Usar camara</string>
+    <string name="see_watching">Vigilando %1$s</string>
+    <string name="see_watching_generic">Vigilando</string>
+    <string name="see_sharing_idle">Pantalla compartida, sin vigilar nada</string>
+    <string name="see_caught_once">Lo vi una vez</string>
+    <string name="see_caught">Lo vi %1$d veces</string>
+    <string name="see_stop_watching">Dejar de vigilar</string>
+    <string name="see_need_screen">Comparte tu pantalla y te aviso en cuanto lo vea</string>
+    <string name="live_feed_working">Trabajando en ello</string>
+    <string name="live_feed_done">Hecho</string>
+    <string name="live_feed_needs_you">Te necesita</string>
+    <string name="live_feed_quiet">Escuchando</string>
+    <string name="live_feed_empty">Todavia no se ha entregado nada a tu agente.</string>
+    <string name="live_feed_not_sent">No enviado: %1$s</string>
+    <string name="live_feed_open">Abrir la llamada</string>
+    <string name="live_listen">Escuchar conmigo</string>
+    <string name="live_listen_hint">Oye tus videos y tu musica y se queda callado hasta que preguntes. No las llamadas.</string>
+    <string name="live_listen_on">Tu agente oye lo que se esta reproduciendo.</string>
+    <string name="chat_background_hide">Ocultar novedades en segundo plano</string>
+    <string name="chat_copy">Copiar</string>
+    <string name="chat_copied">Copiado</string>
+    <string name="chat_copy_text">Copiar texto</string>
+    <string name="chat_select_text">Seleccionar texto</string>
+    <string name="chat_reply_action">Responder</string>
+    <string name="chat_message_actions">Acciones del mensaje</string>
+    <string name="chat_swipe_to_reply">Citalo encima de tu respuesta</string>
+    <string name="chat_copy_whole">El mensaje entero, tal como llego</string>
+    <string name="chat_select_sub">Elige un trozo y responde con el</string>
+    <string name="chat_code">Codigo</string>
+    <string name="chat_copy_code">Copiar codigo</string>
+    <string name="chat_code_copied">Codigo copiado</string>
+    <string name="chat_reply_with_selection">Responder con esto</string>
+    <string name="chat_selection_done">Hecho</string>
+    <string name="chat_quote_cancelled">Respuesta cancelada</string>
+    <string name="chat_replying_selected">el texto seleccionado</string>
+    <string name="voice_speak_always">Hablar aunque no haya auriculares conectados</string>
+    <string name="voice_speak_always_sub">Desactivado: el lector solo habla por auriculares o manos libres</string>
+    <string name="settings_chat">Chat</string>
+    <string name="settings_chat_sub">Lo que te muestra el chat principal</string>
+    <string name="settings_show_background">Mostrar mensajes del agente en segundo plano</string>
+    <string name="settings_show_background_sub">Los avisos de ayudantes, proyectos, rutinas y escritorios se quedan en el chat, en silencio. Desactivado, se juntan en una sola linea discreta.</string>
+    <plurals name="chat_background_updates">
+        <item quantity="one">%1$d novedad en segundo plano</item>
+        <item quantity="other">%1$d novedades en segundo plano</item>
+    </plurals>
 </resources>

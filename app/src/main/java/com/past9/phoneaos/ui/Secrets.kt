@@ -50,7 +50,7 @@ object Secrets {
     )
 
     /** A vault placeholder the computer fills in: the value behind it is a secret by definition. */
-    private val vaultMark = Regex("""\{\{vault:[^}]+}}|\[vault:[^]]+]""")
+    private val vaultMark = Regex("""\{\{vault:[^}]+\}\}|\[vault:[^]]+\]""")
 
     /** Characters a markdown pass would eat or reshape, so a token carrying one is never a plain word. */
     private val marks = "*_`[](){}<>\\|~^@#"

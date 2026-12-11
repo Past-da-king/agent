@@ -1012,7 +1012,9 @@ class MediaToolsTest {
         assertEquals("automation", lent.groupOf("play_media")); assertEquals("automation", lent.groupOf("media_control"))
         val live = com.past9.phoneaos.assist.LiveAssistCore.tools().getJSONObject(0).getJSONArray("functionDeclarations")
         val names = (0 until live.length()).map { live.getJSONObject(it).getString("name") }
-        assertEquals(listOf("hand_to_agent", "answer_ask", "play_media", "media_control"), names)
+        assertEquals("the core four come first", listOf("hand_to_agent", "answer_ask", "play_media", "media_control"), names.take(4))
+        // 0.15.111 lent Live the seeing tools as well; they must not push the media tools out or reorder them.
+        assertTrue("the media tools are offered to the voice", names.containsAll(listOf("hand_to_agent", "answer_ask", "play_media", "media_control")))
         val call = com.past9.phoneaos.voice.CallController.callTools(linked = true).getJSONObject(0).getJSONArray("functionDeclarations")
         assertTrue((0 until call.length()).map { call.getJSONObject(it).getString("name") }.containsAll(listOf("play_media", "media_control")))
         assertTrue(com.past9.phoneaos.assist.LiveAssistCore.systemPrompt("A", "B", true).contains("play_media"))

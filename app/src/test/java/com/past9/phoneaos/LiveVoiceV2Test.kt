@@ -116,14 +116,19 @@ class LiveVoiceV2Test {
     }
 
     @Test fun aRefusedTurnTakingFieldFallsBackToServerDefaultsAndTheCallStillStarts() {
+        // A 1007 refuses an unknown setup field. The newest fields go first (watching tools, then proactive fields), and
+        // the turn-taking is the last of them: a later retry carries no tuned fields and the call is still up.
+        server.enqueue(recording(refuseFirstSetupWith = 1007))
         server.enqueue(recording(refuseFirstSetupWith = 1007))
         server.enqueue(recording())
         val s = session(); s.start()
         val first = next().getJSONObject("setup")
         assertTrue(first.getJSONObject("realtimeInputConfig").getJSONObject("automaticActivityDetection").has("silenceDurationMs"))
-        val second = wire.poll(8, TimeUnit.SECONDS)!!.getJSONObject("setup")
-        assertEquals("the retry carries no tuned fields", 0, second.getJSONObject("realtimeInputConfig").getJSONObject("automaticActivityDetection").length())
-        assertTrue("but still asks for resumption", second.has("sessionResumption"))
+        val seen = ArrayList<JSONObject>()
+        repeat(2) { seen += next().getJSONObject("setup") }
+        val plain = seen.firstOrNull { it.getJSONObject("realtimeInputConfig").getJSONObject("automaticActivityDetection").length() == 0 }
+        assertNotNull("one retry falls back to the server's own turn-taking", plain)
+        assertTrue("but still asks for resumption", plain!!.has("sessionResumption"))
         s.stop()
     }
 
