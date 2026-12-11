@@ -1,5 +1,7 @@
 package com.past9.phoneaos
 
+import com.past9.phoneaos.voice.SpeakRoute
+
 import android.app.Application
 import android.content.Context
 import com.past9.phoneaos.agent.AgentRuntime
@@ -86,8 +88,11 @@ class Graph(context: Context) {
      * Read a reply aloud with the user's cloud voice. Never the robotic phone voice: with no voice
      * set up we stay quiet. Each message is spoken at most once.
      */
-    fun speak(text: String, id: Long? = null) {
+    fun speak(text: String, id: Long? = null, deliberate: Boolean = false) {
         if (id != null && !spoken.add(id)) return
+        // Settings > Voice, "Speak even when earphones are not connected" (11 Dec 2026): off, the reader stays quiet
+        // unless the sound is going somewhere private. A preview he tapped is always spoken: he asked for it.
+        if (!deliberate && !SpeakRoute.allowed(settings.state.value.speakWithoutEarphones, earphonesIn())) return
         if (settings.state.value.ttsProvider == "system") return
         stopSpeaking()
         speakJob = scope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) {
@@ -98,10 +103,17 @@ class Graph(context: Context) {
     }
 
     /** Earphones in (wired, USB or Bluetooth)? Then voice can play without disturbing anyone. */
-    fun earphonesIn(): Boolean {
+    fun earphonesIn(): Boolean = privateRoute()
+
+    /**
+     * Is the sound going somewhere only he can hear: earphones, a headset, a hearing aid, a private Bluetooth route, or
+     * the phone at his ear? The reader asks this before it speaks when the "always" switch is off.
+     */
+    fun privateRoute(): Boolean {
         val am = app.getSystemService(android.media.AudioManager::class.java)
         val kinds = setOf(android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET, android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES, android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-            android.media.AudioDeviceInfo.TYPE_USB_HEADSET, 26 /* BLE_HEADSET */, 27 /* BLE_SPEAKER */)
+            android.media.AudioDeviceInfo.TYPE_USB_HEADSET, android.media.AudioDeviceInfo.TYPE_HEARING_AID, android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE,
+            26 /* BLE_HEADSET */, 27 /* BLE_SPEAKER */, 30 /* BLE_BROADCAST */)
         return am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).any { it.type in kinds }
     }
 

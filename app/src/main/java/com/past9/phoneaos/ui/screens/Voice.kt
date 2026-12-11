@@ -14,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -38,6 +39,8 @@ data class VoiceActions(
     val setSpeak: (Boolean) -> Unit = {},
     val setLive: (Boolean) -> Unit = {},
     val setAutoPlay: (Boolean) -> Unit = {},
+    /** "Speak even when earphones are not connected": off, the reader only speaks into a private route. */
+    val setSpeakAlways: (Boolean) -> Unit = {},
 )
 
 /** Slide-up: who speaks for your agent, with which key, and whether you can call it. */
@@ -87,6 +90,14 @@ fun VoiceSheet(s: AgentSettings, actions: VoiceActions, onDismiss: () -> Unit) {
                     Text(stringResource(R.string.voice_autoplay_notes_sub), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 }
                 Switch(s.autoPlayEarphones, actions.setAutoPlay)
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.voice_speak_always), style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.voice_speak_always_sub), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                }
+                Switch(s.speakWithoutEarphones, actions.setSpeakAlways, modifier = Modifier.testTag("speak-always"))
             }
             Spacer(Modifier.height(16.dp))
             Surface(shape = MaterialTheme.shapes.extraLarge, color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
