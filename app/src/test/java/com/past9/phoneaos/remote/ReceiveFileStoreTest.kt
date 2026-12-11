@@ -26,6 +26,23 @@ class ReceiveFileStoreTest {
   assertEquals("hash_mismatch", result.status)
   assertFalse(saved)
  }
+ @Test fun takesChunksInAnyOrderAndAssemblesThem() {
+  val dir = Files.createTempDirectory("receive-test").toFile()
+  val saved = mutableListOf<String>()
+  val store = ReceiveFileStore(dir) { _, f -> saved.add(f.readText()); "content://download/3" }
+  val first = store.accept("id", 0, 3, "a".toByteArray(), "abc.txt", 3, hash("abc"))
+  assertEquals("partial", first.status)
+  assertEquals(1, first.nextIndex)
+  // Index 2 arrives before index 1: it is kept (the wave from a computer that sends several at once), and the
+  // phone still says it is waiting for index 1.
+  val ahead = store.accept("id", 2, null, "c".toByteArray(), null, null, null)
+  assertEquals("partial", ahead.status)
+  assertEquals(1, ahead.nextIndex)
+  val last = store.accept("id", 1, null, "b".toByteArray(), null, null, null)
+  assertEquals("received", last.status)
+  assertEquals("content://download/3", last.path)
+  assertEquals(listOf("abc"), saved)
+ }
  @Test fun outOfOrderReturnsNextIndex() {
   val store = ReceiveFileStore(Files.createTempDirectory("receive-test").toFile()) { _, _ -> "x" }
   store.accept("id", 0, 3, "a".toByteArray(), "a.txt", 3, hash("abc"))
