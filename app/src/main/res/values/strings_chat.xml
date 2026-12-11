@@ -183,4 +183,21 @@
     <string name="openui_sent">Sent</string>
     <string name="openui_rated">Rated %1$s out of 5</string>
     <string name="openui_rated_reviews">Rated %1$s out of 5, %2$s reviews</string>
+    <!-- Message actions, exact text and code blocks (11 Dec 2026) -->
+    <string name="chat_copy">Copy</string>
+    <string name="chat_copied">Copied</string>
+    <string name="chat_copy_text">Copy text</string>
+    <string name="chat_select_text">Select text</string>
+    <string name="chat_reply_action">Reply</string>
+    <string name="chat_message_actions">Message actions</string>
+    <string name="chat_swipe_to_reply">Swipe to reply</string>
+    <string name="chat_code">Code</string>
+    <string name="chat_copy_code">Copy code</string>
+    <string name="chat_code_copied">Code copied</string>
+    <string name="chat_reply_with_selection">Reply with this</string>
+    <string name="chat_selection_done">Done</string>
+    <string name="chat_quote_cancelled">Reply cancelled</string>
+    <string name="chat_replying_selected">the selected text</string>
+    <string name="voice_speak_always">Speak even when earphones are not connected</string>
+    <string name="voice_speak_always_sub">Off: the reader only speaks into earphones or a headset</string>
 </resources>
