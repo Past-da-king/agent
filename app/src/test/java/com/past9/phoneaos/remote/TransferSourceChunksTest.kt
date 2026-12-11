@@ -28,8 +28,9 @@ class TransferSourceChunksTest {
         assertEquals(1, first.meta.total)
         assertEquals(bytes.size.toLong(), first.meta.size)
         assertEquals(sha(bytes), first.meta.sha256)
-        assertEquals(TransferSourceChunks.CHUNK, first.bytes.size)
-        assertTrue(first.bytes.contentEquals(bytes.copyOfRange(0, TransferSourceChunks.CHUNK)))
+        // The whole 600 KB file is one 1 MiB chunk now, so the first answer carries all of it.
+        assertEquals(bytes.size, first.bytes.size)
+        assertTrue(first.bytes.contentEquals(bytes))
     }
 
     @Test
