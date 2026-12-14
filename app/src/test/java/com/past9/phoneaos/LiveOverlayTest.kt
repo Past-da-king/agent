@@ -109,7 +109,8 @@ class LiveOverlayTest {
         val rows = listOf(row(3, "agent", "Old"), row(4, "agent", "Your upload is finished."))
         val out = core.rows(rows, false)
         assertEquals(1, out.size)
-        assertTrue(out[0], out[0].contains("Your upload is finished.") && out[0].startsWith(LiveAssistCore.UPDATE) && !out[0].startsWith(SpokenResult.HEAD))
+        // 8 Dec 2026: background, not read out: he did not ask about it in this call.
+        assertTrue(out[0], out[0].contains("Your upload is finished.") && out[0].startsWith(LiveAssistCore.SILENT) && !out[0].startsWith(SpokenResult.HEAD))
         assertEquals(emptyList<String>(), core.rows(rows, false))
     }
 

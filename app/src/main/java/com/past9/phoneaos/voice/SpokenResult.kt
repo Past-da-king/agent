@@ -18,8 +18,11 @@ package com.past9.phoneaos.voice
 object SpokenResult {
     const val HEAD = "[Agent result, speak as written]"
     const val END = "[End of agent result]"
-    /** About four minutes of speech. Longer than this is cut at a sentence and the rest stays in the chat. */
-    const val MAX_CHARS = 4000
+    /**
+     * About 40 seconds of speech. Longer than this is cut at a sentence and the rest stays in the chat. It was 4,000
+     * (four minutes): on 8 Dec 2026 he could not stop it reading a long answer, a card's code included.
+     */
+    const val MAX_CHARS = 700
     const val REST = "(The rest is in the chat.)"
 
     /** What the voice's instructions say about a message that starts with [HEAD]. */
@@ -27,7 +30,8 @@ object SpokenResult {
         "Read it out loud as written, all of it, in order, in the first person as your own words. " +
         "Do NOT shorten it, summarise it, reorder it, merge items or leave details out. Never summarise a summary. " +
         "Never say the two marker lines aloud. You may add one short closing offer, nothing more. " +
-        "Say numbers, names and times naturally and skip symbols. If it ends with \"$REST\", say that too."
+        "Say numbers, names and times naturally and skip symbols. If it ends with \"$REST\", say that too. " +
+        "If they speak while you read it, stop at once and answer them; do not go back to it unless they ask."
 
     /** The same rule for a voice call, where the voice IS the agent and speaks of its own work in the first person. */
     val RULE_CALL: String get() = RULE.replace("is the agent's answer", "is the result of your own work")
@@ -45,7 +49,10 @@ object SpokenResult {
     /** Markdown and symbols out, so reading it as written sounds like a person. */
     fun speakable(text: String): String {
         var t = text.replace("\r", "")
-        t = t.replace(Regex("""```[a-zA-Z0-9]*\n?"""), "")
+        // A fenced block (a card's layout code, a script) is for the screen, never for the ear: all of it goes, not just
+        // its fence lines (8 Dec 2026: "root = Stack([card])" was read aloud). An unclosed one runs to the end.
+        t = t.replace(Regex("""```[^\n]*\n[\s\S]*?(```|$)"""), "\n(The details are in the chat.)\n")
+        t = t.replace(Regex("""```[^\n]*"""), "")
         t = t.replace(Regex("""!\[[^\]]*]\([^)]*\)"""), "")
         t = t.replace(Regex("""\[([^\]]+)]\((https?://[^)]+)\)"""), "$1")
         t = t.replace(Regex("""https?://\S+"""), "a link, which is in the chat")

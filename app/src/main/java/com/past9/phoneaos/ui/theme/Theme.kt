@@ -83,6 +83,9 @@ val AppShapes = Shapes(
 val HeroNumber = TextStyle(fontSize = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, fontFeatureSettings = "tnum")
 val HeroUnit = TextStyle(fontSize = 16.sp)
 
+/** The quiet note after a link (the domain it opens), one step below the text it sits in. */
+val DomainNote = TextStyle(fontSize = 12.sp)
+
 /**
  * Surfaces that stay dark whatever the theme: the camera, the full-screen photo viewer, a terminal's output. Named
  * here so no screen carries a colour of its own (DesignTokensTest).

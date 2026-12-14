@@ -1,5 +1,6 @@
 package com.past9.phoneaos.remote
 
+import com.past9.phoneaos.ui.VaultRef
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.ContentValues
@@ -46,7 +47,7 @@ object DeviceTools {
         "browser_upload", "browser_open", "site_probe", "site_catalog", "browser_read", "browser_click", "browser_type", "browser_press_key", "browser_wait_for", "browser_scroll",
         "browser_back", "browser_show_user", "browser_look", "browser_handoff", "browser_eval", "browser_network", "browser_console", "browser_call_voice", "place_whatsapp_call",
         "webapp_list", "webapp_test",
-        "receive_file", "phone_file_get", "phone_files_organise", "notifications_read", "notifications_wait_code", "notification_act", "phone_files", "photos_recent", "ask_user", "request_approval", "notify_user", "phone_location",
+        "receive_file", "transfer_serve", "phone_file_get", "phone_files_organise", "notifications_read", "notifications_wait_code", "notification_act", "phone_files", "photos_recent", "ask_user", "request_approval", "notify_user", "phone_location",
         "vault_confirm", "vault_enrol",
         "android_intent", "android_apps", "macrodroid_run", "play_media", "media_control",
         "screen_open_app", "screen_look", "screen_tap", "screen_type", "screen_swipe", "screen_key", "screen_wait", "screen_close", "screen_status",
@@ -80,7 +81,7 @@ object DeviceTools {
         name.startsWith("browser_") || name == "site_probe" || name == "site_catalog" || name == "place_whatsapp_call" -> "browser"
         name == "webapp_list" || name == "webapp_test" || name.startsWith("web_") -> "browser"
         name == "notifications_read" || name == "notifications_wait_code" || name == "notification_act" -> "notifications"
-        name == "receive_file" || name == "phone_files" || name == "photos_recent" || name == "phone_file_get" || name == "phone_files_organise" -> "files"
+        name == "receive_file" || name == "transfer_serve" || name == "phone_files" || name == "photos_recent" || name == "phone_file_get" || name == "phone_files_organise" -> "files"
         name == "ask_user" || name == "request_approval" || name == "vault_confirm" || name == "vault_enrol" -> "approval"
         name == "notify_user" -> "phone"
         name == "phone_location" -> "location"
@@ -100,7 +101,7 @@ object DeviceTools {
         return com.past9.phoneaos.tools.browserTools(context) + listOf(
             com.past9.phoneaos.tools.NotificationsTool(g.db.notifications()) { g.settings.state.value.notifApps },
             com.past9.phoneaos.tools.NotificationActTool { g.settings.state.value.notifApps },
-            com.past9.phoneaos.tools.PhoneFilesTool(context), ReceiveFileTool(context),
+            com.past9.phoneaos.tools.PhoneFilesTool(context), ReceiveFileTool(context), TransferServeTool(context),
             // A computer's agent takes files from the phone and tidies its folders (8 Dec 2026).
             PhoneFileGetTool(context), com.past9.phoneaos.tools.PhoneFilesOrganiseTool(context),
             com.past9.phoneaos.tools.AskUserTool(), com.past9.phoneaos.tools.ApprovalTool(), com.past9.phoneaos.tools.NotifyTool(),
@@ -146,7 +147,7 @@ object DeviceTools {
      * text, with pictures as parts.
      */
     internal fun shaped(name: String, value: String): Any =
-        if (name == "receive_file") runCatching { JSONObject(value) }.getOrElse { withImages(value) } else withImages(value)
+        if (name == "receive_file" || name == "transfer_serve") runCatching { JSONObject(value) }.getOrElse { withImages(value) } else withImages(value)
 
     private val IMAGE = Regex("""\[\[image:([^\]]+)]]""")
     /** A whole file handed back to the computer that asked (phone_file_get): see [withImages]. */
@@ -235,14 +236,21 @@ object RemoteAsk {
         val parts = question.split('|', limit = 3)
         val approval = parts.size == 3 && parts[0] == "APPROVAL"
         val title = if (approval) context.getString(com.past9.phoneaos.R.string.link_ask_approve, parts[1]) else context.getString(com.past9.phoneaos.R.string.link_ask_title)
-        val text = if (approval) parts[2] else question
+        val text = VaultRef.notice(if (approval) parts[2] else question)
         val b = NotificationCompat.Builder(context, AndroidPhone.CH_MESSAGES).setSmallIcon(com.past9.phoneaos.system.Identity.statIcon(context, App.graph(context).settings.state.value.mascot))
-            .setContentTitle(title).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentTitle(VaultRef.notice(title)).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE).setAutoCancel(true)
+        if (VaultRef.contains(question)) {
+            val chat = Intent(context, com.past9.phoneaos.MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("open", "chat")
+            row?.let { chat.putExtra("item", it) }
+            b.setContentIntent(PendingIntent.getActivity(context, id, chat,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+        }
         opts.forEachIndexed { i, o ->
             val pi = PendingIntent.getBroadcast(context, id * 10 + i, Intent(context, RemoteAnswerReceiver::class.java).putExtra("id", id).putExtra("option", o),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            b.addAction(0, o, pi)
+            if (!VaultRef.contains(o)) b.addAction(0, o, pi)
         }
         runCatching { NotificationManagerCompat.from(context).notify(id, b.build()) }
         val answer = try { withTimeoutOrNull(timeoutMs) { d.await() } } finally { waiting.remove(id) }

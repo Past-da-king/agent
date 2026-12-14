@@ -78,6 +78,12 @@ data class AgentSettings(
     val liveEnabled: Boolean = false,
     /** Agent voice notes play by themselves when they arrive (music dips under them). On unless he turns it off. */
     val autoPlayEarphones: Boolean = true,
+    /**
+     * The reader (the voice that reads a reply out loud) speaks even with nothing plugged in. Off: it only speaks with
+     * earphones or a headset connected, or another private route, so it never talks to a room. On by default: that is
+     * how it behaved until 11 Dec 2026, when Ayanda asked for the switch.
+     */
+    val speakWithoutEarphones: Boolean = true,
     /** Which account and model each kind of turn runs on (issue #64). A kind with no entry runs on the default above. */
     val routes: Map<ModelRoute, RouteChoice> = emptyMap(),
     /**
@@ -138,6 +144,7 @@ class SettingsStore(context: Context) {
             ttsVoice = prefs.getString("ttsVoice", "") ?: "",
             liveEnabled = prefs.getBoolean("liveEnabled", false),
             autoPlayEarphones = prefs.getBoolean("autoPlayVoiceNotes", true),
+            speakWithoutEarphones = prefs.getBoolean("speakWithoutEarphones", true),
             notifApps = prefs.getStringSet("notifApps", emptySet()) ?: emptySet(),
             browserProfiles = (prefs.getString("browserProfiles", null) ?: "Personal").split("\n").filter { it.isNotBlank() }.ifEmpty { listOf("Personal") },
             subKind = runCatching { SubKind.valueOf(prefs.getString("subKind", "CLAUDE")!!) }.getOrDefault(SubKind.CLAUDE),
@@ -203,6 +210,8 @@ class SettingsStore(context: Context) {
     fun setUserName(name: String) = edit { putString("userName", name.trim()) }
     fun setAgentName(name: String) = edit { putString("agentName", name.trim()) }
     fun setSpeakReplies(on: Boolean) = edit { putBoolean("speakReplies", on) }
+    /** Settings > Voice: "Speak even when earphones are not connected". */
+    fun setSpeakWithoutEarphones(on: Boolean) = edit { putBoolean("speakWithoutEarphones", on) }
     /** Settings > Chat: draw the agent's own background rows inline, muted (off: folded into one quiet line). */
     fun setShowBackgroundMessages(on: Boolean) = edit { putBoolean(com.past9.phoneaos.remote.Background.SETTING, on) }
 

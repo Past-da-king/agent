@@ -34,7 +34,7 @@ class PhoneUi34Test {
         val link = File(src, "remote/LinkUi.kt").readText()
         assertFalse(link.contains("Answered by"))
         val session = File(src, "remote/RemoteSession.kt").readText()
-        assertTrue(session.contains("private fun brainName(): String = \"your computer\""))
+        assertTrue(session.contains("fun brainName(): String = \"your computer\""))
         assertFalse(session.contains("\"Working on \${brainName()}\""))
     }
 

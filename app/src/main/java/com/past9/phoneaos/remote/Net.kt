@@ -187,7 +187,13 @@ class RpcClient(
     fun connect() {
         val req = Request.Builder().url(url.replaceFirst("https://", "wss://") + "/v1/rpc")
             .header("Authorization", "Bearer $pass").header("Cookie", "agent_pass=$pass").build()
-        ws = http.newBuilder().pingInterval(20, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build().newWebSocket(req, object : WebSocketListener() {
+        // A hundred and twenty seconds, not twenty (11 Dec 2026). OkHttp's pingInterval is BOTH how often it pings and how
+            // long it waits for the pong, so 20 s of quiet - a phone busy with one big event, a computer assembling one big
+            // frame, a slow uplink - failed a connection that was alive, and the app said "the link to impetix dropped" (all
+            // day, not only on long voice notes). The computer judges deadness first: it pings every 25 s and lets go after
+            // 90 s of silence, and its close brings this side back at once. This long ping is only the backstop for a path
+            // that swallows everything without a close, and it is far longer than any honest pause in the conversation.
+            ws = http.newBuilder().pingInterval(120, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build().newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 isOpen = true
                 openedAt = System.currentTimeMillis()

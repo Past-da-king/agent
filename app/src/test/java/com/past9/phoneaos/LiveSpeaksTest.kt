@@ -80,14 +80,15 @@ class LiveSpeaksTest {
     private fun row(id: Long, kind: String, text: String, meta: JSONObject = JSONObject()) = ChatItem(id = id, kind = kind, text = text, meta = meta.toString())
     private fun next(seconds: Long = 12) = spoken.poll(seconds, TimeUnit.SECONDS)
 
-    @Test fun aResultNobodyAskedForInThisCallIsSpoken() {
+    // 8 Dec 2026: he wants to hear only what is new for him. News he did not ask about in this call is given as
+    // background (turnComplete false) and not spoken.
+    @Test fun aResultNobodyAskedForInThisCallIsBackgroundNotSpoken() {
         val a = assistant(connect())
         val first = row(1, "user", "hello")
         a.onRows(listOf(first), false)
         a.onRows(listOf(first, row(2, "agent", "The 0.15.92 release is ready to install.")), false)
-        val said = next()
-        assertNotNull("nothing was spoken", said)
-        assertTrue(said, said!!.contains("ready to install"))
+        assertNull("nothing is spoken", next(3))
+        assertTrue(quiet.toString(), quiet.any { it.contains("ready to install") && it.startsWith(LiveAssistCore.SILENT) })
     }
 
     @Test fun twoDifferentResultsWithTheSameWordsAreBothSpoken() {
@@ -145,13 +146,14 @@ class LiveSpeaksTest {
         assertTrue(next()!!.contains("second update"))
     }
 
-    @Test fun everyMainChatMessageIsSaidInOrderAndOtherChatsAreNot() {
+    // 8 Dec 2026: he wants to hear only what is new for him. A main chat message he did not ask about is background.
+    @Test fun aMainChatMessageHeDidNotAskAboutIsBackgroundAndOtherChatsAreNotGivenAtAll() {
         val c = LiveAssistCore(); c.connected(); c.follow(1)
         val words = listOf("Approved it for him.", "Still working. No change.", "Started a helper.")
         val other = row(9, "agent", "A project chat's own words", JSONObject().put("chat", "p1"))
         val told = c.rows(words.mapIndexed { i, t -> row(2L + i, "agent", t) } + other, false)
         assertEquals(told.toString(), 3, told.size)
-        words.forEachIndexed { i, t -> assertTrue(told[i], told[i].startsWith(LiveAssistCore.UPDATE) && told[i].contains(t)) }
+        words.forEachIndexed { i, t -> assertTrue(told[i], told[i].startsWith(LiveAssistCore.SILENT) && told[i].contains(t)) }
     }
 
     @Test fun whatHeTypesReachesLiveAndTheAnswerIsReadInFull() {
@@ -186,9 +188,11 @@ class LiveSpeaksTest {
         assertEquals(1, failed.size); assertTrue(failed[0], failed[0].contains("backup failed"))
     }
 
-    @Test fun theInstructionsSayHeWantsToBeKeptUpdatedAloud() {
+    @Test fun theInstructionsSayHeWantsOnlyWhatIsNewAndNothingTwice() {
         val p = LiveAssistCore.systemPrompt("Hina", "Ayanda", true)
-        assertTrue(p, p.contains("wants to be kept updated out loud"))
+        assertTrue(p, p.contains("wants to hear only what is new for them"))
+        assertTrue(p, p.contains("never repeat that the agent has taken the job"))
+        assertTrue(p, p.contains("never read them out or mention them"))
         assertTrue(p, p.contains("ALWAYS answer out loud"))
         assertTrue(p, !p.contains("stay completely silent"))
     }
