@@ -1,5 +1,6 @@
 package com.past9.phoneaos.ui.screens
 
+import com.past9.phoneaos.ui.AgentText
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
@@ -892,7 +893,7 @@ internal fun VoiceMessageBubble(item: ChatItem) {
             AnimatedVisibility(showText && words.isNotBlank()) {
                 Surface(color = cs.primaryContainer, shape = RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.lg, com.past9.phoneaos.ui.theme.Radius.lg, com.past9.phoneaos.ui.theme.Radius.xs, com.past9.phoneaos.ui.theme.Radius.lg),
                     modifier = Modifier.padding(top = 6.dp)) {
-                    Text(words, Modifier.padding(horizontal = 16.dp, vertical = 11.dp), style = MaterialTheme.typography.bodyLarge, color = cs.onPrimaryContainer)
+                    AgentText(words, Modifier.padding(horizontal = 16.dp, vertical = 11.dp), style = MaterialTheme.typography.bodyLarge, color = cs.onPrimaryContainer)
                 }
             }
         }
@@ -928,7 +929,7 @@ internal fun AgentSenderCard(sender: com.past9.phoneaos.remote.Sender, text: Str
                     Modifier.padding(start = 4.dp).size(20.dp).testTag("agent-sender-chevron"), tint = cs.onSurfaceVariant,
                 )
             }
-            Text(
+            AgentText(
                 text, Modifier.testTag("agent-sender-body"), style = MaterialTheme.typography.bodyLarge, color = cs.onSurface,
                 maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
             )
@@ -1015,7 +1016,7 @@ fun ReplyQuote(quoted: ChatItem, onClick: () -> Unit) {
                     Icon(Icons.AutoMirrored.Rounded.Reply, null, Modifier.size(14.dp), tint = cs.primary); Spacer(Modifier.width(4.dp))
                     Text(com.past9.phoneaos.remote.Sender.of(quoted.meta, quoted.text)?.let { stringResource(R.string.chat_replying_to, it.line.removePrefix("From ")) } ?: stringResource(R.string.chat_replying_to_you), style = MaterialTheme.typography.labelMedium, color = cs.primary)
                 }
-                Text(quoted.text.substringBefore("\n\n[Attached document:").trim().ifBlank { stringResource(R.string.chat_photo_or_document) }, style = MaterialTheme.typography.bodySmall,
+                AgentText(quoted.text.substringBefore("\n\n[Attached document:").trim().ifBlank { stringResource(R.string.chat_photo_or_document) }, style = MaterialTheme.typography.bodySmall,
                     color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -1040,7 +1041,7 @@ fun ReportCard(item: ChatItem, onOpen: () -> Unit) {
                     Text(meta.optString("title").ifBlank { stringResource(R.string.chat_report) }, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
-            if (item.text.isNotBlank()) Text(item.text, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp))
+            if (item.text.isNotBlank()) AgentText(item.text, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp))
             Spacer(Modifier.height(14.dp))
             Button(onClick = onOpen, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) {
                 Text(stringResource(R.string.chat_read_the_report)); Spacer(Modifier.width(8.dp)); Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, Modifier.size(18.dp))
@@ -1072,7 +1073,7 @@ internal fun CallRow(items: List<ChatItem>, agentName: String, startOpen: Boolea
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(LiveCallParts.title(com.past9.phoneaos.voice.CallCore.rowTitle(items.size, items.first().createdAt, items.last().createdAt), live, hands.size), style = MaterialTheme.typography.labelLarge, color = cs.onSurface)
-                    if (!open) Text(LiveCallParts.summary(items.last().text, hands), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (!open) AgentText(LiveCallParts.summary(items.last().text, hands), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (open) stringResource(R.string.chat_hide_call) else stringResource(R.string.chat_show_call), tint = cs.onSurfaceVariant)
             }
@@ -1082,7 +1083,7 @@ internal fun CallRow(items: List<ChatItem>, agentName: String, startOpen: Boolea
                     if (h != null) HandoffEntry(h.request, h.spoken) else {
                     val me = i.kind == "user"
                     Text(if (me) stringResource(R.string.chat_you) else agentName, style = MaterialTheme.typography.labelMedium, color = if (me) cs.onSurfaceVariant else cs.primary)
-                    Text(i.text, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
+                    AgentText(i.text, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
                     }
                 }
             }
@@ -1117,7 +1118,7 @@ private fun StepsRow(items: List<ChatItem>) {
                 Icon(iconFor(JSONObject(last.meta).optString("tool")), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
             }
             Spacer(Modifier.width(10.dp))
-            Text(stepLabel(last.text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            AgentText(stepLabel(last.text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = if (open) 3 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (items.size > 1) {
                 val routine = items.all { JSONObject(it.meta).optString("by") == "routine" }
@@ -1132,7 +1133,7 @@ private fun StepsRow(items: List<ChatItem>) {
                         Icon(iconFor(JSONObject(a.meta).optString("tool")), null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.outline)
                         Spacer(Modifier.width(8.dp))
                         val by = JSONObject(a.meta).optString("by").takeIf { it.isNotBlank() && it != "main" }
-                        Text((by?.let { "$it: " } ?: "") + a.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        AgentText((by?.let { "$it: " } ?: "") + a.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     // A command on a machine: its last lines of output, terminal style.
                     JSONObject(a.meta).optString("result").takeIf { it.isNotBlank() && JSONObject(a.meta).optString("tool") == "machine" }?.let { out ->
@@ -1152,7 +1153,7 @@ private fun ImageActivity(item: ChatItem) {
     val path = JSONObject(item.meta).optString("image")
     val bmp = remember(path) { runCatching { android.graphics.BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull() }
     AppCard(padding = PaddingValues(10.dp)) {
-        Text(item.text, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp, bottom = 8.dp, top = 2.dp))
+        AgentText(item.text, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp, bottom = 8.dp, top = 2.dp))
         if (bmp != null) androidx.compose.foundation.Image(bmp, item.text, Modifier.fillMaxWidth().heightIn(max = 420.dp).clip(MaterialTheme.shapes.medium), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
         else {
             Text(stringResource(R.string.chat_screenshot_gone), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(6.dp))
@@ -1194,7 +1195,7 @@ fun QuestionCard(item: ChatItem, onAnswer: (Long, String) -> Unit, onBrowser: ()
     AppCard(container = MaterialTheme.colorScheme.surfaceContainerLow) {
         Text(stringResource(R.string.chat_you_answered), style = Eyebrow, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(6.dp))
-        Text(item.text, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        AgentText(item.text, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.height(14.dp))
         StatusChip(answer)
     }
@@ -1388,7 +1389,7 @@ private fun Notice(item: ChatItem) {
     val err = JSONObject(item.meta).optBoolean("error")
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         if (err) { Icon(Icons.Rounded.ErrorOutline, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error); Spacer(Modifier.width(6.dp)) }
-        Text(item.text, style = MaterialTheme.typography.bodySmall, color = if (err) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+        AgentText(item.text, style = MaterialTheme.typography.bodySmall, color = if (err) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -1431,7 +1432,7 @@ fun MentionReplyCard(item: ChatItem, reply: com.past9.phoneaos.remote.MentionRep
     var problem by remember(item.id) { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val long = item.text.length > 600
+    val long = item.text.length > 600 && !com.past9.phoneaos.ui.VaultRef.contains(item.text)
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

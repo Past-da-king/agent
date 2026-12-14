@@ -129,7 +129,7 @@ fun ReplyBar(t: ReplyTarget.Target, onCancel: () -> Unit, modifier: Modifier = M
                     Spacer(Modifier.width(4.dp))
                     Text(androidx.compose.ui.res.stringResource(R.string.chat_replying_to_you), style = MaterialTheme.typography.labelMedium, color = cs.primary)
                 }
-                Text(t.preview, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                AgentText(t.preview, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             IconButton(onClick = onCancel, modifier = Modifier.testTag("reply-cancel")) {
                 Icon(Icons.Rounded.Close, androidx.compose.ui.res.stringResource(R.string.chat_quote_cancelled), Modifier.size(18.dp), tint = cs.onSurfaceVariant)
@@ -190,7 +190,7 @@ fun MessageActionSheet(item: ChatItem, canSelect: Boolean, onAction: (String) ->
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
             Text(ctx.getString(R.string.chat_message_actions), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 10.dp))
             Surface(color = cs.surfaceContainerHigh, shape = RoundedCornerShape(Radius.sm), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-                Text(item.text.trim(), Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                AgentText(item.text.trim(), Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
             actions.forEach { a ->
                 Surface(onClick = { onAction(a.id) }, color = Color.Transparent, shape = RoundedCornerShape(Radius.sm),

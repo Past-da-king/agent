@@ -1,5 +1,6 @@
 package com.past9.phoneaos.system
 
+import com.past9.phoneaos.ui.VaultRef
 import com.past9.phoneaos.ui.openui.OpenUiLang
 
 /**
@@ -49,7 +50,8 @@ object ReplyNotice {
      * always speaks: its words, else its card's header or titles, else [fallback].
      */
     fun text(reply: String, internal: Boolean, fallback: String): String? {
-        val prose = prose(reply)
+        if (VaultRef.contains(reply) && !internal) return VaultRef.notice(reply)
+        val prose = VaultRef.notice(prose(reply))
         if (internal) return prose.takeUnless { p -> p.isEmpty() || NOTHING.any { p.startsWith(it, ignoreCase = true) } }
         if (reply.isBlank()) return null
         return prose.ifEmpty { header(reply).ifEmpty { prose(OpenUiLang.plainText(reply)).ifEmpty { fallback } } }

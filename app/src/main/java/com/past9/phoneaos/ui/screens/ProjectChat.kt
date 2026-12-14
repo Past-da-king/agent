@@ -1,5 +1,6 @@
 package com.past9.phoneaos.ui.screens
 
+import com.past9.phoneaos.ui.AgentText
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.RestartAlt
 
@@ -292,14 +293,14 @@ private fun ProjectRowView(row: JSONObject, session: RemoteSession?, muted: Bool
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
                     if (via != null) Text(stringResource(R.string.proj_from, via.optString("name").ifBlank { stringResource(R.string.proj_another_chat) }), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (row.optString("text").isNotBlank()) Surface(shape = RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.md), color = if (via == null) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.widthIn(max = 320.dp)) {
-                        Text(row.optString("text"), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
+                        AgentText(row.optString("text"), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
                     }
                     // The pictures he sent with it (paths on the computer, fetched here once; on mobile data on a tap).
                     RowPictures(row, session)
                 }
             }
             "agent" -> Markdown(row.optString("text"), Modifier.fillMaxWidth().padding(end = 12.dp))
-            else -> Text(row.optString("text"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
+            else -> AgentText(row.optString("text"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
         }
     }
     if (muted) Box(Modifier.alpha(0.62f)) { drawn() } else drawn()

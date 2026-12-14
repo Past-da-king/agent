@@ -62,11 +62,16 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun Markdown(text: String, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.bodyLarge, color: Color = MaterialTheme.colorScheme.onSurface,
              onWikiLink: ((String) -> Unit)? = null, knownPages: Set<String> = emptySet()) {
-    // A password, a token, a key: character for character, or he copies the wrong thing.
-    if (Secrets.whole(text)) {
+    if (VaultRef.contains(text)) {
+        VaultContent { MarkdownBody(text, modifier, style, color, onWikiLink, knownPages) }
+    } else if (Secrets.whole(text)) {
         Verbatim(text.trimEnd('\n'), modifier, color, style.copy(fontFamily = FontFamily.Monospace))
-        return
-    }
+    } else MarkdownBody(text, modifier, style, color, onWikiLink, knownPages)
+}
+
+@Composable
+private fun MarkdownBody(text: String, modifier: Modifier, style: TextStyle, color: Color,
+                         onWikiLink: ((String) -> Unit)?, knownPages: Set<String>) {
     val blocks = remember(text) { Md.parse(text) }
     val known = remember(knownPages) { knownPages.map { it.lowercase() }.toSet() }
     if (blocks.size == 1 && blocks[0] is MdBlock.Para) {
@@ -77,7 +82,7 @@ fun Markdown(text: String, modifier: Modifier = Modifier, style: TextStyle = Mat
         blocks.forEach { b ->
             when (b) {
                 is MdBlock.Para -> Prose(b.text, Modifier, style, color, onWikiLink, knownPages)
-                is MdBlock.Head -> Text(inline(b.text, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.surfaceContainerHigh, onWikiLink, known, MaterialTheme.colorScheme.onSurfaceVariant),
+                is MdBlock.Head -> InlineText(b.text, onWikiLink, known,
                     style = when (b.level) {
                         1 -> style.scaled(1.3f, 1.22f).copy(fontWeight = FontWeight.Bold)
                         2 -> style.scaled(1.16f, 1.1f).copy(fontWeight = FontWeight.Bold)
@@ -96,19 +101,26 @@ fun Markdown(text: String, modifier: Modifier = Modifier, style: TextStyle = Mat
 
 /** Style for a block's inline text: one place, so every block reads the same. */
 @Composable
-private fun inlineOf(s: String, onWikiLink: ((String) -> Unit)?, knownPages: Set<String>, codeBg: Color = MaterialTheme.colorScheme.surfaceContainerHigh): AnnotatedString {
-    val known = remember(knownPages) { knownPages.map { it.lowercase() }.toSet() }
-    return inline(s, MaterialTheme.colorScheme.primary, codeBg, onWikiLink, known, MaterialTheme.colorScheme.onSurfaceVariant)
+private fun InlineText(s: String, onWikiLink: ((String) -> Unit)?, known: Set<String>, style: TextStyle, color: Color,
+                       modifier: Modifier = Modifier, textAlign: TextAlign? = null, codeBg: Color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    val cs = MaterialTheme.colorScheme
+    if (VaultRef.contains(s)) {
+        VaultLine(s, modifier, style, color) { part ->
+            if (Secrets.looks(part)) Text(part, style = style.copy(fontFamily = FontFamily.Monospace), color = color)
+            else Text(inline(part, cs.primary, codeBg, onWikiLink, known, cs.onSurfaceVariant), style = style, color = color)
+        }
+    } else Text(inline(s, cs.primary, codeBg, onWikiLink, known, cs.onSurfaceVariant), modifier, style = style, color = color, textAlign = textAlign)
 }
 
 @Composable
 private fun BulletRow(b: MdBlock.Bullet, style: TextStyle, color: Color, onWikiLink: ((String) -> Unit)?, known: Set<String>) {
     val start = 8 + (b.depth.coerceIn(0, 4) * 18)
-    Row(Modifier.fillMaxWidth().padding(start = start.dp)) {
+    Row(Modifier.fillMaxWidth().padding(start = start.dp),
+        verticalAlignment = if (VaultRef.contains(b.text)) Alignment.CenterVertically else Alignment.Top) {
         // The mark is the app's own: a dot for a bullet, the number as typed for a numbered list.
         Text(if (b.ordered) b.number else if (b.depth == 0) "•" else "◦", style = if (b.ordered) style.copy(fontWeight = FontWeight.SemiBold) else style,
             color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(if (b.ordered) 28.dp else 18.dp).padding(start = 2.dp))
-        Text(inline(b.text, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.surfaceContainerHigh, onWikiLink, known, MaterialTheme.colorScheme.onSurfaceVariant),
+        InlineText(b.text, onWikiLink, known,
             style = style, color = color, modifier = Modifier.weight(1f))
     }
 }
@@ -116,10 +128,10 @@ private fun BulletRow(b: MdBlock.Bullet, style: TextStyle, color: Color, onWikiL
 @Composable
 private fun QuoteBlock(b: MdBlock.Quote, style: TextStyle, color: Color, onWikiLink: ((String) -> Unit)?, known: Set<String>) {
     val cs = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth()) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = if (b.lines.any(VaultRef::contains)) Alignment.CenterVertically else Alignment.Top) {
         Box(Modifier.width(3.dp).heightIn(min = 20.dp).background(cs.primary.copy(alpha = 0.6f), RoundedCornerShape(50)))
         Spacer(Modifier.width(10.dp))
-        Text(inline(b.lines.joinToString("\n"), cs.primary, cs.surfaceContainerHigh, onWikiLink, known, cs.onSurfaceVariant), style = style, color = cs.onSurfaceVariant)
+        InlineText(b.lines.joinToString("\n"), onWikiLink, known, style = style, color = cs.onSurfaceVariant)
     }
 }
 
@@ -127,6 +139,14 @@ private fun QuoteBlock(b: MdBlock.Quote, style: TextStyle, color: Color, onWikiL
 @Composable
 private fun CodeBlock(b: MdBlock.Code, style: TextStyle) {
     val cs = MaterialTheme.colorScheme
+    if (VaultRef.contains(b.code)) {
+        Column {
+            b.code.lines().forEach { line ->
+                VaultLine(line, Modifier, style.copy(fontFamily = FontFamily.Monospace), cs.onSurface)
+            }
+        }
+        return
+    }
     val ctx = LocalContext.current
     val clip = LocalClipboardManager.current
     val label = b.lang.ifBlank { ctx.getString(com.past9.phoneaos.R.string.chat_code) }
@@ -168,6 +188,7 @@ private fun Prose(text: String, modifier: Modifier = Modifier, style: TextStyle 
             val (line, images) = splitImages(raw)
             if (line.isNotBlank() || raw.isBlank()) {
                 if (line.isBlank()) Spacer(Modifier.width(0.dp))
+                else if (VaultRef.contains(line)) InlineText(line, onWikiLink, known, style, color)
                 else if (Secrets.looks(line)) Verbatim(line, Modifier, color, style.copy(fontFamily = FontFamily.Monospace), copyable = true)
                 else Text(inline(line, cs.primary, cs.surfaceContainerHigh, onWikiLink, known, cs.onSurfaceVariant), style = style, color = color, modifier = Modifier.testTag("md-line"))
             }
@@ -343,7 +364,9 @@ object Md {
                 val marker = f.groupValues[1]
                 val lang = f.groupValues[2].trim()
                 flush()
-                if (lang.startsWith("openui", true)) {
+                if (VaultRef.contains(lang)) {
+                    out += MdBlock.Para(l); i++
+                } else if (lang.startsWith("openui", true)) {
                     val body = mutableListOf<String>(); var j = i + 1
                     while (j < lines.size && !lines[j].trimStart().startsWith(marker.take(3))) { body += lines[j]; j++ }
                     out += MdBlock.OpenUi(body.joinToString("\n")); i = if (j < lines.size) j + 1 else j
@@ -412,14 +435,14 @@ private fun TableView(t: MdTable, style: TextStyle, color: Color, onWikiLink: ((
         Column(Modifier.horizontalScroll(rememberScrollState())) {
             Row(Modifier.background(cs.surfaceContainerHigh)) {
                 t.header.forEachIndexed { c, h ->
-                    Text(inline(h, cs.primary, cs.surfaceContainerHighest, onWikiLink, known, cs.onSurfaceVariant), style = cell.copy(fontWeight = FontWeight.SemiBold), color = color,
+                    InlineText(h, onWikiLink, known, codeBg = cs.surfaceContainerHighest, style = cell.copy(fontWeight = FontWeight.SemiBold), color = color,
                         textAlign = alignOf(c), modifier = Modifier.width(widths[c]).padding(horizontal = 12.dp, vertical = 10.dp))
                 }
             }
             t.rows.forEachIndexed { r, row ->
                 Row(Modifier.background(if (r % 2 == 1) cs.surfaceContainer else Color.Transparent)) {
                     row.forEachIndexed { c, v ->
-                        Text(inline(v, cs.primary, cs.surfaceContainerHighest, onWikiLink, known, cs.onSurfaceVariant), style = cell, color = color,
+                        InlineText(v, onWikiLink, known, codeBg = cs.surfaceContainerHighest, style = cell, color = color,
                             textAlign = alignOf(c), modifier = Modifier.width(widths[c]).padding(horizontal = 12.dp, vertical = 9.dp))
                     }
                 }

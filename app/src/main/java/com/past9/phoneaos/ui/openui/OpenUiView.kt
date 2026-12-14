@@ -2,6 +2,7 @@
 
 package com.past9.phoneaos.ui.openui
 
+import com.past9.phoneaos.ui.AgentText
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
@@ -123,8 +124,8 @@ private fun Comp(n: Node) {
         "Separator" -> HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
         "ImageBlock", "Image" -> n.str("src")?.let { Picture(it, n.str("alt"), Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.md))) }
         "InlineHeader" -> Column {
-            n.str("heading")?.let { Text(it, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)) }
-            n.str("description")?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant) }
+            n.str("heading")?.let { AgentText(it, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)) }
+            n.str("description")?.let { AgentText(it, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant) }
         }
         "Icon" -> IconChip(OpenUiIcons.forTextOr(n.str("name")), 36.dp)
         "EntityList" -> EntityRows(n)
@@ -211,8 +212,8 @@ private fun CardHeaderComp(n: Node) {
                 withStyle(com.past9.phoneaos.ui.theme.HeroNumber.toSpanStyle()) { append(hero.first) }
                 if (hero.second.isNotEmpty()) withStyle(com.past9.phoneaos.ui.theme.HeroUnit.toSpanStyle().copy(color = cs.onSurfaceVariant)) { append("  ${hero.second}") }
             }, lineHeight = 40.sp)
-            else Text(title, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold))
-            sub?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant) }
+            else AgentText(title, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold))
+            sub?.let { AgentText(it, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant) }
         }
     }
 }
@@ -237,8 +238,8 @@ private fun CalloutComp(n: Node) {
         Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             IconChip(icon, 36.dp, chip, onChip)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                n.str("title")?.let { Text(it, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)) }
-                n.str("description")?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant) }
+                n.str("title")?.let { AgentText(it, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)) }
+                n.str("description")?.let { AgentText(it, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant) }
             }
         }
     }
@@ -274,8 +275,8 @@ private fun EntityRows(n: Node) {
             if (l.isNotBlank() && l.lowercase() !in GENERIC_HEADS) Text(l, style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant) }
         if (short) FactTiles(rows, firstFacts = n === LocalFirstFacts.current) else FactList(rows)
         foot?.let { f -> Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
-            Text(f["left"]?.toString().orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            Text(fmt(f["right"]), style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"), color = signTint(fmt(f["right"]), cs.onSurface))
+            AgentText(f["left"]?.toString().orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            AgentText(fmt(f["right"]), style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"), color = signTint(fmt(f["right"]), cs.onSurface))
         } }
     }
 }
@@ -299,7 +300,7 @@ private fun FactTiles(rows: List<Map<*, *>>, firstFacts: Boolean) {
                                 OpenUiIcons.forText(label)?.let { Icon(it, null, Modifier.size(16.dp), tint = cs.primary) }
                                 Text(label, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
-                            Text(value, style = (if (big) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleMedium)
+                            AgentText(value, style = (if (big) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleMedium)
                                 .copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"), color = signTint(value, cs.onSurface))
                         }
                     } }
@@ -326,12 +327,12 @@ private fun FactList(rows: List<Map<*, *>>) {
                     Spacer(Modifier.width(12.dp))
                     // A long value (an email body, an address) goes under its label at full width; a short one sits on the right.
                     if (long) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(left, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
-                        Text(value, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
+                        AgentText(left, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                        AgentText(value, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
                     } else {
-                        Text(left, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
+                        AgentText(left, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
                         Spacer(Modifier.width(12.dp))
-                        Text(value, Modifier.weight(0.9f, fill = false), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                        AgentText(value, Modifier.weight(0.9f, fill = false), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
                             color = signTint(value, cs.onSurface), textAlign = TextAlign.End)
                     }
                 }
@@ -494,7 +495,7 @@ private fun ListRow(i: Int, it: Node, numbered: Boolean, connectBelow: Boolean =
             }
             if (img != null || numbered || chipIcon != null) Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f).padding(bottom = if (connectBelow) 12.dp else 0.dp)) {
-                Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+                AgentText(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
                 it.str("subtitle")?.let { s -> Text(s, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant) }
             }
             it.str("actionLabel")?.let { l -> Text(l, style = MaterialTheme.typography.labelLarge, color = cs.primary, modifier = Modifier.padding(start = 8.dp, top = 2.dp)) }

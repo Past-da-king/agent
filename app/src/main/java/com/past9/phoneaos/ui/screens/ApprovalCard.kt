@@ -1,5 +1,6 @@
 package com.past9.phoneaos.ui.screens
 
+import com.past9.phoneaos.ui.AgentText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -118,12 +119,12 @@ fun ApprovalCard(item: ChatItem, onAnswer: (Long, String) -> Unit, agentName: St
                 Icon(if (a.approved) Icons.Rounded.Check else Icons.Rounded.Close, null, Modifier.size(16.dp), tint = if (a.approved) LocalExtra.current.success else cs.onSurfaceVariant)
             }
             Spacer(Modifier.width(10.dp))
-            Text(a.summary, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            AgentText(a.summary, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Text(decidedLabel(a), style = MaterialTheme.typography.labelMedium, color = if (a.approved) LocalExtra.current.success else cs.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
             Icon(com.past9.phoneaos.ui.ChevronEnd, stringResource(R.string.chat_show_what_was, decidedLabel(a).lowercase()), tint = cs.onSurfaceVariant)
         }
         }
-        if (a.note.isNotBlank()) Text(a.note, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 38.dp, bottom = 4.dp))
+        if (a.note.isNotBlank()) AgentText(a.note, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 38.dp, bottom = 4.dp))
     } else AppCard(container = cs.tertiaryContainer, onClick = { open = true }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(if (a.isCommand) Icons.Rounded.Terminal else Icons.Rounded.Shield, null, tint = cs.onTertiaryContainer, modifier = Modifier.size(18.dp))
@@ -131,12 +132,12 @@ fun ApprovalCard(item: ChatItem, onAnswer: (Long, String) -> Unit, agentName: St
             Text(stringResource(R.string.chat_approve_before), style = Eyebrow, color = cs.onTertiaryContainer)
         }
         Spacer(Modifier.height(8.dp))
-        Text(a.summary, style = MaterialTheme.typography.titleLarge, color = cs.onTertiaryContainer)
+        AgentText(a.summary, style = MaterialTheme.typography.titleLarge, color = cs.onTertiaryContainer)
         Spacer(Modifier.height(4.dp))
         Text(stringResource(R.string.chat_asked_by, shown(a.askedBy)) + if (a.target.isNotBlank()) stringResource(R.string.chat_on_target, shown(a.target)) else "", style = MaterialTheme.typography.bodySmall, color = cs.onTertiaryContainer.copy(alpha = 0.8f))
         RequestContext(a, agentName, full = false)
         if (a.details.isNotBlank()) { Spacer(Modifier.height(12.dp)); ApprovalBody(a.details, full = false) }
-        if (a.note.isNotBlank()) { Spacer(Modifier.height(10.dp)); Text(a.note, style = MaterialTheme.typography.bodyMedium, color = cs.onTertiaryContainer) }
+        if (a.note.isNotBlank()) { Spacer(Modifier.height(10.dp)); AgentText(a.note, style = MaterialTheme.typography.bodyMedium, color = cs.onTertiaryContainer) }
         else if (a.failed) { Spacer(Modifier.height(10.dp)); Text(stringResource(R.string.chat_approval_failed), style = MaterialTheme.typography.bodyMedium, color = cs.error) }
         Spacer(Modifier.height(14.dp))
         Button(onClick = { open = true }, modifier = Modifier.fillMaxWidth().height(52.dp), shapes = ButtonDefaults.shapes()) {
@@ -188,7 +189,7 @@ fun ApprovalSheet(a: Approval, onDecide: (String) -> Unit, onDismiss: () -> Unit
             HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 12.dp, bottom = 20.dp).navigationBarsPadding()) {
                 if (a.pending) {
-                    if (a.note.isNotBlank()) { Text(a.note, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface); Spacer(Modifier.height(10.dp)) }
+                    if (a.note.isNotBlank()) { AgentText(a.note, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface); Spacer(Modifier.height(10.dp)) }
                     else if (a.failed) { Text(stringResource(R.string.chat_approval_failed), style = MaterialTheme.typography.bodyMedium, color = cs.error); Spacer(Modifier.height(10.dp)) }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         OutlinedButton(onClick = { onDecide("Decline") }, modifier = Modifier.weight(1f).height(56.dp), shapes = ButtonDefaults.shapes()) {
@@ -224,7 +225,7 @@ private fun shown(s: String) = when (s) {
 private fun Fact(label: String, value: String) {
     Row(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(84.dp).padding(top = 2.dp))
-        Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+        AgentText(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
     }
 }
 
@@ -239,7 +240,7 @@ fun ApprovalBody(details: String, full: Boolean) {
     val lines = if (full) Int.MAX_VALUE else 6
     when {
         details.startsWith("$ ") -> Surface(shape = MaterialTheme.shapes.medium, color = com.past9.phoneaos.ui.theme.Media.terminal, modifier = Modifier.fillMaxWidth()) {
-            Text(details, Modifier.padding(14.dp), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+            AgentText(details, Modifier.padding(14.dp), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                 color = com.past9.phoneaos.ui.theme.Media.onTerminal, maxLines = lines, overflow = TextOverflow.Ellipsis)
         }
         json != null -> Surface(shape = MaterialTheme.shapes.medium, color = cs.surfaceContainerLowest, modifier = Modifier.fillMaxWidth()) {
@@ -249,14 +250,14 @@ fun ApprovalBody(details: String, full: Boolean) {
                     if (k.startsWith("#")) Text(k.removePrefix("#"), style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
                     else Column {
                         Text(k, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
-                        Text(v, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface, maxLines = if (full) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+                        AgentText(v, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface, maxLines = if (full) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 if (!full && fields.size > 4) Text(stringResource(R.string.chat_more_in_review, fields.size - 4), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
             }
         }
         else -> Surface(shape = MaterialTheme.shapes.medium, color = cs.surfaceContainerLowest, modifier = Modifier.fillMaxWidth()) {
-            if (full) Markdown(details, Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
+            if (full || com.past9.phoneaos.ui.VaultRef.contains(details)) Markdown(details, Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
             else Text(remember(details) { plainStart(details) }, Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onSurface, maxLines = lines, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -301,6 +302,6 @@ object CardConflict {
 @Composable
 internal fun RequestContext(a: Approval, agentName: String, full: Boolean) {
     val color = MaterialTheme.colorScheme.onSurfaceVariant
-    if (a.request.isNotBlank()) Text(a.request, style = MaterialTheme.typography.bodySmall, color = color, maxLines = if (full) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+    if (a.request.isNotBlank()) AgentText(a.request, style = MaterialTheme.typography.bodySmall, color = color, maxLines = if (full) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
     if (a.recommendation.isNotBlank()) Text("${agentName.ifBlank { "Your agent" }} recommends: ${a.recommendation}", style = MaterialTheme.typography.bodySmall, color = color)
 }

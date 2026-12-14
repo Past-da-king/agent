@@ -1,5 +1,6 @@
 package com.past9.phoneaos.remote
 
+import com.past9.phoneaos.ui.VaultRef
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.ContentValues
@@ -235,14 +236,21 @@ object RemoteAsk {
         val parts = question.split('|', limit = 3)
         val approval = parts.size == 3 && parts[0] == "APPROVAL"
         val title = if (approval) context.getString(com.past9.phoneaos.R.string.link_ask_approve, parts[1]) else context.getString(com.past9.phoneaos.R.string.link_ask_title)
-        val text = if (approval) parts[2] else question
+        val text = VaultRef.notice(if (approval) parts[2] else question)
         val b = NotificationCompat.Builder(context, AndroidPhone.CH_MESSAGES).setSmallIcon(com.past9.phoneaos.system.Identity.statIcon(context, App.graph(context).settings.state.value.mascot))
-            .setContentTitle(title).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentTitle(VaultRef.notice(title)).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE).setAutoCancel(true)
+        if (VaultRef.contains(question)) {
+            val chat = Intent(context, com.past9.phoneaos.MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("open", "chat")
+            row?.let { chat.putExtra("item", it) }
+            b.setContentIntent(PendingIntent.getActivity(context, id, chat,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+        }
         opts.forEachIndexed { i, o ->
             val pi = PendingIntent.getBroadcast(context, id * 10 + i, Intent(context, RemoteAnswerReceiver::class.java).putExtra("id", id).putExtra("option", o),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            b.addAction(0, o, pi)
+            if (!VaultRef.contains(o)) b.addAction(0, o, pi)
         }
         runCatching { NotificationManagerCompat.from(context).notify(id, b.build()) }
         val answer = try { withTimeoutOrNull(timeoutMs) { d.await() } } finally { waiting.remove(id) }
