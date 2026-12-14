@@ -99,9 +99,10 @@ private suspend fun metadata(call: VaultCall): List<VaultItem>? = try {
 } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
 
 /** A secure window owns the single displayed value. Dismissal cancels pending calls and
- * drops it. Copy sends only the id and field to the Vault, never a value through chat. */
+ * drops it. Copy requires a fresh grant and writes only to the phone clipboard. */
 @Composable
 private fun VaultSheet(ref: VaultRef, call: VaultCall?, initial: VaultItem?, close: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var shown by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -114,11 +115,14 @@ private fun VaultSheet(ref: VaultRef, call: VaultCall?, initial: VaultItem?, clo
         item = target
         if (!target.hasValue) { note = "No value saved"; return@LaunchedEffect }
         try {
-            shown = withTimeoutOrNull(12_000) { call.call("vault.reveal", listOf(target.id, ref.field.orEmpty())) as String }
-                ?: error("Vault timeout")
+            shown = phoneField(call, target, ref.fieldFor(target), "reveal") { payload, label ->
+                context.signField(payload, label, "reveal")
+            }
             delay(30_000)
             close()
-        } catch (e: CancellationException) { throw e }
+        } catch (_: EnrolPhone) { note = "Set up phone confirmation in Settings › Vault on your computer." }
+        catch (_: kotlinx.coroutines.TimeoutCancellationException) { note = "Vault timed out. Close and try again." }
+        catch (e: CancellationException) { throw e }
         catch (_: Exception) { note = "Can’t show this item here. Open the Vault on your computer." }
     }
     AgentSheet(close, securePolicy = SecureFlagPolicy.SecureOn) {
@@ -139,10 +143,13 @@ private fun VaultSheet(ref: VaultRef, call: VaultCall?, initial: VaultItem?, clo
                         busy = true
                         scope.launch {
                             try {
-                                withTimeoutOrNull(12_000) { call.call("vault.copy", listOf(target.id, ref.field.orEmpty())); true }
-                                    ?: error("Vault timeout")
-                                note = "Copied on your computer"
-                            } catch (e: CancellationException) { throw e }
+                                val value = phoneField(call, target, ref.fieldFor(target), "copy") { payload, label ->
+                                    context.signField(payload, label, "copy")
+                                }
+                                context.copyField(value)
+                                note = "Copied"
+                            } catch (_: kotlinx.coroutines.TimeoutCancellationException) { note = "Vault timed out." }
+                            catch (e: CancellationException) { throw e }
                             catch (_: Exception) { note = "Couldn’t copy this item." }
                             finally { busy = false }
                         }

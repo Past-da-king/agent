@@ -14,9 +14,11 @@ internal data class VaultRef(val text: String) {
         return exact(text) ?: exact(ref) ?: items.singleOrNull { it.name.contains(text, true) || it.ref.contains(text, true) }
     }
 
+    fun fieldFor(item: VaultItem) = if (item.ref.equals(text, true) || item.name.equals(text, true)) "" else field.orEmpty()
+
     fun label(item: VaultItem?): String {
         val base = item?.name ?: ref
-        return if (field == null || field == defaults[item?.kind]) base else "$base - $field"
+        return if (field == null || (item != null && fieldFor(item).isEmpty()) || field == defaults[item?.kind]) base else "$base - $field"
     }
 
     companion object {

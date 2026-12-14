@@ -22,11 +22,13 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w390dp-h844dp-xxhdpi")
-class VaultChipTest(private val dark: Boolean) {
+class VaultChipTest(private val dark: Boolean, private val width: Int) {
     companion object {
-        @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "dark={0}")
-        fun params() = listOf(arrayOf<Any>(false), arrayOf<Any>(true))
+        @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "dark={0} width={1}")
+        fun params() = listOf(390, 1440).flatMap { listOf(arrayOf<Any>(false, it), arrayOf<Any>(true, it)) }
     }
+
+    @org.junit.Before fun size() { org.robolectric.RuntimeEnvironment.setQualifiers("+w${width}dp-h844dp-mdpi") }
 
     @get:Rule val rule = createComposeRule()
 
@@ -35,9 +37,10 @@ class VaultChipTest(private val dark: Boolean) {
         val fake = VaultCall { method, args ->
             if (method == "vault.list") JSONArray("""[{"id":"id1","ref":"sample","name":"Demo account","kind":"login","fields":["password","otp"]}]""")
             else {
-                assertEquals(listOf("id1", "otp"), args)
-                operations.add(method)
-                if (method == "vault.reveal") "fixture" else null
+                assertEquals(listOf("id1", "otp"), args.take(2))
+                assertEquals("vault.phoneField", method)
+                operations.add(args.last())
+                org.json.JSONObject().put("value", "fixture")
             }
         }
         rule.setContent {
@@ -59,13 +62,13 @@ class VaultChipTest(private val dark: Boolean) {
         }
         rule.onAllNodesWithText("Demo account").assertCountEquals(6)
         rule.onNodeWithTag("code-block").assertDoesNotExist()
-        rule.onRoot().captureRoboImage("build/design/vault-$dark.png")
+        rule.onRoot().captureRoboImage("build/design/vault-$width-$dark.png")
         assertEquals(emptyList<String>(), operations)
         rule.onNodeWithText("Demo account - otp").performClick()
         repeat(2) { rule.onNodeWithText("Copy").performClick() }
         rule.onNodeWithText("Close").performClick()
         rule.onNodeWithText("Copy").assertDoesNotExist()
-        assertEquals(listOf("vault.reveal", "vault.copy", "vault.copy"), operations)
+        assertEquals(listOf("reveal", "copy", "copy"), operations)
     }
 
     @Test fun rejectedRevealDoesNotDisplayRemoteErrorOrAllowCopy() {
@@ -86,6 +89,6 @@ class VaultChipTest(private val dark: Boolean) {
         rule.onNodeWithText("Open the Vault on your computer", substring = true).assertExists()
         rule.onNodeWithText("untrusted response", substring = true).assertDoesNotExist()
         rule.onNodeWithText("Copy").assertDoesNotExist()
-        assertEquals(listOf("vault.list", "vault.reveal"), calls)
+        assertEquals(listOf("vault.list", "vault.phoneField"), calls)
     }
 }
