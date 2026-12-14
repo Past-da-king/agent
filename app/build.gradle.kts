@@ -16,8 +16,8 @@ android {
     applicationId = "com.past9.phoneaos"
     minSdk = 28
     targetSdk = 28
-    versionCode = 225
-    versionName = "0.15.121"
+    versionCode = 226
+    versionName = "0.15.122"
     // Android never lets an installed app rename itself or change the icon Samsung shows on
     // notifications, so a personal build bakes the owner's agent in: -PagentName=Hina -PagentIcon=ic_app_heart_red
     resValue("string", "app_name", (project.findProperty("agentName") as String?) ?: "Agent")
@@ -191,3 +191,14 @@ dependencies {
 
 // The SFTP server side for MachinesTest, minus META-INF/services (see testImplementation above).
 dependencies { sftpJarFiles("org.apache.sshd:sshd-sftp:2.14.0") }
+
+// Linux release hosts have native ICU. The host JVM accepts invalid Android patterns.
+if (System.getProperty("os.name") == "Linux") {
+  val checkPhoneRegexes = tasks.register<Exec>("checkPhoneRegexes") {
+    workingDir(rootProject.projectDir)
+    commandLine("python3", "scripts/check-icu.py")
+  }
+  tasks.matching { it.name == "preReleaseBuild" || it.name == "check" }.configureEach {
+    dependsOn(checkPhoneRegexes)
+  }
+}

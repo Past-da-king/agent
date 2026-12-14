@@ -25,7 +25,7 @@ internal data class VaultRef(val text: String) {
         private val fieldName = Regex("[A-Za-z][A-Za-z0-9_-]{0,31}")
         private val defaults = mapOf("login" to "password", "api_key" to "key", "token" to "token", "note" to "text", "passkey" to "privateKey")
         private const val INNER = "([A-Za-z0-9][A-Za-z0-9._-]{0,96})"
-        private val token = Regex("""(?:([`]+)[ \t]*)?(?:\[(?i:vault):$INNER]|\{\{(?i:vault):$INNER}})(?:[ \t]*\1)?""")
+        private val token = Regex("""(?:([`]+)[ \t]*)?(?:\[(?i:vault):$INNER\]|\{\{(?i:vault):$INNER\}\})(?:[ \t]*\1)?""")
         fun contains(text: String) = text.contains("vault:", true) && token.containsMatchIn(text)
 
         fun split(text: String): List<Run> = buildList {
