@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.past9.phoneaos.R
@@ -82,14 +83,14 @@ fun SheetHandle(modifier: Modifier = Modifier) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AgentSheet(onDismiss: () -> Unit, shape: androidx.compose.ui.graphics.Shape = SheetShape, content: @Composable ColumnScope.() -> Unit) {
+fun AgentSheet(onDismiss: () -> Unit, shape: androidx.compose.ui.graphics.Shape = SheetShape, securePolicy: SecureFlagPolicy = SecureFlagPolicy.Inherit, content: @Composable ColumnScope.() -> Unit) {
     val cs = MaterialTheme.colorScheme
     // Screenshot tests can't capture a popup window, so they render the sheet in place.
     if (LocalSheetPreview.current) Surface(color = cs.surfaceContainerLow, contentColor = cs.onSurface, shape = shape, modifier = Modifier.fillMaxSize().padding(top = 48.dp)) {
         Column { SheetHandle(Modifier.align(Alignment.CenterHorizontally)); content() }
     } else ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = cs.surfaceContainerLow, contentColor = cs.onSurface, scrimColor = cs.scrim.copy(alpha = 0.32f), shape = shape,
-        dragHandle = { SheetHandle() }, content = content)
+        properties = ModalBottomSheetProperties(securePolicy = securePolicy), dragHandle = { SheetHandle() }, content = content)
 }
 
 /** A sheet's head: the morphing icon tile (the one expressive moment), an eyebrow and the headline. */

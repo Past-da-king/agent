@@ -21,6 +21,8 @@ object LiveDiag {
     @Synchronized
     fun note(event: String) {
         lines.addLast(clock.format(Date()) + " " + event.take(160))
+        // Also in the system log, so a call can be checked over adb without him sending the notes.
+        runCatching { android.util.Log.i("LiveDiag", event.take(160)) }
         while (lines.size > 120) lines.removeFirst()
     }
 

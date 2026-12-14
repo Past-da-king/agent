@@ -1,5 +1,7 @@
 package com.past9.phoneaos
 
+import com.past9.phoneaos.voice.SpeakRoute
+
 import android.app.Application
 import android.content.Context
 import com.past9.phoneaos.agent.AgentRuntime
@@ -86,8 +88,11 @@ class Graph(context: Context) {
      * Read a reply aloud with the user's cloud voice. Never the robotic phone voice: with no voice
      * set up we stay quiet. Each message is spoken at most once.
      */
-    fun speak(text: String, id: Long? = null) {
+    fun speak(text: String, id: Long? = null, deliberate: Boolean = false) {
         if (id != null && !spoken.add(id)) return
+        // Settings > Voice, "Speak even when earphones are not connected" (11 Dec 2026): off, the reader stays quiet
+        // unless the sound is going somewhere private. A preview he tapped is always spoken: he asked for it.
+        if (!deliberate && !SpeakRoute.allowed(settings.state.value.speakWithoutEarphones, earphonesIn())) return
         if (settings.state.value.ttsProvider == "system") return
         stopSpeaking()
         speakJob = scope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) {
@@ -98,10 +103,17 @@ class Graph(context: Context) {
     }
 
     /** Earphones in (wired, USB or Bluetooth)? Then voice can play without disturbing anyone. */
-    fun earphonesIn(): Boolean {
+    fun earphonesIn(): Boolean = privateRoute()
+
+    /**
+     * Is the sound going somewhere only he can hear: earphones, a headset, a hearing aid, a private Bluetooth route, or
+     * the phone at his ear? The reader asks this before it speaks when the "always" switch is off.
+     */
+    fun privateRoute(): Boolean {
         val am = app.getSystemService(android.media.AudioManager::class.java)
         val kinds = setOf(android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET, android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES, android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-            android.media.AudioDeviceInfo.TYPE_USB_HEADSET, 26 /* BLE_HEADSET */, 27 /* BLE_SPEAKER */)
+            android.media.AudioDeviceInfo.TYPE_USB_HEADSET, android.media.AudioDeviceInfo.TYPE_HEARING_AID, android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE,
+            26 /* BLE_HEADSET */, 27 /* BLE_SPEAKER */, 30 /* BLE_BROADCAST */)
         return am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).any { it.type in kinds }
     }
 
@@ -122,7 +134,7 @@ class Graph(context: Context) {
         }
     }
 
-    fun stopSpeaking() { speakJob?.cancel(); voiceNotes.stopAll(); com.past9.phoneaos.voice.Tts.stop(); systemVoice.stop(); _speaking.value = false }
+    fun stopSpeaking() { speakJob?.cancel(); voiceNotes.stopAll(); com.past9.phoneaos.voice.LiveNoteStream.stop(); com.past9.phoneaos.voice.Tts.stop(); systemVoice.stop(); _speaking.value = false }
 
     /**
      * Agent voice notes play by themselves as they arrive (Settings, Voice; on by default), on the speaker or earphones,
@@ -142,6 +154,8 @@ class Graph(context: Context) {
             if (items.isEmpty()) return@collect
             // On a call the voice already says what matters: a note that lands meanwhile is not played over it.
             if (call.state.value.active) { markHeard(items.filter { it.kind == "voice" }.map { it.id }); return@collect }
+            // A note heard live while it was spoken (LiveNoteStream) never plays again from its saved copy.
+            markHeard(items.filter { it.kind == "voice" && it.id !in heardIds() && com.past9.phoneaos.voice.LiveNoteStream.heard(noteNameOf(it.meta)) }.map { it.id })
             com.past9.phoneaos.voice.VoiceAutoPlay.steps(items, heardIds(), asked, settings.state.value.autoPlayEarphones) { java.io.File(it).let { f -> f.isFile && f.length() > 44 } }.forEach { step ->
                 when (step) {
                     is com.past9.phoneaos.voice.VoiceAutoPlay.Step.Play -> {
@@ -153,7 +167,19 @@ class Graph(context: Context) {
             }
         }
     }
-    init { watchVoiceNotes() }
+    init {
+        watchVoiceNotes()
+        // Live voice notes play under the same rule as any note that plays by itself.
+        com.past9.phoneaos.voice.LiveNoteStream.mayPlay = {
+            settings.state.value.autoPlayEarphones && !call.state.value.active && !com.past9.phoneaos.assist.LiveHost.active
+        }
+        com.past9.phoneaos.voice.LiveNoteStream.beforePlay = { stopSpeaking() }
+    }
+
+    private fun noteNameOf(meta: String): String = runCatching {
+        val m = org.json.JSONObject(meta)
+        m.optString("remoteNote").ifBlank { com.past9.phoneaos.remote.RemoteRows.noteName(m) }
+    }.getOrDefault("")
 
     /** The runtime for whichever subscription the user picked (Claude, ChatGPT/Codex, OpenCode). */
     fun subRuntime() = com.past9.phoneaos.runtime.SubscriptionRuntime(app, settings.state.value.subKind)

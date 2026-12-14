@@ -64,7 +64,7 @@ fun LiveFeedSheet(view: LiveView, feed: Feed, onDismiss: () -> Unit, onOpen: () 
             if (feed.result.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
                 Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = cs.secondaryContainer, contentColor = cs.onSecondaryContainer) {
-                    Text(feed.result, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    com.past9.phoneaos.ui.AgentText(feed.result, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -89,7 +89,7 @@ private fun FeedLine(item: FeedItem) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             if (item.who.isNotEmpty()) Text(item.who, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(item.text, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            com.past9.phoneaos.ui.AgentText(item.text, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }

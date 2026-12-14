@@ -60,6 +60,9 @@ class DictationTape(val file: File) : Closeable {
     /** Loudness 0..1 of every whole 100 ms block so far. */
     @Synchronized fun levels(): FloatArray = levels.toFloatArray()
 
+    /** The newest [n] loudness blocks (the recording bar's level), oldest first. */
+    @Synchronized fun lastLevels(n: Int): FloatArray = levels.subList((levels.size - n).coerceAtLeast(0), levels.size).toFloatArray()
+
     @Synchronized private fun patch() {
         val h = header(bytes)
         raf.seek(0); raf.write(h)

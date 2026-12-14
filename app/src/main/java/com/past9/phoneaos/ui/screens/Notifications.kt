@@ -1,5 +1,6 @@
 package com.past9.phoneaos.ui.screens
 
+import com.past9.phoneaos.ui.AgentText
 import com.past9.phoneaos.ui.relativeTimeL
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
@@ -58,8 +59,8 @@ fun NotificationsScreen(access: Boolean, apps: List<PhoneApp>, allowed: Set<Stri
                         recent.take(6).forEach { n ->
                             Column(Modifier.padding(horizontal = 18.dp, vertical = 8.dp)) {
                                 Text("${n.app.uppercase()} · ${relativeTimeL(n.postedAt).uppercase()}", style = com.past9.phoneaos.ui.theme.Eyebrow, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(n.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(n.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                AgentText(n.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                AgentText(n.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }

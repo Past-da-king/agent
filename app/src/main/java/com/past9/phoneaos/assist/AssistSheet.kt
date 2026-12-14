@@ -129,7 +129,7 @@ fun AssistSheetBody(view: AssistView, agentName: String, screen: ScreenLine?, ac
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(agentName, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(AssistWords.caption(view), style = MaterialTheme.typography.bodySmall, color = if (view.phase == AssistPhase.ERROR) cs.error else cs.onSurfaceVariant,
+                com.past9.phoneaos.ui.AgentText(AssistWords.caption(view), style = MaterialTheme.typography.bodySmall, color = if (view.phase == AssistPhase.ERROR) cs.error else cs.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (view.phase == AssistPhase.LISTENING) ListeningBars()
@@ -162,7 +162,7 @@ fun AssistSheetBody(view: AssistView, agentName: String, screen: ScreenLine?, ac
                     Spacer(Modifier.height(12.dp))
                     Surface(shape = RoundedCornerShape(Radius.md), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp)) {
-                            Text(AssistWords.caption(view), style = MaterialTheme.typography.bodyMedium, color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            com.past9.phoneaos.ui.AgentText(AssistWords.caption(view), style = MaterialTheme.typography.bodyMedium, color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Spacer(Modifier.height(10.dp))
                             LinearProgressIndicator(Modifier.fillMaxWidth().clip(CircleShape))
                         }

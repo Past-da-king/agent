@@ -298,15 +298,16 @@ class LiveAssistant(
         }
     }
 
-    /** The agent's replies that came while no call was open (a helper that finished later): said once, as written, when this call opens. */
+    /** The agent's replies that came while no call was open: given to Live as background context when this call opens, never read out. */
     private fun readAwayReplies() {
         val pending = LivePending.peek(context, clock()) ?: return
         scope.launch {
             val all = runCatching { (RemoteHub.session.value?.db ?: g.db).chat().all().first() }.getOrNull().orEmpty()
             LivePending.clear(context)
-            val missed = LiveTruth.missed(all, pending.base, pending.told)
-            Log.i(TAG, "replies while away: ${missed.size}")
-            if (missed.isNotEmpty()) tell(LiveTruth.whileAway(missed).joinToString("\n\n"))
+            val away = LiveTruth.missed(all, pending.base, pending.told)
+            // Background context, never read out: he wants them known, not spoken (8 Dec 2026).
+            val sent = away.isNotEmpty() && session?.note(LiveTruth.awayContext(away), keep = true) == true
+            Log.i(TAG, "replies while away: ${away.size}, sent as background: $sent")
         }
     }
 

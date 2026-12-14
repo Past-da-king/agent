@@ -1,5 +1,6 @@
 package com.past9.phoneaos.system
 
+import com.past9.phoneaos.ui.VaultRef
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -39,10 +40,11 @@ class AndroidPhone(private val context: Context) : PhoneBridge {
     /** A note whose chat row is [item]: tapping it opens the chat at that row (7 Dec 2026). */
     override fun notifyAt(title: String, body: String, item: Long) = post(title, body, null, emptyList(), noteItem = item)
 
-    private fun post(title: String, body: String, questionItemId: Long?, options: List<String>, noteItem: Long?) {
+    private fun post(rawTitle: String, body: String, questionItemId: Long?, options: List<String>, noteItem: Long?) {
         // A notification can't draw cards: show what they are about instead of their code.
         // Never an empty notification: a body that comes to nothing is replaced by the title.
-        val shown = com.past9.phoneaos.ui.openui.OpenUiLang.plainText(body).ifBlank { title }
+        val title = VaultRef.notice(rawTitle)
+        val shown = VaultRef.notice(com.past9.phoneaos.ui.openui.OpenUiLang.plainText(body).ifBlank { title })
         if (shown.isBlank()) return
         // A note the agent sent (not a question: those are asks): kept a few hours so the assistant can say what it just told him.
         if (questionItemId == null) com.past9.phoneaos.assist.NotifyLog.record(context, title, shown)
@@ -68,7 +70,7 @@ class AndroidPhone(private val context: Context) : PhoneBridge {
         if (questionItemId != null) com.past9.phoneaos.agent.AskOptions.fit(options, 3).forEachIndexed { i, opt ->
             val pi = PendingIntent.getBroadcast(context, nid * 10 + i,
                 Intent(context, AnswerReceiver::class.java).putExtra("item", questionItemId).putExtra("option", opt).putExtra("nid", nid), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            b.addAction(0, opt, pi)
+            if (!VaultRef.contains(opt)) b.addAction(0, opt, pi)
         }
         runCatching { NotificationManagerCompat.from(context).notify(nid, b.build()) } // no permission yet: chat still has it
     }

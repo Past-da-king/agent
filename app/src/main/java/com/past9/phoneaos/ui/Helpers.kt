@@ -98,7 +98,7 @@ fun spanLabelL(ms: Long): String {
     return when { m < 1 -> stringResource(R.string.ui_under_a_minute); m < 60 -> stringResource(R.string.ui_span_min, m); m % 60 > 0 -> stringResource(R.string.ui_span_h_min, m / 60, m % 60); else -> stringResource(R.string.ui_span_h, m / 60) }
 }
 
-private fun plainFirstLine(md: String): String = md.lineSequence().map { it.trim().trimStart('-', '*', '#', '>', ' ').replace("**", "").replace("`", "") }
+private fun plainFirstLine(md: String): String = if (VaultRef.contains(md)) md.lineSequence().first { VaultRef.contains(it) } else md.lineSequence().map { it.trim().trimStart('-', '*', '#', '>', ' ').replace("**", "").replace("`", "") }
     .firstOrNull { it.isNotBlank() }.orEmpty()
 
 private data class StateLook(val container: Color, val content: Color, val word: String)
@@ -191,7 +191,7 @@ fun HelperCard(h: HelperView, onClick: () -> Unit, modifier: Modifier = Modifier
             Spacer(Modifier.width(if (compact) 12.dp else 14.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(h.label, style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    AgentText(h.label, style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     Spacer(Modifier.width(8.dp))
                     Text(if (h.working) spanLabelL(now - h.startedAt) else look.word, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 1)
                 }
@@ -202,7 +202,7 @@ fun HelperCard(h: HelperView, onClick: () -> Unit, modifier: Modifier = Modifier
                     h.result.isNotBlank() -> plainFirstLine(h.result)
                     else -> plainFirstLine(h.item.text)
                 }
-                Text(line, style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium, color = if (h.working) cs.primary else cs.onSurfaceVariant, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
+                AgentText(line, style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium, color = if (h.working) cs.primary else cs.onSurfaceVariant, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
             }
             Icon(com.past9.phoneaos.ui.ChevronEnd, stringResource(R.string.ui_open_named, h.label), tint = cs.onSurfaceVariant)
         }
@@ -227,7 +227,7 @@ fun HelperSheet(h: HelperView, onStop: ((Long) -> Unit)?, onDismiss: () -> Unit,
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
                     Text(if (h.project.isNotBlank()) stringResource(R.string.ui_project_eyebrow) else stringResource(R.string.ui_helper_eyebrow), style = Eyebrow, color = cs.primary)
-                    Text(h.label, style = MaterialTheme.typography.headlineSmall)
+                    AgentText(h.label, style = MaterialTheme.typography.headlineSmall)
                     val took = if (h.working) stringResource(R.string.ui_took_for, spanLabelL(now - h.startedAt)) else if (h.endedAt > 0 && h.endedAt > h.startedAt) stringResource(R.string.ui_took_in, spanLabelL(h.endedAt - h.startedAt)) else ""
                     Text(listOf(look.word + if (took.isNotBlank()) " $took" else "", h.model.takeIf { it.isNotBlank() },
                         h.pushes.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.ui_sent_back, it, it) }).filterNotNull().joinToString(" · "),
@@ -256,7 +256,7 @@ fun HelperSheet(h: HelperView, onStop: ((Long) -> Unit)?, onDismiss: () -> Unit,
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         LoadingIndicator(Modifier.size(28.dp), color = nowFg)
                         Spacer(Modifier.width(12.dp))
-                        Text(h.now.ifBlank { h.steps.lastOrNull()?.text ?: stringResource(R.string.ui_getting_started) }, style = MaterialTheme.typography.bodyLarge, color = nowFg)
+                        AgentText(h.now.ifBlank { h.steps.lastOrNull()?.text ?: stringResource(R.string.ui_getting_started) }, style = MaterialTheme.typography.bodyLarge, color = nowFg)
                     }
                 }
             }
@@ -264,7 +264,7 @@ fun HelperSheet(h: HelperView, onStop: ((Long) -> Unit)?, onDismiss: () -> Unit,
             if (h.shownState == "lost" && h.result.isBlank()) {
                 Section(stringResource(R.string.ui_what_happened), stringResource(R.string.ui_lost_sub))
                 Surface(shape = MaterialTheme.shapes.large, color = look.container, modifier = Modifier.fillMaxWidth()) {
-                    Text(h.lostBecause, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = look.content)
+                    AgentText(h.lostBecause, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = look.content)
                 }
             }
 
@@ -280,7 +280,7 @@ fun HelperSheet(h: HelperView, onStop: ((Long) -> Unit)?, onDismiss: () -> Unit,
             val long = h.item.text.length > 320
             Surface(onClick = { open = !open }, enabled = long, shape = MaterialTheme.shapes.large, color = cs.surfaceContainer, modifier = Modifier.fillMaxWidth().animateContentSize()) {
                 Column(Modifier.padding(16.dp)) {
-                    Text(h.item.text, style = MaterialTheme.typography.bodyMedium, maxLines = if (long && !open) 6 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
+                    AgentText(h.item.text, style = MaterialTheme.typography.bodyMedium, maxLines = if (long && !open) 6 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
                     if (long) Text(if (open) stringResource(R.string.ui_show_less) else stringResource(R.string.ui_show_whole_brief), style = MaterialTheme.typography.labelLarge, color = cs.primary, modifier = Modifier.padding(top = 8.dp))
                 }
             }
@@ -297,7 +297,7 @@ fun HelperSheet(h: HelperView, onStop: ((Long) -> Unit)?, onDismiss: () -> Unit,
 private fun Section(eyebrow: String, line: String?) {
     Spacer(Modifier.height(24.dp))
     Text(eyebrow, style = Eyebrow, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    if (line != null) Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (line != null) AgentText(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(Modifier.height(10.dp))
 }
 
@@ -314,7 +314,7 @@ private fun StepRow(a: ChatItem, last: Boolean, now: Long) {
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f).padding(top = 4.dp, bottom = if (last) 0.dp else 16.dp)) {
-            Text(a.text, style = MaterialTheme.typography.bodyMedium)
+            AgentText(a.text, style = MaterialTheme.typography.bodyMedium)
             Text(relativeTimeL(a.createdAt, now), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
         }
     }

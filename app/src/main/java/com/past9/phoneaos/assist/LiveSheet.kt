@@ -310,7 +310,7 @@ private fun YouSaid(words: String) {
     val cs = MaterialTheme.colorScheme
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
         Surface(color = cs.primaryContainer, shape = RoundedCornerShape(Radius.md)) {
-            Text(words, Modifier.padding(horizontal = 14.dp, vertical = 9.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onPrimaryContainer, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            com.past9.phoneaos.ui.AgentText(words, Modifier.padding(horizontal = 14.dp, vertical = 9.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onPrimaryContainer, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
     }
 }

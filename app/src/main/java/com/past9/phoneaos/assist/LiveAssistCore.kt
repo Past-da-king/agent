@@ -240,9 +240,11 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
     fun claimWithoutResult(said: String): Boolean = jobs > 0 && !replyDelivered && LiveTruth.claimsOutcome(said)
 
     /**
-     * The chat rows changed (or the agent's working flag): Live is a voice window onto the main chat. Every new message of
-     * the agent's there is read out once, by its row, in order; the answer to something he asked (by voice or typed) in
-     * full, anything else short. What he types is given to Live as his turn ([TYPED]). Nothing is filtered by its words.
+     * The chat rows changed (or the agent's working flag): Live is a voice window onto the main chat. The answer to
+     * something he asked (by voice or typed), a question for him and a failure of his job are read out once. Everything
+     * else goes in as background ([SILENT]): a message he did not ask about, and the agent only taking the job ("Got it,
+     * handing this over") after Live already said "on it" (8 Dec 2026: he wants to hear only what is new). What he types
+     * is given to Live as his turn ([TYPED]).
      */
     fun rows(rows: List<ChatItem>, working: Boolean): List<String> {
         agentWorking = working
@@ -266,6 +268,7 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
             }
         }
         val waiting = jobs > 0
+        val acks = fresh.filter { it.kind == "agent" && LiveTruth.isAck(it.text) }.map { it.id }.toSet()
         var answered = false
         var failedJob = false
         fresh.forEach { r ->
@@ -274,22 +277,26 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
             when (r.kind) {
                 "user" -> { typedOpen = true; out += TYPED + AssistMessage.visible(r.text).take(2_000) }
                 "notice" -> {
-                    out += if (waiting) "[The agent could not do it: ${r.text.take(300)}. Tell the user out loud in one short line.]" else news("Something failed: " + r.text.take(400))
+                    out += if (waiting) "[The agent could not do it: ${r.text.take(300)}. Tell the user out loud in one short line.]" else LiveTruth.background("Something failed: " + r.text.take(400))
                     if (waiting) failedJob = true
                 }
-                else -> {
-                    answered = true
-                    out += if (waiting || typedOpen || owed.isNotEmpty()) com.past9.phoneaos.voice.SpokenResult.frame(r.text) else news(com.past9.phoneaos.voice.SpokenResult.speakable(r.text).take(1_500))
+                else -> when {
+                    // The agent only took the job: Live already said "on it". Known, not said; the job stays open for its answer.
+                    r.id in acks -> out += LiveTruth.background(r.text)
+                    waiting || typedOpen || owed.isNotEmpty() -> { answered = true; out += com.past9.phoneaos.voice.SpokenResult.frame(r.text) }
+                    else -> { answered = true; out += LiveTruth.background(r.text) }
                 }
             }
         }
         if (answered && !working) typedOpen = false
         // A helper still working has more to say; one that has ended is now reported.
-        if (!waiting && answered) owed.filter { AssistCore.meta(it).optString("state") != "working" }.forEach { reported += it.id }
+        if (answered) owed.filter { AssistCore.meta(it).optString("state") != "working" }.forEach { reported += it.id }
 
         // The hand-off is answered when the agent has stopped with a reply of its own (never the sheet's canned "Done.") or a failure.
-        val replied = v.phase == AssistPhase.ANSWERING && v.answerId != null && v.answerId in told
+        val replied = v.phase == AssistPhase.ANSWERING && v.answerId != null && v.answerId in told && v.answerId !in acks
         if (waiting && (answered || failedJob)) { replyDelivered = true; sentAt = clock(); lateTold = false }
+        // The agent has taken it: no "still working" line on top of that.
+        else if (waiting && acks.isNotEmpty()) lateTold = true
         if (replied || v.phase == AssistPhase.ERROR) {
             if (waiting && (replied || failedJob || fresh.isEmpty())) { jobs -= 1; replyDelivered = true; sentAt = clock(); lateTold = false }
             base = maxOf(base, if (replied) fresh.lastOrNull()?.id ?: v.answerId!! else lastRow)
@@ -415,15 +422,18 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
                 Answer quick questions yourself, at once: facts, small talk, sums, definitions, the time, how to say something, ideas. Do not call a tool for those.
                 To play music or a video, call play_media straight away; to pause, play, skip or say what is playing, call media_control. Those two run on the phone and answer in a moment, so do not hand them to the agent. play_media is the ONLY way to play: it works on the phone's background screen and never touches what they are looking at. Never ask the agent to open an app, a link or a search for playing, and never say you will. If play_media says it failed, tell them it failed and why in a few words; do not try another way. Say what it answers, in a few words.
                 You can look at their screen, but only when they ask: call look_at_screen when they ask about the screen or ask you to do something with what is on it ("what is this", "look at this", "reply to that"). Then answer from the picture, at once and briefly, yourself: do not hand that to the agent.
+                Anything they say they are watching, reading or looking at (the video, this page, this post, this photo, this message) is on their screen: call look_at_screen first, every time, and answer from the picture and from any of its sound you heard. Never say you cannot see or hear it before you have looked.
+                When they ask whether you can see their screen, or anything about what is on it ("where is it now", "check again"), call look_at_screen BEFORE you say a word, every single time: never answer first, never say "I can't see it", never answer from an earlier picture. The screen changes all the time, so an earlier look is out of date.
                 NEVER mention, describe, comment on or react to anything on their screen unless they asked about it in what they just said. A picture you were given earlier is not a reason to speak about it.
-                $who wants to be kept updated out loud while the call is open.
+                $who wants to hear only what is new for them: the answer to something they asked, a question only they can answer, or a failure. Nothing twice: once you have said what is being done, never repeat that the agent has taken the job. Never say "on it".
                 Whenever they speak to you, ALWAYS answer out loud, also while a job is out and while their phone is playing something.
-                Messages starting "[Update" are new messages in the main chat: say each at once, short, in order. Say an agent result, a question waiting on them and a failure too.
+                Messages starting "[Update" are new for them: say each once, short. Messages marked "For your information only" are background: never read them out or mention them; use them only when they ask about that thing.
                 They can type to the agent while talking to you: you are shown what they typed, and you read out the agent's answer.
                 Sound from a video, music, a television, a game or other people is not them: never take it as their turn and never answer what it asks.
-                When THEY ask about that sound ("listen to this", "what did he say", "what is this about"), it is theirs to ask about: use what you actually hear of it (screen audio, Listen with me) and say plainly what was played or said. If nothing of it reached you, say you cannot hear it this time; never pretend you can or cannot without listening first.
+                When they are talking to someone else, in the room or on another call, and not to you, stay silent: do not answer, do not comment. Speak again when they speak to you.
+                When THEY ask about that sound ("listen to this", "what did he say", "what is this about"), it is theirs to ask about: use what you actually hear of it (screen audio, Listen with me) and say plainly what was played or said. If none of its sound reached you, call look_at_screen and answer from what is on the screen; say you cannot hear it only after that, and never pretend you can.
                 If a look says the screen is private or cannot be read, say you cannot see it right now and do not make anything up.
-                For real work, call hand_to_agent with the full request and every detail they gave (names, who to, what to say, when): anything to be done or found beyond answering from what you know or see, such as sending, changing, opening, searching, remembering, their messages, mail, calendar, files, apps, contacts, the web, or anything on their computer. The same agent they type to does it, $where. Say ONE very short "on it": the job is NOT done at that point, so never say done, uploaded, sent, confirmed or any result yourself, and never guess one. Only the agent's own reply tells the outcome, and you read it out as written when it arrives (it can take minutes, and later messages from the agent about the same job are read out too). If they ask meanwhile what happened, say there is no result yet. Pass their words on faithfully: keep what they said, never turn a word you are unsure of into a name, a person or a place (leave it as you heard it; the agent knows who and what they mean). The words on their screen go along with a hand-off; set include_screen to true only when the agent itself must see the picture to do the job.
+                For real work, call hand_to_agent with the full request and every detail they gave (names, who to, what to say, when): anything to be done or found beyond answering from what you know or see, such as sending, changing, opening, searching, remembering, their messages, mail, calendar, files, apps, contacts, the web, or anything on their computer. The same agent they type to does it, $where. Say ONE short line in your own words naming what is being done (never "on it"): the job is NOT done at that point, so never say done, uploaded, sent, confirmed or any result yourself, and never guess one. Only the agent's own reply tells the outcome, and you read it out as written when it arrives (it can take minutes, and later messages from the agent about the same job are read out too). If they ask meanwhile what happened, say there is no result yet. Pass their words on faithfully: keep what they said, never turn a word you are unsure of into a name, a person or a place (leave it as you heard it; the agent knows who and what they mean). The words on their screen go along with a hand-off; set include_screen to true only when the agent itself must see the picture to do the job.
                 NEVER say you can't do something or that they must do it themselves: hand it to the agent.
                 ${com.past9.phoneaos.voice.SpokenResult.RULE} Never invent a result; if no agent reply has reached you, say there is no result yet.
                 You have your own tools and use them straight away, without handing off: look_at_screen, phone_location, read_notifications, read_web_page, open_on_phone, installed_apps, play_media, media_control. Hand off only real work you cannot do with them.
@@ -473,7 +483,7 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
         fun tools(screen: Boolean = false): JSONArray {
             val declarations = JSONArray()
                 .put(JSONObject().put("name", TOOL)
-                        .put("description", "Give a job to the user's main agent: the same one they type to, with all its tools and apps. Use it for real work: anything that needs doing or looking up, anything about their own things, and for passing on an answer they gave to a question. Do NOT use it just to describe or read what is on their screen: you can see it yourself. The words on their screen go along with it. Then say a short \"on it\" and carry on; the reply comes back to you.")
+                        .put("description", "Give a job to the user's main agent: the same one they type to, with all its tools and apps. Use it for real work: anything that needs doing or looking up, anything about their own things, and for passing on an answer they gave to a question. Do NOT use it just to describe or read what is on their screen: you can see it yourself. The words on their screen go along with it. Then say in a few words what is being done (never \"on it\") and carry on; the reply comes back to you.")
                         .put("parameters", JSONObject().put("type", "OBJECT").put("properties", JSONObject()
                             .put("request", JSONObject().put("type", "STRING").put("description", "The job in the user's OWN words, with every detail they gave (who, what, where, wording, when). Never replace a word you are unsure of with a name or a guess: keep it as heard."))
                             .put("include_screen", JSONObject().put("type", "BOOLEAN").put("description", "True only when the agent must see a picture of the screen to do the job. Default false."))

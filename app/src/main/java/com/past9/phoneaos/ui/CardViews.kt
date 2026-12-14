@@ -71,8 +71,8 @@ fun CardTile(c: Card, onOpen: (Card) -> Unit, now: Long = System.currentTimeMill
                 if (c.error.isNotBlank()) Icon(Icons.Rounded.ErrorOutline, stringResource(R.string.ui_card_didnt_refresh), Modifier.size(18.dp), tint = cs.error)
             }
             Spacer(Modifier.height(6.dp))
-            Text(c.title, style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(c.headline.ifBlank { stringResource(R.string.ui_open) }, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            AgentText(c.title, style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            AgentText(c.headline.ifBlank { stringResource(R.string.ui_open) }, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(stringResource(R.string.ui_card_updated, relativeTimeL(c.updatedAt, now)), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
         }
     }
@@ -88,8 +88,8 @@ fun CardChatRow(c: Card?, title: String, onOpen: () -> Unit) {
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.ui_card_eyebrow), style = Eyebrow, color = cs.primary)
-                Text(c?.title ?: title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(c?.headline?.ifBlank { null } ?: if (c == null) stringResource(R.string.ui_card_deleted) else stringResource(R.string.ui_tap_to_open), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
+                AgentText(c?.title ?: title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                AgentText(c?.headline?.ifBlank { null } ?: if (c == null) stringResource(R.string.ui_card_deleted) else stringResource(R.string.ui_tap_to_open), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             if (c != null) Icon(com.past9.phoneaos.ui.ChevronEnd, stringResource(R.string.ui_open_named, c.title), tint = cs.onSurfaceVariant)
@@ -126,7 +126,7 @@ fun CardSheet(c: Card, dark: Boolean, accent: String, actions: CardSheetActions,
                 IconTile(c, 48.dp)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(c.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    AgentText(c.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(listOfNotNull(c.source.ifBlank { null }, stringResource(R.string.ui_card_updated_lower, relativeTimeL(c.updatedAt))).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }

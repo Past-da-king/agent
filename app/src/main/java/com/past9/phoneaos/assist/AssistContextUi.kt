@@ -64,7 +64,7 @@ fun ContextStrip(ctx: AssistContext?, agentName: String, modifier: Modifier = Mo
                 Spacer(Modifier.size(8.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (ctx.asks.size > 1) ctx.asks.takeLast(3).forEach { k ->
-                        Text(k.by.ifBlank { agentName.ifBlank { fallback } } + ": " + k.text, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        com.past9.phoneaos.ui.AgentText(k.by.ifBlank { agentName.ifBlank { fallback } } + ": " + k.text, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     ctx.agents.take(4).forEach { a ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
