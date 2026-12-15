@@ -82,9 +82,10 @@ struct RootView: View {
     }
 }
 
-private struct PairView: View {
+struct PairView: View {
     @ObservedObject var model: ChatModel
     let palette: Palette
+    var switching = false
     @State private var link = ProcessInfo.processInfo.environment["FIXTURE_LINK"] ?? ""
     @State private var host = ""
     @State private var code = ""
@@ -102,7 +103,7 @@ private struct PairView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
-                Welcome(title: "Meet Agent", subtitle: "On your computer, open Devices and choose Add a device. Then scan the QR code here.")
+                Welcome(title: switching ? "Switch node" : "Meet Agent", subtitle: switching ? "Create a pairing offer on your always-on server. Scan its QR code or enter its address and short code." : "Choose the server or computer that will stay online. Open Devices and choose Add a device.")
                 VStack(spacing: 14) {
                     if DataScannerViewController.isSupported || ProcessInfo.processInfo.arguments.contains("--ui-fixture") {
                         Button("Scan pairing code", systemImage: "qrcode.viewfinder") { scanning = true }
@@ -132,7 +133,7 @@ private struct PairView: View {
                     .buttonStyle(FilledButton(palette: palette))
                     .disabled(checking || model.busy || (useCode ? host.isEmpty || code.isEmpty : link.isEmpty))
                     .opacity((useCode ? host.isEmpty || code.isEmpty : link.isEmpty) ? 0.55 : 1)
-                    Label("Keep both devices on the same Wi-Fi.", systemImage: "wifi")
+                    Label("Use the same Wi-Fi for a local address, or connect to your server over HTTPS.", systemImage: "wifi")
                         .foregroundStyle(.secondary).font(.footnote)
                 }
             }
@@ -221,6 +222,7 @@ private struct ChatView: View {
     let palette: Palette
     @StateObject private var call = LiveCall()
     @State private var showLibrary = false
+    @State private var switching = false
     @State private var importing = false
     @FocusState private var writing: Bool
     @State private var review: ChatRow?
@@ -280,7 +282,11 @@ private struct ChatView: View {
             ToolbarItem(placement: .topBarLeading) {
                 Button("Library", systemImage: "square.grid.2x2") { showLibrary = true }.disabled(model.recording || call.active)
             }
-            ToolbarItem(placement: .principal) { header }
+            ToolbarItem(placement: .principal) {
+                Button { switching = true } label: { header }.buttonStyle(.plain)
+                    .accessibilityHint("Connect to a different server")
+                    .disabled(model.busy || model.recording || call.active)
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 if call.active {
                     Button("End call", systemImage: "phone.down.fill", role: .destructive) { Task { await call.end() } }
@@ -296,6 +302,14 @@ private struct ChatView: View {
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { result in
             do { model.file = try result.get() } catch { model.error = error.localizedDescription }
+        }
+        .sheet(isPresented: $switching) {
+            NavigationStack {
+                PairView(model: model, palette: palette, switching: true)
+                    .background(palette.canvas)
+                    .toolbar { Button("Cancel") { switching = false } }
+                    .onChange(of: model.link?.deviceID) { _,_ in switching = false }
+            }
         }
         .sheet(isPresented: $showLibrary) { LibraryView(model: model, audio: model.library) }
         .sensoryFeedback(.selection, trigger: model.recording) { _,_ in feedback }
@@ -333,7 +347,7 @@ private struct ChatView: View {
     private var header: some View {
         VStack(spacing: 1) {
             Text(model.agentName).font(.headline).lineLimit(1)
-            Text(call.active ? call.status : (model.online ? link.name : "Disconnected"))
+            Label(call.active ? call.status : (model.online ? link.name : link.name + " · Offline"), systemImage: "chevron.down")
                 .font(.caption2).foregroundStyle(palette.muted).lineLimit(1)
         }
     }

@@ -41,11 +41,16 @@ xcrun simctl install "$simulator" "$app"
 for theme in light dark; do
   xcrun simctl ui "$simulator" appearance "$theme"
   xcrun simctl launch --terminate-running-process "$simulator" com.past9.agent.ios --ui-fixture
-  sleep 4
+  sleep 9
   xcrun simctl io "$simulator" screenshot "artifacts/$theme-pair.png"
   xcrun simctl launch --terminate-running-process "$simulator" com.past9.agent.ios --ui-fixture --preview-chat
-  sleep 5
+  sleep 7
   xcrun simctl io "$simulator" screenshot "artifacts/$theme-chat.png"
+  for view in review chart empty media; do
+    xcrun simctl launch --terminate-running-process "$simulator" com.past9.agent.ios --ui-fixture "--preview-$view"
+    sleep 4
+    xcrun simctl io "$simulator" screenshot "artifacts/$theme-$view.png"
+  done
 done
 fi
 for appearance in light dark; do

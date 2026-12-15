@@ -133,7 +133,12 @@ struct InlineMedia: View {
             }
             file = url
         } catch {
-            if !Task.isCancelled { failure = error.localizedDescription }
+            if !Task.isCancelled {
+                let reason = error.localizedDescription
+                failure = reason.contains("not a file an agent has shown")
+                    ? "This file is unavailable on " + (model.link?.name ?? "this node") + ". Tap the chat title to connect to the server that showed it."
+                    : reason
+            }
             if let temporary { try? FileManager.default.removeItem(at: temporary) }
         }
     }

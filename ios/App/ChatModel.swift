@@ -182,6 +182,20 @@ final class ChatModel: ObservableObject {
             defer { pairingStatus = nil }
             let paired = try await NodeClient.pair(offer, checkedFingerprint: checkedFingerprint) { self.pairingStatus = $0 }
             try LinkStore.save(paired)
+            if link != nil {
+                client?.close()
+                client = nil
+                online = false
+                rows = []
+                wakes = []
+                library.stop()
+                vaultRef = nil
+                draft = ""
+                audio = nil
+                file = nil
+                agentName = "Agent"
+                UserDefaults.standard.set(agentName, forKey: "assistantName")
+            }
             link = paired
             consumeDraft()
             await connect()

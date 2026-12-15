@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-pairing-${{ github.workflow }}-${{ github.ref }}
+  group: ios-preview-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -88,6 +88,14 @@ jobs:
         id: boot
         timeout-minutes: 12
         run: ios/ci/simulator.sh boot
+      - name: Capture the launch screens before UI tests
+        run: ios/ci/simulator.sh screens
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: preview-${{ matrix.phone }}
+          path: ios/artifacts/*.png
+          retention-days: 7
       - name: Light interaction tests
         if: always() && steps.boot.outcome == 'success'
         timeout-minutes: 12
