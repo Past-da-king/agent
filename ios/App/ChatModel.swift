@@ -157,7 +157,7 @@ final class ChatModel: ObservableObject {
     }
 
     private func visible(_ row: ChatRow) -> Bool {
-        guard ["user", "agent", "notice", "question", "approval", "voice_note"].contains(row.kind) else { return false }
+        guard ["user", "agent", "notice", "media", "question", "approval", "voice_note"].contains(row.kind) else { return false }
         if row.isPendingApproval || (row.kind == "question" && (row.metadata["answer"] as? String ?? "").isEmpty) { return true }
         return row.belongsToMain && row.metadata["visibility"] as? String != "background"
     }

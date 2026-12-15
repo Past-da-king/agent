@@ -313,6 +313,8 @@ private struct ChatView: View {
                 .padding(12)
                 .background(palette.accentSurface, in: RoundedRectangle(cornerRadius: 16))
                 .frame(maxWidth: .infinity, alignment: .trailing)
+        } else if row.kind == "media" {
+            MediaCard(model: model, row: row)
         } else if row.kind == "question" {
             Question(model: model, row: row)
         } else if row.kind == "voice_note" {
