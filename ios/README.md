@@ -14,7 +14,7 @@ Fixtures use an example host and a synthetic certificate fingerprint. Launching 
 - The paired address uses `wss://…/v1/rpc`, bearer authentication, a `hello` frame, then ID-correlated call/result frames. Chat uses `data.list` (phone snapshot v2, including open approvals), `chat.state`, `chat.sendOnce` and `agent:evt:data.changed`. Current nodes publish persisted reply segments over the socket. They do not expose token deltas on that RPC surface.
 - Approval cards use the persisted row metadata and send the requested approve or decline decision through `chat.decide`.
 - A voice note is AAC in an M4A container. The client uploads it with `files.savePasted(name, mime, {"$b64": …})` and passes the returned attachment to `chat.sendOnce`.
-- Sources checked are Android's `remote/Pairing.kt`, `remote/Net.kt`, `remote/RemoteSession.kt` and `remote/RemoteRows.kt`, and the shipping node's pair, RPC, chat and file handlers. The app uses the paired address. Multi-brain failover, token-delta streaming, and live push integration remain open. Pairing QR URLs can be pasted or opened through the operating system.
+- Sources checked are Android's `remote/Pairing.kt`, `remote/Net.kt`, `remote/RemoteSession.kt` and `remote/RemoteRows.kt`, and the shipping node's pair, RPC, chat and file handlers. The chat header displays the current host. Tap it to switch to a saved node or pair directly with an always-on server. Media references are local to the node that showed the file. Multi-brain failover, token-delta streaming, and live push integration remain open. Scan a QR code with the in-app camera, paste a link or open it through the operating system.
 
 ## What runs where
 

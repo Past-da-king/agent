@@ -21,6 +21,10 @@ mkdir -p artifacts/Payload
 app=artifacts/Payload/Agent.app
 ditto DeviceBuild/Build/Products/Release-iphoneos/Agent.app "$app"
 test "$(plutil -extract DTPlatformName raw "$app/Info.plist")" = iphoneos
+expected_build=$(ruby -ryaml -e 'puts YAML.load_file("project.yml").dig("targets","Agent","settings","base","CURRENT_PROJECT_VERSION")')
+test -n "$expected_build"
+test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "$expected_build"
+test "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = Agent
 test "$(lipo -archs "$app/Agent")" = arm64
 test ! -e "$app/PlugIns"
 test ! -e "$app/embedded.mobileprovision"
