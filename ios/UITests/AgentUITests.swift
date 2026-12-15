@@ -84,6 +84,27 @@ final class AgentUITests: XCTestCase {
         screenshot("13-received")
     }
 
+    @MainActor
+    func testMainTabs() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-fixture", "--preview-review", "--workspace"]
+        app.launch()
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 12))
+        for title in ["Chats", "Tasks", "Connections", "More", "Home"] {
+            let tab = app.tabBars.buttons[title].firstMatch
+            XCTAssertTrue(tab.waitForExistence(timeout: 8))
+            tab.tap()
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 8))
+        }
+        app.tabBars.buttons["Tasks"].firstMatch.tap()
+        let add = app.buttons["Add"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 8))
+        add.tap()
+        XCTAssertTrue(app.textFields["Title"].waitForExistence(timeout: 8))
+        screenshot("15-create")
+        app.buttons["Cancel"].firstMatch.tap()
+    }
+
     private func screenshot(_ name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name

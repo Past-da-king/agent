@@ -83,7 +83,7 @@ struct Workspace: View {
     }
     var body: some View {
         Group {
-            if model.fixture && preview == nil {
+            if model.fixture && preview == nil && !ProcessInfo.processInfo.arguments.contains("--workspace") {
                 NavigationStack { ChatView(model:model,link:link,palette:palette).background(palette.canvas) }
             } else {
                 TabView(selection:$tab) {
@@ -298,11 +298,11 @@ extension Hub {
             }
         case .automation:
             Text("In Shortcuts, choose Ask Agent to prepare a message. Assign that shortcut to your Action button or run it with Siri.")
-            Link("Open Shortcuts",destination:URL(string:"shortcuts://")!)
+            SwiftUI.Link("Open Shortcuts",destination:URL(string:"shortcuts://")!)
             route(.trigger)
         case .notifications:
             Button("Allow notifications"){ Task { do {try await Alerts.enable();await model.registerPush()} catch {data.issue=error.localizedDescription} } }
-            Link("iPhone settings",destination:URL(string:UIApplication.openSettingsURLString)!)
+            SwiftUI.Link("iPhone settings",destination:URL(string:UIApplication.openSettingsURLString)!)
             route(.wakes)
         case .voice:
             Button("Record voice note",systemImage:"mic"){chat=true;Task{if !model.recording { await model.toggleRecording() }}}
