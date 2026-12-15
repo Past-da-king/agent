@@ -13,12 +13,14 @@ public struct PairOffer {
         let query = parts.queryItems ?? []
         func field(_ name: String) -> String? { query.first { $0.name == name }?.value }
         let addresses = (field("u") ?? "").split(separator: ",").compactMap { Self.address(String($0), link: true) }
-        guard field("v") ?? "1" == "1", let code = Self.shortCode(field("c") ?? ""),
+        guard field("v") ?? "1" == "1", let code = Self.linkCode(field("c") ?? ""),
               let fingerprint = field("fp"), !addresses.isEmpty,
               fingerprint.range(of: "^[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil else {
             throw WireError.invalidOffer
         }
-        self.addresses = addresses
+        self.addresses = addresses.enumerated().sorted {
+            (Self.priority($0.element), $0.offset) < (Self.priority($1.element), $1.offset)
+        }.map(\.element)
         self.code = code
         self.fingerprint = fingerprint
     }
@@ -43,6 +45,25 @@ public struct PairOffer {
         if let port = parts.port, !(1...65535).contains(port) { return nil }
         parts.path = ""
         return parts.url
+    }
+
+    // Desktop pairUri carries 16 random bytes as unpadded base64url. Never normalize that value.
+    private static func linkCode(_ raw: String) -> String? {
+        if raw.utf8.count == 22, raw.range(of: "^[A-Za-z0-9_-]{22}$", options: .regularExpression) != nil { return raw }
+        return shortCode(raw)
+    }
+
+    private static func priority(_ url: URL) -> Int {
+        let host = (url.host ?? "").lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        let octets = host.split(separator: ".").compactMap { Int($0) }
+        if host.hasPrefix("fd7a:115c:") { return 2 }
+        if host.hasSuffix(".local") { return 0 }
+        if octets.count == 4 {
+            if octets[0] == 100 && (64...127).contains(octets[1]) { return 2 }
+            if octets[0] == 10 || (octets[0] == 192 && octets[1] == 168) ||
+                (octets[0] == 172 && (16...31).contains(octets[1])) { return 0 }
+        }
+        return 1
     }
 
     private static func shortCode(_ raw: String) -> String? {

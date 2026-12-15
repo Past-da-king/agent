@@ -6,7 +6,7 @@ final class AgentUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-fixture"]
         let pin = String(repeating: "A", count: 43)
-        app.launchEnvironment["FIXTURE_LINK"] = "agent://pair?v=1&u=https://node.example:7787&c=ABCD2345&fp=" + pin
+        app.launchEnvironment["FIXTURE_LINK"] = "agent://pair?v=1&u=https://node.example:7787&c=aBcd-E_FghiJklMnoPqr2w&fp=" + pin
         app.launchEnvironment["FIXTURE_TEXT"] = "Check the link"
         app.launch()
         XCTAssertTrue(app.staticTexts["Link your Agent"].waitForExistence(timeout: 5))

@@ -77,3 +77,14 @@ extension WireTests {
         XCTAssertFalse(question.belongsToMain)
     }
 }
+
+extension WireTests {
+    func testDesktopQRPreservesCaseAndPunctuationAndPrefersLAN() throws {
+        let secret = "aBcd-E_FghiJklMnoPqr2w"
+        let pin = String(repeating: "A", count: 43)
+        let offer = try PairOffer(link: "agent://pair?v=1&mesh=example&node=dev_example&name=Demo&u=https%3A%2F%2F100.64.1.1%3A7787,https%3A%2F%2F192.168.1.9%3A7787&fp=" + pin + "&c=" + secret)
+        XCTAssertEqual(offer.code, secret)
+        XCTAssertEqual(offer.addresses.first?.host, "192.168.1.9")
+        XCTAssertThrowsError(try PairOffer(address: "node.example", code: secret))
+    }
+}

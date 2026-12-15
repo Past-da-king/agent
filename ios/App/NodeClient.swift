@@ -114,19 +114,23 @@ final class NodeClient {
         let trust = NodeTrust(address: address, fingerprint: nil)
         let session = session(trust)
         defer { session.finishTasksAndInvalidate() }
-        let (_, response) = try await session.data(from: address.appendingPathComponent("v1/health"))
+        let request = URLRequest(url: address.appendingPathComponent("v1/health"), timeoutInterval: 8)
+        let (_, response) = try await session.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200, let fingerprint = trust.fingerprint else {
             throw WireError.invalidResponse
         }
         return fingerprint
     }
 
-    static func pair(_ offer: PairOffer, checkedFingerprint: String? = nil) async throws -> Link {
+    static func pair(_ offer: PairOffer, checkedFingerprint: String? = nil, progress: (String) -> Void) async throws -> Link {
         guard let fingerprint = offer.fingerprint ?? checkedFingerprint else { throw WireError.invalidOffer }
+        var failures: [String] = []
         for address in offer.addresses {
+            progress("Connecting to " + address.absoluteString + "…")
             let client = session(NodeTrust(address: address, fingerprint: fingerprint))
             defer { client.finishTasksAndInvalidate() }
             var request = URLRequest(url: address.appendingPathComponent("v1/pair"))
+            request.timeoutInterval = 8
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: [
@@ -134,18 +138,24 @@ final class NodeClient {
             ])
             let (data, response): (Data, URLResponse)
             do { (data, response) = try await client.data(for: request) }
-            catch let error as URLError where [.cannotFindHost, .cannotConnectToHost, .serverCertificateUntrusted].contains(error.code) {
+            catch {
+                let reason = (error as NSError)
+                failures.append("\(address.absoluteString) · \(reason.localizedDescription) (\(reason.code))")
+                progress(failures.joined(separator: "\n"))
                 continue
             }
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                throw WireError.rejected("The node refused the pairing. Check the code or create a fresh offer.")
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard status == 200 else {
+                let reason = status == 410 ? "Offer expired or already used. Create a fresh offer." :
+                    status == 403 ? "The code did not match this node." : "The node refused pairing."
+                throw WireError.rejected("\(address.absoluteString) · HTTP \(status). \(reason)")
             }
             guard let reply = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let pass = reply["pass"] as? String, !pass.isEmpty else { throw WireError.invalidResponse }
             let node = reply["node"] as? [String: Any]
             return Link(address: address, fingerprint: fingerprint, pass: pass, name: node?["name"] as? String ?? "Agent node", deviceID: reply["deviceId"] as? String)
         }
-        throw WireError.rejected("Could not reach an address with the expected certificate. Check Tailscale and the pairing offer.")
+        throw WireError.rejected(failures.joined(separator: "\n") + "\nAllow Local Network in Settings and use the same Wi-Fi as the computer. Tailnet addresses require Tailscale.")
     }
 
     private static func facts() -> [String: Any] {

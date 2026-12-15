@@ -122,6 +122,7 @@ private struct PairView: View {
                         field("Pairing link", prompt: "agent://pair…", value: $link)
                             .keyboardType(.URL).accessibilityIdentifier("pair-link")
                     }
+                    if let status = model.pairingStatus { Text(status).font(.footnote).foregroundStyle(palette.muted) }
                     if let error = model.error { Text(error).font(.footnote).foregroundStyle(palette.danger) }
                     Button {
                         Task { await submit() }
@@ -153,12 +154,15 @@ private struct PairView: View {
             guard url.scheme == "agent", url.host == "pair" else { return }
             useCode = false
             link = url.absoluteString
+            model.error = nil
+            model.pairingStatus = "Pairing link ready. Tap Link device to connect."
         }
         .sheet(isPresented: $scanning) {
             NavigationStack {
                 PairScanner { result in
                     link = result
                     scanning = false
+                    Task { await submit() }
                 } failure: { message in
                     model.error = message
                     scanning = false
@@ -194,7 +198,7 @@ private struct PairView: View {
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .padding(14).frame(minHeight: 52)
                 .background(palette.surface, in: RoundedRectangle(cornerRadius: 14))
-                .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(palette.line) }
+                .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(palette.line).allowsHitTesting(false) }
         }
     }
 
@@ -205,7 +209,12 @@ private struct PairView: View {
         do {
             if useCode {
                 let offer = try PairOffer(address: host, code: code)
-                let pin = try await NodeClient.inspect(offer.addresses[0])
+                let address = offer.addresses[0]
+                model.pairingStatus = "Checking " + address.absoluteString + "…"
+                defer { model.pairingStatus = nil }
+                let pin: String
+                do { pin = try await NodeClient.inspect(address) }
+                catch { throw WireError.rejected("\(address.absoluteString) · \(error.localizedDescription) (\((error as NSError).code)). Allow Local Network and check Wi-Fi.") }
                 verification = Verification(offer: offer, pin: pin)
             } else {
                 await model.pair(try PairOffer(link: link), checkedFingerprint: nil)

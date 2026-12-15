@@ -26,9 +26,13 @@ struct PairScanner: UIViewControllerRepresentable {
         init(owner: PairScanner) { self.owner = owner }
         func dataScanner(_ scanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems: [RecognizedItem]) {
             for item in addedItems where !complete {
-                if case let .barcode(code) = item, let text = code.payloadStringValue, (try? PairOffer(link: text)) != nil {
+                if case let .barcode(code) = item {
                     complete = true
                     scanner.stopScanning()
+                    guard let text = code.payloadStringValue, (try? PairOffer(link: text)) != nil else {
+                        owner.failure("This QR code is not a valid Agent offer. Open Devices and choose Add a device.")
+                        return
+                    }
                     owner.found(text)
                 }
             }

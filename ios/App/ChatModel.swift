@@ -11,6 +11,7 @@ final class ChatModel: ObservableObject {
     @Published private(set) var thinking = false
     @Published private(set) var busy = false
     @Published var error: String?
+    @Published var pairingStatus: String?
     @Published var draft = ""
     @Published private(set) var recording = false
     @Published private(set) var audio: URL?
@@ -136,7 +137,8 @@ final class ChatModel: ObservableObject {
                 draft = ProcessInfo.processInfo.environment["FIXTURE_TEXT"] ?? ""
                 return
             }
-            let paired = try await NodeClient.pair(offer, checkedFingerprint: checkedFingerprint)
+            defer { pairingStatus = nil }
+            let paired = try await NodeClient.pair(offer, checkedFingerprint: checkedFingerprint) { self.pairingStatus = $0 }
             try LinkStore.save(paired)
             link = paired
             consumeDraft()

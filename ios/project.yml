@@ -35,6 +35,8 @@ targets:
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         NSMicrophoneUsageDescription: Record voice notes to send to your Agent node.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
         NSLocalNetworkUsageDescription: Connect to your paired Agent node.
         CFBundleURLTypes:
           - CFBundleURLName: com.past9.agent.ios.pair
@@ -45,7 +47,7 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_VERSION: "5.0"
         MARKETING_VERSION: "0.1.0"
-        CURRENT_PROJECT_VERSION: "1"
+        CURRENT_PROJECT_VERSION: "2"
         TARGETED_DEVICE_FAMILY: "1"
   AgentWidget:
     type: app-extension
@@ -62,7 +64,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.past9.agent.ios.widget
         SWIFT_VERSION: "5.0"
         MARKETING_VERSION: "0.1.0"
-        CURRENT_PROJECT_VERSION: "1"
+        CURRENT_PROJECT_VERSION: "2"
         TARGETED_DEVICE_FAMILY: "1"
         SKIP_INSTALL: YES
   AgentShare:
@@ -90,7 +92,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.past9.agent.ios.share
         SWIFT_VERSION: "5.0"
         MARKETING_VERSION: "0.1.0"
-        CURRENT_PROJECT_VERSION: "1"
+        CURRENT_PROJECT_VERSION: "2"
         TARGETED_DEVICE_FAMILY: "1"
         SKIP_INSTALL: YES
   AgentUITests:
