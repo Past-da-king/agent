@@ -320,9 +320,23 @@ class MainActivity : ComponentActivity() {
         // Linked: no model pill and no machine name in the chat; the computer picks its own model.
         val modelLabel = if (remote != null) ""
             else if (onSub) prettyModel(settings.subModel) else settings.model.substringAfterLast('/')
+        fun importPhotos(box: com.past9.phoneaos.ui.ComposerBox, uris: List<Uri>, permission: android.os.Bundle? = null) {
+            scope.launch {
+                try {
+                    for (uri in uris) {
+                        val path = importImage(uri)
+                        if (path != null) box.addPhoto(path)
+                        else com.past9.phoneaos.ui.AppNotice.say(getString(R.string.chat_attach_image_failed))
+                    }
+                } finally {
+                    // Compose keeps the IME's temporary URI permission in the extras bundle.
+                    java.lang.ref.Reference.reachabilityFence(permission)
+                }
+            }
+        }
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(4)) { uris ->
             val box = boxFor ?: mainBox
-            scope.launch { uris.forEach { u -> importImage(u)?.let { box.attachments += it } } }
+            importPhotos(box, uris)
         }
         var conn by remember { mutableStateOf(ConnectionsState(hasKey = settings.composioEnabled)) }
         // Linked to a computer: an app being added, waiting for which of the computer's profiles it goes into.
@@ -463,6 +477,8 @@ class MainActivity : ComponentActivity() {
         }
         val composerTools = remember {
             object : com.past9.phoneaos.ui.ComposerTools {
+                override fun pasteImages(box: com.past9.phoneaos.ui.ComposerBox, uris: List<Uri>, permission: android.os.Bundle?) =
+                    importPhotos(box, uris, permission)
                 override fun pickPhotos(box: com.past9.phoneaos.ui.ComposerBox) { boxFor = box; picker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
                 override fun pickDocs(box: com.past9.phoneaos.ui.ComposerBox) { boxFor = box; docPicker.launch(arrayOf("*/*")) }
                 override fun camera(box: com.past9.phoneaos.ui.ComposerBox, origin: androidx.compose.ui.geometry.Rect) { boxFor = box; cameraOrigin = origin }
@@ -637,7 +653,7 @@ class MainActivity : ComponentActivity() {
                                 g.runtime.send(it + docText, attachments.toList() + docs.values.flatMap { d -> d.second }.take(12), docPaths.values.toList(), voiceReply = true)
                                 attachments.clear(); docs.clear() }, onStop = { g.runtime.stop() },
                             onAttachDoc = { composerTools.pickDocs(mainBox) }, onCamera = { composerTools.camera(mainBox, it) }, onRemoveDoc = { docs.remove(it); docPaths.remove(it) },
-                            onAttach = { composerTools.pickPhotos(mainBox) },
+                            onAttach = { composerTools.pickPhotos(mainBox) }, onPasteImages = mainActs.onPasteImages,
                             onRemoveAttachment = { attachments.remove(it) }, onModel = { openModels() }, onCall = { startCall() }, callReady = settings.let { g.call.unavailableReason(remote != null) == null },onStopSpeaking = if (speakingNow) ({ g.stopSpeaking() }) else null,
                             onAnswer = { id, o -> g.runtime.answer(id, o) },
                             onReport = { path -> nav.navigate("report?path=" + Uri.encode(path)) },
@@ -1169,7 +1185,8 @@ class MainActivity : ComponentActivity() {
                 val w = info.size.width; val h = info.size.height; val scale = minOf(1f, 1568f / maxOf(w, h))
                 d.setTargetSize((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1)); d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
             }
-            val f = java.io.File(filesDir, "uploads/${System.currentTimeMillis()}.jpg").apply { parentFile?.mkdirs() }
+            val folder = java.io.File(filesDir, "uploads").apply { mkdirs() }
+            val f = java.io.File.createTempFile("photo-", ".jpg", folder)
             f.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, it) }
             f.path
         }.getOrNull()
