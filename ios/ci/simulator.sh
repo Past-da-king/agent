@@ -40,7 +40,20 @@ run_tests() {
     -parallel-testing-enabled NO -maximum-concurrent-test-simulator-destinations 1 \
     CODE_SIGNING_ALLOWED=NO "$@"
 }
-run_tests light test
+run_tests build build-for-testing
+app=DerivedData/Build/Products/Debug-iphonesimulator/Agent.app
+xcrun simctl install "$simulator" "$app"
+for theme in light dark; do
+  xcrun simctl ui "$simulator" appearance "$theme"
+  xcrun simctl launch --terminate-running-process "$simulator" com.past9.agent.ios --ui-fixture
+  sleep 4
+  xcrun simctl io "$simulator" screenshot "artifacts/$theme-pair.png"
+  xcrun simctl launch --terminate-running-process "$simulator" com.past9.agent.ios --ui-fixture --preview-chat
+  sleep 5
+  xcrun simctl io "$simulator" screenshot "artifacts/$theme-chat.png"
+done
+xcrun simctl ui "$simulator" appearance light
+run_tests light test-without-building
 xcrun simctl ui "$simulator" appearance dark
 run_tests dark test-without-building
 for appearance in light dark; do

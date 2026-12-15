@@ -17,10 +17,14 @@ concurrency:
 jobs:
   simulator:
     if: github.event.repository.private == false
-    runs-on: macos-15
-    timeout-minutes: 10
+    runs-on: macos-26
+    timeout-minutes: 24
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ios/.build
+          key: swift-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ios/Package.swift', 'ios/Sources/**') }}
       - name: Ensure XcodeGen is available
         run: command -v xcodegen || brew install xcodegen
         env:

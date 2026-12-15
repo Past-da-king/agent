@@ -1,0 +1,18 @@
+default_platform(:ios)
+platform :ios do
+  desc "Build and upload a signed iPhone beta from the ios branch"
+  lane :beta do
+    UI.user_error!("Use the ios branch") unless git_branch == "ios"
+    ensure_git_status_clean
+    api = app_store_connect_api_key(
+      key_id: ENV.fetch("ASC_KEY_ID"), issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+      key_filepath: ENV.fetch("ASC_KEY_PATH")
+    )
+    sh("cd .. && xcodegen generate")
+    build_app(project: "Agent.xcodeproj", scheme: "Agent", configuration: "Release",
+              export_method: "app-store", output_directory: "artifacts",
+              xcargs: "DEVELOPMENT_TEAM=#{ENV.fetch('APPLE_TEAM_ID')} CURRENT_PROJECT_VERSION=#{Time.now.to_i} CODE_SIGN_STYLE=Automatic -allowProvisioningUpdates -authenticationKeyPath '#{ENV.fetch('ASC_KEY_PATH')}' -authenticationKeyID #{ENV.fetch('ASC_KEY_ID')} -authenticationKeyIssuerID #{ENV.fetch('ASC_ISSUER_ID')}",
+              export_xcargs: "-allowProvisioningUpdates -authenticationKeyPath '#{ENV.fetch('ASC_KEY_PATH')}' -authenticationKeyID #{ENV.fetch('ASC_KEY_ID')} -authenticationKeyIssuerID #{ENV.fetch('ASC_ISSUER_ID')}")
+    upload_to_testflight(api_key: api, skip_waiting_for_build_processing: true)
+  end
+end

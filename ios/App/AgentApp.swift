@@ -1,14 +1,22 @@
 import AgentProtocol
 import SwiftUI
+import UniformTypeIdentifiers
 
 @main
 struct AgentApp: App {
+    @UIApplicationDelegateAdaptor(Alerts.self) var alerts
+    @Environment(\.scenePhase) var phase
     @StateObject private var model = ChatModel()
 
     var body: some Scene {
         WindowGroup {
             RootView(model: model)
                 .task { await model.start() }
+                .onChange(of: phase) { _, value in
+                    if value == .active && !model.online && !model.busy && model.link != nil { Task { await model.connect() } }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .init("pushReady"))) { _ in Task { await model.registerPush() } }
+                .onReceive(NotificationCenter.default.publisher(for: .init("pushError"))) { model.error = $0.object as? String }
         }
     }
 }
@@ -188,6 +196,9 @@ private struct ChatView: View {
     @ObservedObject var model: ChatModel
     let link: Link
     let palette: Palette
+    @State private var showLibrary = false
+    @State private var importing = false
+    @FocusState private var writing: Bool
     @State private var review: ChatRow?
 
     var body: some View {
@@ -226,6 +237,11 @@ private struct ChatView: View {
             }
             composer
         }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { result in
+            do { model.file = try result.get() } catch { model.error = error.localizedDescription }
+        }
+        .sheet(isPresented: $showLibrary) { LibraryView(model: model, audio: model.library) }
+        .sensoryFeedback(.selection, trigger: model.recording)
         .sheet(item: $review) { row in
             let current = model.rows.first { $0.id == row.id }
             ScrollView {
@@ -264,6 +280,8 @@ private struct ChatView: View {
                     .font(.caption).foregroundStyle(palette.muted)
             }
             Spacer()
+            Button("Recordings", systemImage: "waveform") { showLibrary = true }
+                .labelStyle(.iconOnly).frame(width: 44, height: 44).disabled(model.recording)
             if !model.online {
                 Button("Reconnect") { Task { await model.connect() } }.frame(minHeight: 44)
             }
@@ -279,6 +297,12 @@ private struct ChatView: View {
                 .padding(12)
                 .background(palette.accentSurface, in: RoundedRectangle(cornerRadius: 16))
                 .frame(maxWidth: .infinity, alignment: .trailing)
+        } else if row.kind == "question" {
+            Question(model: model, row: row)
+        } else if row.kind == "voice_note" {
+            Button("Play or stop voice note", systemImage: "waveform") { Task { await model.playNote(row) } }
+                .frame(minHeight: 44).disabled(model.recording || !model.online)
+            DisclosureGroup("Transcript") { Text(row.text).textSelection(.enabled) }
         } else if row.kind == "approval" {
             VStack(alignment: .leading, spacing: 8) {
                 Label("Approval", systemImage: "checkmark.shield").font(.subheadline.weight(.semibold))
@@ -303,16 +327,26 @@ private struct ChatView: View {
     private var composer: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let error = model.error { Text(error).foregroundStyle(palette.danger).font(.footnote) }
+            if let file = model.file {
+                HStack {
+                    Label(file.lastPathComponent, systemImage: "doc").lineLimit(1)
+                    Spacer()
+                    Button("Remove") { model.file = nil }.frame(minHeight: 44)
+                }.disabled(model.busy)
+            }
             if model.audio != nil {
                 HStack {
                     Label(model.recording ? "Recording…" : "Voice note ready", systemImage: "waveform")
                     Spacer()
                     if !model.recording {
-                        Button("Remove") { model.discardAudio() }.frame(minHeight: 44)
+                        if let clip = model.audio { PlayClip(audio: model.library, url: clip) { model.error = $0 } }
+                        Button("Detach") { model.discardAudio() }.disabled(model.busy).frame(minHeight: 44)
                     }
                 }.font(.subheadline)
             }
             HStack(alignment: .bottom, spacing: 8) {
+                Button("Attach file", systemImage: "plus") { importing = true }
+                    .labelStyle(.iconOnly).frame(width: 44, height: 44).disabled(model.busy || model.recording)
                 Button {
                     Task { await model.toggleRecording() }
                 } label: {
@@ -325,10 +359,11 @@ private struct ChatView: View {
                     .lineLimit(1...5)
                     .padding(11).frame(minHeight: 44)
                     .background(palette.surface, in: RoundedRectangle(cornerRadius: 15))
-                    .accessibilityIdentifier("chat-input")
+                    .focused($writing).accessibilityIdentifier("chat-input")
                     .disabled(model.busy)
                     .onChange(of: model.draft) { _, _ in model.draftChanged() }
                 Button {
+                    writing = false
                     Task { await model.send() }
                 } label: {
                     Image(systemName: "arrow.up").font(.body.weight(.bold)).frame(width: 44, height: 44)
@@ -336,7 +371,7 @@ private struct ChatView: View {
                 }
                 .accessibilityLabel("Send message")
                 .disabled(model.busy || !model.online || model.recording ||
-                          (model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.audio == nil))
+                          (model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.audio == nil && model.file == nil))
                 .opacity(model.online ? 1 : 0.45)
             }
         }
@@ -344,6 +379,6 @@ private struct ChatView: View {
         .padding(.vertical, 9)
         .frame(maxWidth: 660)
         .frame(maxWidth: .infinity)
-        .background(palette.quiet)
+        .background(.bar)
     }
 }

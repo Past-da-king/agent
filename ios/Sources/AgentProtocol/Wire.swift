@@ -12,7 +12,7 @@ public struct PairOffer {
         }
         let query = parts.queryItems ?? []
         func field(_ name: String) -> String? { query.first { $0.name == name }?.value }
-        let addresses = (field("u") ?? "").split(separator: ",").compactMap { Self.address(String($0)) }
+        let addresses = (field("u") ?? "").split(separator: ",").compactMap { Self.address(String($0), link: true) }
         guard field("v") ?? "1" == "1", let code = Self.shortCode(field("c") ?? ""),
               let fingerprint = field("fp"), !addresses.isEmpty,
               fingerprint.range(of: "^[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil else {
@@ -32,14 +32,15 @@ public struct PairOffer {
         fingerprint = nil
     }
 
-    private static func address(_ raw: String) -> URL? {
+    private static func address(_ raw: String, link: Bool = false) -> URL? {
         let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if link, !value.lowercased().hasPrefix("https://") { return nil }
         let absolute = value.contains("://") ? value : "https://" + value
         guard var parts = URLComponents(string: absolute), parts.scheme?.lowercased() == "https",
               let host = parts.host, !host.isEmpty, parts.user == nil, parts.password == nil,
               parts.query == nil, parts.fragment == nil, ["", "/"].contains(parts.path) else { return nil }
-        parts.port = parts.port ?? 7787
-        guard let port = parts.port, (1...65535).contains(port) else { return nil }
+        if !link, parts.port == nil { parts.port = 7787 }
+        if let port = parts.port, !(1...65535).contains(port) { return nil }
         parts.path = ""
         return parts.url
     }

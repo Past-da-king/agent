@@ -1,5 +1,6 @@
 import AgentProtocol
 import AVFoundation
+import UniformTypeIdentifiers
 import Foundation
 
 @MainActor
@@ -13,6 +14,35 @@ final class ChatModel: ObservableObject {
     @Published var draft = ""
     @Published private(set) var recording = false
     @Published private(set) var audio: URL?
+    let library = AudioLibrary()
+    @Published var file: URL? { didSet { draftChanged() } }
+
+    func registerPush() async {
+        guard online, !fixture, let client, let token = UserDefaults.standard.string(forKey: "pushToken") else { return }
+        do { _ = try await client.call("push.register", [token]) }
+        catch { self.error = "Push registration failed. Check node support and reconnect." }
+    }
+
+    func answer(_ row: ChatRow, _ option: String) async {
+        guard online, !busy, let client, (row.metadata["options"] as? [String])?.contains(option) == true else { return }
+        busy = true
+        defer { busy = false }
+        do { _ = try await client.call("chat.answer", [row.id, option]) }
+        catch { self.error = error.localizedDescription }
+    }
+
+    func playNote(_ row: ChatRow) async {
+        guard let client, !recording, let name = row.metadata["file"] as? String else { return }
+        let key = URL(fileURLWithPath: "/remote").appendingPathComponent(name)
+        if library.playing == key { library.stop(); return }
+        do {
+            guard let reply = try await client.call("voice.noteAudio", [name]) as? [String: Any],
+                  let encoded = reply["$b64"] as? String, let bytes = Data(base64Encoded: encoded),
+                  !recording else { throw WireError.invalidResponse }
+            try library.play(key, bytes: bytes)
+        } catch { self.error = error.localizedDescription }
+    }
+
     private var recorder: AVAudioRecorder?
     private var client: NodeClient?
     private var changedIDs: Set<String> = []
@@ -22,6 +52,11 @@ final class ChatModel: ObservableObject {
     private let fixture = ProcessInfo.processInfo.arguments.contains("--ui-fixture")
 
     func start() async {
+        if fixture, ProcessInfo.processInfo.arguments.contains("--preview-chat"), let offer = try? PairOffer(address: "node.example", code: "ABCD2345") {
+            await pair(offer, checkedFingerprint: nil)
+            await send("Check the link")
+            return
+        }
         guard !fixture, link == nil, let saved = LinkStore.load() else { return }
         link = saved
         await connect()
@@ -69,6 +104,7 @@ final class ChatModel: ObservableObject {
             guard client === node else { return }
             thinking = state?["running"] as? Bool ?? false
             online = true
+            await registerPush()
         } catch {
             if client === node {
                 node.close()
@@ -82,17 +118,15 @@ final class ChatModel: ObservableObject {
         snapshotInProgress = true
         changedIDs.removeAll()
         defer { snapshotInProgress = false }
-        let query: [String: Any] = ["chat": "main", "kinds": ["user", "agent", "notice", "approval", "voice_note"],
-                                    "limit": 100, "newestFirst": true]
-        guard let snapshot = try await node.call("data.where", ["chat_item", query]) as? [[String: Any]],
-              client === node else { throw WireError.invalidResponse }
+        let page = try await node.call("data.list", ["chat_item", ["v": 2, "limit": 100]])
+        guard let snapshot = page as? [[String: Any]], client === node else { throw WireError.invalidResponse }
         let merged = snapshot.compactMap(decode).filter { !changedIDs.contains($0.id) && visible($0) }
         rows = (merged + rows.filter { changedIDs.contains($0.id) }).sorted(by: chronological)
     }
 
     private func visible(_ row: ChatRow) -> Bool {
-        guard ["user", "agent", "notice", "approval", "voice_note"].contains(row.kind) else { return false }
-        if row.isPendingApproval { return true }
+        guard ["user", "agent", "notice", "question", "approval", "voice_note"].contains(row.kind) else { return false }
+        if row.isPendingApproval || (row.kind == "question" && (row.metadata["answer"] as? String ?? "").isEmpty) { return true }
         return row.belongsToMain && row.metadata["visibility"] as? String != "background"
     }
 
@@ -135,7 +169,8 @@ final class ChatModel: ObservableObject {
     func send(_ text: String? = nil) async {
         let words = (text ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
         let clip = text == nil ? audio : nil
-        guard online, !busy, !recording, !words.isEmpty || clip != nil else { return }
+        let document = text == nil ? file : nil
+        guard online, !busy, !recording, !words.isEmpty || clip != nil || document != nil else { return }
         if fixture {
             draft = ""
             let time = Int64(Date().timeIntervalSince1970 * 1000)
@@ -168,10 +203,15 @@ final class ChatModel: ObservableObject {
         defer { busy = false }
         do {
             var attachments: [[String: Any]] = []
-            if let clip {
+            for clip in [clip, document].compactMap({ $0 }) {
+                let scoped = clip.startAccessingSecurityScopedResource()
+                defer { if scoped { clip.stopAccessingSecurityScopedResource() } }
+                guard let size = try clip.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 20_000_000 else {
+                    throw WireError.rejected("Choose a file under 20 MB.")
+                }
                 let bytes = try Data(contentsOf: clip)
                 let saved = try await client.call("files.savePasted", [
-                    "Voice note.m4a", "audio/mp4", ["$b64": bytes.base64EncodedString()]
+                    clip == document ? clip.lastPathComponent : "Voice note.m4a", UTType(filenameExtension: clip.pathExtension)?.preferredMIMEType ?? "application/octet-stream", ["$b64": bytes.base64EncodedString()]
                 ])
                 guard let attachment = saved as? [String: Any], attachment["path"] is String else { throw WireError.invalidResponse }
                 attachments.append(attachment)
@@ -180,7 +220,7 @@ final class ChatModel: ObservableObject {
             retryID = id
             let body: [String: Any] = [
                 "sendId": id, "sentAt": Int64(Date().timeIntervalSince1970 * 1000),
-                "fresh": false, "text": words.isEmpty ? "Listen to this voice note." : words,
+                "fresh": false, "text": words.isEmpty ? (document == nil ? "Listen to this voice note." : "Review the attached file.") : words,
                 "chat": "main", "attachments": attachments
             ]
             uncertainSend = true
@@ -193,6 +233,7 @@ final class ChatModel: ObservableObject {
             retryID = nil
             if text == nil, words == draft.trimmingCharacters(in: .whitespacesAndNewlines) { draft = "" }
             if clip != nil { discardAudio() }
+            if document != nil { file = nil }
         } catch {
             self.error = uncertainSend
                 ? "The node did not confirm delivery. Check the conversation. Retry keeps the same message ID."
@@ -233,8 +274,9 @@ final class ChatModel: ObservableObject {
             error = "Allow microphone access in Settings to record a voice note."
             return
         }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+        library.stop()
         do {
+            let url = try AudioLibrary.newClip()
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.record, mode: .default)
             try session.setActive(true)
@@ -252,14 +294,14 @@ final class ChatModel: ObservableObject {
                 await self.toggleRecording()
             }
         } catch {
-            try? FileManager.default.removeItem(at: url)
             try? AVAudioSession.sharedInstance().setActive(false)
             self.error = error.localizedDescription
         }
     }
 
     func discardAudio() {
-        if let audio { try? FileManager.default.removeItem(at: audio) }
+        library.stop()
+        draftChanged()
         audio = nil
     }
 }

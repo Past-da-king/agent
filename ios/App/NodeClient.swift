@@ -162,6 +162,7 @@ final class NodeClient {
         var request = URLRequest(url: endpoint)
         request.setValue("Bearer " + link.pass, forHTTPHeaderField: "Authorization")
         let socket = session.webSocketTask(with: request)
+        socket.maximumMessageSize = 32 * 1024 * 1024
         self.socket = socket
         socket.resume()
         Task { await receive(socket) }

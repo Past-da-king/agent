@@ -5,3 +5,8 @@ artifacts/
 .swiftpm/
 .DS_Store
 App/Info.plist
+
+fastlane/report.xml
+*.p8
+*.mobileprovision
+*.p12

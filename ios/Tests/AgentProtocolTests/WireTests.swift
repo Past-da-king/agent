@@ -6,7 +6,7 @@ final class WireTests: XCTestCase {
         let pin = String(repeating: "A", count: 43)
         let eager = "agent://pair?v=1&u=https%3A%2F%2Fnode.example%3A7787%2Chttps%3A%2F%2Fbackup.example&c=ABCD2345&fp=" + pin
         let offer = try PairOffer(link: eager)
-        XCTAssertEqual(offer.addresses.map(\.absoluteString), ["https://node.example:7787", "https://backup.example:7787"])
+        XCTAssertEqual(offer.addresses.map(\.absoluteString), ["https://node.example:7787", "https://backup.example"])
         XCTAssertEqual(offer.code, "ABCD2345")
         XCTAssertEqual(offer.fingerprint, pin)
     }
