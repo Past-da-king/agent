@@ -31,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -119,7 +120,15 @@ private fun Comp(n: Node) {
                 "small-heavy" -> MaterialTheme.typography.titleSmall; "large-heavy" -> MaterialTheme.typography.titleMedium; else -> MaterialTheme.typography.bodyLarge }
             com.past9.phoneaos.ui.Markdown(t, style = style)
         }
-        "MarkDownRenderer" -> n.str("textMarkdown")?.let { com.past9.phoneaos.ui.Markdown(it) }
+        "MarkDownRenderer" -> n.str("textMarkdown")?.let { markdown ->
+            Column(Modifier.fillMaxWidth()) {
+                com.past9.phoneaos.ui.ChatCopyButton(
+                    com.past9.phoneaos.ui.Md.clipboardText(markdown),
+                    Modifier.align(Alignment.End).testTag("markdown-copy"),
+                )
+                com.past9.phoneaos.ui.Markdown(markdown)
+            }
+        }
         "Callout" -> CalloutComp(n)
         "Separator" -> HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
         "ImageBlock", "Image" -> n.str("src")?.let { Picture(it, n.str("alt"), Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.md))) }

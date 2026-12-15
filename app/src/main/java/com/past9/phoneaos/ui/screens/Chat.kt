@@ -277,7 +277,6 @@ fun ChatScreen(
     // Message actions (11 Dec 2026): long press for Copy / Reply / Select text, swipe to reply, Reply from a selection.
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val clip = androidx.compose.ui.platform.LocalClipboardManager.current
-    val exactCopy = com.past9.phoneaos.ui.rememberExactCopy()
     val replyTarget by com.past9.phoneaos.ui.ReplyTarget.current.collectAsStateWithLifecycle()
     var actionFor by remember { mutableStateOf<ChatItem?>(null) }
     var selecting by remember { mutableStateOf<Long?>(null) }
@@ -441,7 +440,6 @@ fun ChatScreen(
                     val it2 = item
                     actionFor = null
                     when (id) {
-                        "copy" -> exactCopy(it2.text)
                         "reply" -> replyTo(it2, null)
                         "select" -> { selecting = it2.id; com.past9.phoneaos.ui.SelectionUi.end() }
                     }
