@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-simulator-${{ github.workflow }}-${{ github.ref }}
+  group: ios-staged-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -29,13 +29,34 @@ jobs:
         run: command -v xcodegen || brew install xcodegen
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
-      - name: Build and test
-        run: ios/ci/simulator.sh
+      - name: Build app, extensions and tests
+        id: build
+        timeout-minutes: 8
+        run: ios/ci/simulator.sh build
+      - name: Capture the launch screens
+        id: screens
+        timeout-minutes: 6
+        run: ios/ci/simulator.sh screens
+      - name: Publish launch screens
+        if: always() && steps.build.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: launch-screens
+          path: ios/artifacts/*.png
+          retention-days: 7
+      - name: Light interaction tests
+        if: always() && steps.screens.outcome == 'success'
+        timeout-minutes: 5
+        run: ios/ci/simulator.sh light
+      - name: Dark interaction tests
+        if: always() && steps.screens.outcome == 'success'
+        timeout-minutes: 5
+        run: ios/ci/simulator.sh dark
       - name: Simulator screenshots and test results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: ios-simulator
-          path: ios/artifacts
+          path: ios/artifacts/*-screenshots/
           retention-days: 7
           if-no-files-found: warn

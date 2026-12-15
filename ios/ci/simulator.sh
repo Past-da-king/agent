@@ -3,6 +3,8 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 mkdir -p artifacts
+stage="${1:-all}"
+if [[ "$stage" == build || "$stage" == all ]]; then
 swift test
 node --test Node/*.test.mjs
 ruby -c fastlane/Fastfile
@@ -33,6 +35,10 @@ for attempt in {1..30}; do
   fi
   sleep 2
 done
+echo "$simulator" > DerivedDataDevice.txt
+else
+  simulator="$(cat DerivedDataDevice.txt)"
+fi
 run_tests() {
   local appearance="$1"
   shift
@@ -42,7 +48,10 @@ run_tests() {
     -parallel-testing-enabled NO -maximum-concurrent-test-simulator-destinations 1 \
     CODE_SIGNING_ALLOWED=NO "$@"
 }
-run_tests build build-for-testing
+if [[ "$stage" == build || "$stage" == all ]]; then
+  run_tests build build-for-testing
+fi
+if [[ "$stage" == screens || "$stage" == all ]]; then
 app=DerivedData/Build/Products/Debug-iphonesimulator/Agent.app
 xcrun simctl install "$simulator" "$app"
 for theme in light dark; do
@@ -54,10 +63,13 @@ for theme in light dark; do
   sleep 5
   xcrun simctl io "$simulator" screenshot "artifacts/$theme-chat.png"
 done
-xcrun simctl ui "$simulator" appearance light
-run_tests light test-without-building
-xcrun simctl ui "$simulator" appearance dark
-run_tests dark test-without-building
+fi
 for appearance in light dark; do
-  xcrun xcresulttool export attachments --path "artifacts/$appearance.xcresult" --output-path "artifacts/$appearance-screenshots"
+  if [[ "$stage" == "$appearance" || "$stage" == all ]]; then
+    xcrun simctl ui "$simulator" appearance "$appearance"
+    result=0
+    run_tests "$appearance" test-without-building || result=$?
+    xcrun xcresulttool export attachments --path "artifacts/$appearance.xcresult" --output-path "artifacts/$appearance-screenshots"
+    if [[ $result != 0 ]]; then exit "$result"; fi
+  fi
 done
