@@ -11,6 +11,9 @@ final class AgentUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts["Link your Agent"].waitForExistence(timeout: 5))
         screenshot("01-pairing")
+        app.buttons["Short code"].firstMatch.tap()
+        screenshot("08-manual")
+        app.buttons["Pairing link"].firstMatch.tap()
 
         app.buttons["Link device"].tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Demo node")).firstMatch.waitForExistence(timeout: 5))
@@ -25,8 +28,21 @@ final class AgentUITests: XCTestCase {
         app.buttons["Library"].tap()
         XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 8))
         screenshot("04-library")
+        app.buttons["Settings"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 8))
+        screenshot("09-settings")
+        app.buttons["About"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["About"].waitForExistence(timeout: 8))
+        screenshot("10-about")
+        app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars.buttons.firstMatch.tap()
         app.buttons["Done"].tap()
-        XCTAssertTrue(app.buttons["Send message"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Record voice note"].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launchArguments = ["--ui-fixture", "--preview-empty"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Plan my day"].waitForExistence(timeout: 10))
+        screenshot("11-empty")
     }
 
     @MainActor

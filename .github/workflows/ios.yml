@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   device:
-    if: github.event.repository.private == false && github.ref == 'refs/heads/ios'
+    if: github.event.repository.private == false && github.ref == 'refs/heads/ios' && !startsWith(github.event.head_commit.message, '[design]')
     runs-on: macos-15
     timeout-minutes: 25
     steps:
@@ -41,6 +41,12 @@ jobs:
           retention-days: 7
 
   simulator:
+    strategy:
+      fail-fast: false
+      matrix:
+        phone: [15, 17]
+    env:
+      PHONE: ${{ matrix.phone }}
     if: github.event.repository.private == false
     runs-on: macos-15
     timeout-minutes: 55
@@ -90,7 +96,7 @@ jobs:
         if: always() && steps.boot.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: light-screens
+          name: light-screens-${{ matrix.phone }}
           path: ios/artifacts/light-screenshots/
           retention-days: 7
       - name: Dark interaction tests
@@ -101,7 +107,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: dark-screens
+          name: dark-screens-${{ matrix.phone }}
           path: ios/artifacts/dark-screenshots/
           retention-days: 7
           if-no-files-found: warn

@@ -37,13 +37,14 @@ struct ChartCard: View {
                 } else if kind == "BarChart" {
                     BarMark(x: .value("Category", point.label), y: .value("Amount", point.amount))
                         .foregroundStyle(by: .value("Series", point.series))
+                        .cornerRadius(6)
                         .position(by: .value("Series", point.series))
                 } else {
                     LineMark(x: .value("Category", point.label), y: .value("Amount", point.amount))
                         .foregroundStyle(by: .value("Series", point.series))
                         .symbol(by: .value("Series", point.series))
                 }
-            }.frame(height: 230)
+            }.chartForegroundStyleScale(range: [Color.accentColor, Color.teal, Color.pink, Color.cyan, Color.indigo]).frame(height: 208)
             DisclosureGroup("Values") {
                 ForEach(points) { point in
                     LabeledContent(point.label + " · " + point.series, value: point.amount.formatted())

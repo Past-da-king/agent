@@ -22,10 +22,13 @@ struct MessageContent: View {
 
 private struct MarkdownText: View {
     let text: String
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
     var body: some View {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         Text((try? AttributedString(markdown: text, options: options)) ?? AttributedString(text))
-            .textSelection(.enabled)
+            .textSelection(.enabled).lineSpacing(4)
+            .contentTransition(.opacity)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: text)
     }
 }
 
@@ -57,12 +60,12 @@ private struct Component: View {
                     children(argument(arguments, 0).items)
                     sources(argument(arguments, 1).items)
                 }
-                .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                .background(palette.surface, in: RoundedRectangle(cornerRadius: 18))
-                .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(palette.line) }
+                .padding(19).frame(maxWidth: .infinity, alignment: .leading)
+                .background(palette.surface, in: RoundedRectangle(cornerRadius: 25))
+                .overlay { RoundedRectangle(cornerRadius: 25).strokeBorder(palette.line.opacity(0.38), lineWidth: 0.6) }
             case "CardHeader", "InlineHeader":
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(argument(arguments, 0).string).font(.headline).accessibilityAddTraits(.isHeader)
+                    Text(argument(arguments, 0).string).font(.title2.bold()).tracking(-0.4).accessibilityAddTraits(.isHeader)
                     secondary(argument(arguments, 1).string)
                 }
             case "TextContent":
@@ -77,7 +80,7 @@ private struct Component: View {
                     Button(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") {
                         UIPasteboard.general.string = text
                         copied = true
-                    }.font(.footnote.weight(.semibold)).frame(minHeight: 44)
+                    }.font(.footnote.weight(.semibold)).frame(minHeight: 44).sensoryFeedback(.success, trigger: copied)
                 }
                 .padding(argument(arguments, 1).string == "clear" ? 0 : 10)
             case "Callout", "TextCallout":
@@ -145,7 +148,7 @@ private struct Component: View {
                 children(argument(arguments, 0).items)
             case "FollowUpItem":
                 Button(argument(arguments, 0).string) { send(argument(arguments, 0).string) }
-                    .buttonStyle(.bordered).controlSize(.large)
+                    .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large)
             case "Table":
                 table(argument(arguments, 0).items)
             case "Buttons":
@@ -164,7 +167,7 @@ private struct Component: View {
                     if canAct(action) { act(action) }
                     else { send(title) }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.bordered).buttonBorderShape(.capsule)
                 .frame(minHeight: 44)
                 .disabled(arguments.count > 1 && !canAct(action) && !isEmpty(action))
             case "Separator":

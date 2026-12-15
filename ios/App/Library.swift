@@ -3,6 +3,7 @@ import AVFoundation
 import SwiftUI
 import UniformTypeIdentifiers
 import LocalAuthentication
+import QuickLook
 
 @MainActor
 final class AudioLibrary: NSObject, ObservableObject, AVAudioPlayerDelegate {
@@ -58,7 +59,7 @@ struct Question: View {
             } else {
                 ForEach(row.metadata["options"] as? [String] ?? [], id: \.self) { option in
                     Button(option) { Task { await model.answer(row, option) } }
-                        .buttonStyle(.bordered).controlSize(.large).disabled(!model.online || model.busy)
+                        .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large).disabled(!model.online || model.busy)
                 }
             }
         }
@@ -80,6 +81,7 @@ struct LibraryView: View {
     @ObservedObject var model: ChatModel
     @ObservedObject var audio: AudioLibrary
     @Environment(\.dismiss) var dismiss
+    @State private var selectedFile: URL?
     @State private var shared: [URL] = []
     @State private var problem: String?
     var body: some View {
@@ -93,8 +95,8 @@ struct LibraryView: View {
                         }
                     }
                 }
-                Section("On this iPhone") {
-                    if audio.clips.isEmpty { Text("Voice notes you record will appear here.").foregroundStyle(.secondary) }
+                Section("Recordings") {
+                    if audio.clips.isEmpty { ContentUnavailableView("No recordings yet", systemImage: "waveform", description: Text("Tap the microphone in chat to record your first voice note.")).foregroundStyle(.secondary) }
                     ForEach(audio.clips, id: \.self) { clip in
                         VStack(alignment: .leading) {
                             Text(audio.date(clip).formatted()).font(.headline)
@@ -110,20 +112,23 @@ struct LibraryView: View {
                     }
                 }
                 if !model.received.isEmpty {
-                    Section("Received files") {
-                        ForEach(model.received, id: \.self) { url in ShareLink(item: url) { Label(url.lastPathComponent, systemImage: "doc") } }
+                    Section("Received") {
+                        ForEach(model.received, id: \.self) { url in
+                            HStack {
+                                Button(url.lastPathComponent, systemImage: "doc") { selectedFile = url }
+                                Spacer()
+                                ShareLink(item: url).labelStyle(.iconOnly)
+                            }.buttonStyle(.borderless)
+                        }
                     }
                 }
-                Section("Connection") {
-                    NavigationLink("Linked devices") { NodeList(model: model, method: "devices.list").navigationTitle("Devices") }
-                    NavigationLink("Profiles") { NodeList(model: model, method: "profiles.list").navigationTitle("Profiles") }
-                    NavigationLink("Insert a Vault reference") { VaultPicker(model: model) }
-                    Text(model.link?.name ?? "Offline")
-                    Button("Enable notifications", systemImage: "bell") {
-                        Task { do { try await Alerts.enable() } catch { problem = error.localizedDescription } }
-                    }
+                Section {
+                    NavigationLink { VaultPicker(model: model) } label: { Label("Insert a Vault reference", systemImage: "key.fill") }
+                    NavigationLink { AgentSettings(model: model) } label: { Label("Settings", systemImage: "gearshape.fill") }
                 }
             }
+            .quickLookPreview($selectedFile)
+            .scrollContentBackground(.hidden).background(Color("Canvas"))
             .navigationTitle("Library")
             .toolbar { Button("Done") { dismiss() } }
             .onAppear {

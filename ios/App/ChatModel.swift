@@ -70,6 +70,12 @@ final class ChatModel: ObservableObject {
         } catch { self.error = error.localizedDescription }
     }
 
+    @Published var agentName = UserDefaults.standard.string(forKey: "assistantName") ?? "Agent"
+    func meter() -> (Double, Int) {
+        guard let recorder else { return (0,0) }
+        recorder.updateMeters()
+        return (min(1, pow(10, Double(recorder.averagePower(forChannel: 0))/35)), Int(recorder.currentTime))
+    }
     private var recorder: AVAudioRecorder?
     private var client: NodeClient?
     private var changedIDs: Set<String> = []
@@ -90,6 +96,12 @@ final class ChatModel: ObservableObject {
     }
 
     func start() async {
+        if fixture { agentName = "Iris" }
+        if fixture && ProcessInfo.processInfo.arguments.contains("--preview-empty") {
+            link = Link(address: URL(string: "https://node.example")!, fingerprint: "", pass: "", name: "MacBook Air")
+            online = true
+            return
+        }
         if fixture, ProcessInfo.processInfo.arguments.contains("--preview-review") {
             link = Link(address: URL(string: "https://node.example")!, fingerprint: "", pass: "", name: "Demo node")
             online = true
@@ -187,6 +199,14 @@ final class ChatModel: ObservableObject {
             thinking = state?["running"] as? Bool ?? false
             online = true
             if let snapshot = try? await node.call("wakeups.list", []) as? [String: Any], client === node { applyWakes(snapshot) }
+            Task {
+                if let settings = try? await node.call("settings.get", []) as? [String: Any],
+                   let name = (settings["agentName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !name.isEmpty, client === node {
+                    agentName = name
+                    UserDefaults.standard.set(name, forKey: "assistantName")
+                }
+            }
             await registerPush()
         } catch {
             if client === node {
@@ -399,6 +419,7 @@ final class ChatModel: ObservableObject {
                 AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 24_000, AVNumberOfChannelsKey: 1,
                 AVEncoderBitRateKey: 48_000
             ])
+            recorder.isMeteringEnabled = true
             guard recorder.record() else { throw WireError.rejected("The microphone could not start.") }
             self.recorder = recorder
             audio = url

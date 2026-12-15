@@ -15,12 +15,12 @@ struct Launcher: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "AgentLauncher", provider: Provider()) { _ in
             VStack(alignment: .leading) {
-                Image(systemName: "circle.hexagongrid.fill").font(.title).foregroundStyle(.indigo)
+                Image("AgentMark").resizable().frame(width: 42, height: 42).widgetAccentable()
                 Spacer()
                 Text("Ask Agent").font(.headline)
                 Text("Write or record").font(.caption).foregroundStyle(.secondary)
             }.frame(maxWidth: .infinity, alignment: .leading)
-                .containerBackground(.background, for: .widget).widgetURL(URL(string: "agent://compose"))
+                .containerBackground(Color("Canvas"), for: .widget).widgetURL(URL(string: "agent://compose"))
         }.configurationDisplayName("Ask Agent").description("Open your conversation.").supportedFamilies([.systemSmall])
     }
 }
@@ -28,7 +28,8 @@ struct Working: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: AgentActivity.self) { context in
             HStack {
-                Label("Agent is working", systemImage: "circle.hexagongrid.fill")
+                Image("AgentMark").resizable().frame(width: 30, height: 30)
+                Text("Agent is working").font(.headline)
                 Spacer()
                 Text(context.state.started, style: .timer).monospacedDigit().fixedSize()
             }.padding().widgetURL(URL(string: "agent://chat"))
@@ -36,9 +37,9 @@ struct Working: Widget {
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) { Text("Agent is working") }
                 DynamicIslandExpandedRegion(.trailing) { Text(context.state.started, style: .timer) }
-            } compactLeading: { Image(systemName: "circle.hexagongrid.fill") }
+            } compactLeading: { Image("AgentMark").resizable().scaledToFit() }
               compactTrailing: { Text(context.state.started, style: .timer).frame(width: 48) }
-              minimal: { Image(systemName: "circle.hexagongrid.fill") }
+              minimal: { Image("AgentMark").resizable().scaledToFit() }
               .widgetURL(URL(string: "agent://chat"))
         }
     }

@@ -11,7 +11,7 @@ struct AgentApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(model: model)
+            RootView(model: model).environmentObject(model)
                 .task { await model.start() }
                 .onReceive(NotificationCenter.default.publisher(for: .init("composeIntent"))) { _ in model.consumeDraft() }
                 #if !SIDELOAD
@@ -40,6 +40,7 @@ struct Palette {
     var onAccent: Color { color(0xFBFAFF, 0x241A7A) }
     var accentSurface: Color { color(0xE4E0FF, 0x3A2FB0) }
     var line: Color { color(0xCAC6D2, 0x47454F) }
+    var colorForReview: Color { color(0x8A5100, 0xFFB86B) }
     var danger: Color { color(0xB3261E, 0xF2B8B5) }
 
     private func color(_ light: Int, _ dark: Int) -> Color {
@@ -57,7 +58,7 @@ struct FilledButton: ButtonStyle {
             .frame(minHeight: 48)
             .frame(maxWidth: .infinity)
             .foregroundStyle(palette.onAccent)
-            .background(palette.accent, in: RoundedRectangle(cornerRadius: 16))
+            .background(palette.accent, in: Capsule())
             .opacity(configuration.isPressed ? 0.75 : 1)
     }
 }
@@ -70,7 +71,7 @@ struct RootView: View {
     var body: some View {
         Group {
             if let link = model.link {
-                ChatView(model: model, link: link, palette: palette)
+                NavigationStack { ChatView(model: model, link: link, palette: palette).background(palette.canvas) }
             } else {
                 PairView(model: model, palette: palette)
             }
@@ -101,18 +102,16 @@ private struct PairView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
-                Image(systemName: "circle.hexagongrid.fill")
-                    .font(.system(size: 33))
-                    .foregroundStyle(palette.accent)
-                    .frame(width: 62, height: 62)
-                    .background(palette.accentSurface, in: RoundedRectangle(cornerRadius: 19))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Link your Agent").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                    Text("Open Devices on your Agent node and create a pairing offer.")
-                        .foregroundStyle(palette.muted)
-                }
-                VStack(alignment: .leading, spacing: 14) {
+                Welcome(title: "Meet Agent", subtitle: "On your computer, open Devices and choose Add a device. Then scan the QR code here.")
+                VStack(spacing: 14) {
+                    if DataScannerViewController.isSupported || ProcessInfo.processInfo.arguments.contains("--ui-fixture") {
+                        Button("Scan pairing code", systemImage: "qrcode.viewfinder") { scanning = true }
+                            .buttonStyle(FilledButton(palette: palette)).disabled(model.busy || checking)
+                    }
+                    Picker("Connection method", selection: $useCode) {
+                        Text("Pairing link").tag(false)
+                        Text("Short code").tag(true)
+                    }.pickerStyle(.segmented).padding(.top, 6)
                     if useCode {
                         field("Node address", prompt: "node.example.net:7787", value: $host)
                             .keyboardType(.URL).accessibilityIdentifier("pair-address")
@@ -133,15 +132,8 @@ private struct PairView: View {
                     .buttonStyle(FilledButton(palette: palette))
                     .disabled(checking || model.busy || (useCode ? host.isEmpty || code.isEmpty : link.isEmpty))
                     .opacity((useCode ? host.isEmpty || code.isEmpty : link.isEmpty) ? 0.55 : 1)
-                    if DataScannerViewController.isSupported && !useCode {
-                        Button("Scan pairing code", systemImage: "qrcode.viewfinder") { scanning = true }
-                            .frame(minHeight: 44).disabled(model.busy || checking)
-                    }
-                    Button(useCode ? "Use a pairing link" : "Use a short code") {
-                        useCode.toggle()
-                        model.error = nil
-                    }
-                    .frame(minHeight: 44)
+                    Label("Keep both devices on the same Wi-Fi.", systemImage: "wifi")
+                        .foregroundStyle(.secondary).font(.footnote)
                 }
             }
             .frame(maxWidth: 490)
@@ -232,28 +224,24 @@ private struct ChatView: View {
     @State private var importing = false
     @FocusState private var writing: Bool
     @State private var review: ChatRow?
+    @AppStorage("showTimes") private var showTimes = true
+    @AppStorage("feedback") private var feedback = true
+    @Environment(\.accessibilityReduceMotion) private var quiet
 
     var body: some View {
         VStack(spacing: 0) {
-            header
             if !model.wakes.isEmpty { WakeStrip(model: model) }
-            Divider()
             ScrollViewReader { reader in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
-                        if model.rows.isEmpty {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("What can I help with?").font(.title2.bold())
-                                Text("Send a message or record a voice note.").foregroundStyle(palette.muted)
-                            }.padding(.vertical, 24)
-                        }
                         ForEach(model.rows) { row in
-                            message(row)
+                            turn(row)
+                                .transition(.opacity.combined(with: .offset(y: quiet ? 0 : 7)))
                         }
                         if model.thinking {
                             HStack(spacing: 8) {
                                 ProgressView()
-                                Text("Agent is working").foregroundStyle(palette.muted)
+                                Text(model.agentName + " is working").foregroundStyle(palette.muted)
                             }
                             .font(.footnote)
                         }
@@ -263,12 +251,45 @@ private struct ChatView: View {
                     .padding(18)
                     .frame(maxWidth: .infinity)
                 }
+                .overlay {
+                    if model.rows.isEmpty && !model.thinking {
+                        ScrollView {
+                            Welcome(title: model.agentName, subtitle: model.online ? "What would you like to do?" : "Reconnect to continue the conversation.")
+                            if model.online {
+                                ForEach(["Plan my day", "Catch me up", "Help me write"], id: \.self) { prompt in
+                                    Button { model.draft = prompt; writing = true } label: {
+                                        HStack { Text(prompt); Spacer(); Image(systemName: "arrow.up.left") }
+                                            .padding(.horizontal, 20).frame(minHeight: 50)
+                                            .background(palette.surface, in: Capsule())
+                                    }
+                                }.padding(.horizontal, 32)
+                            }
+                        }
+                    }
+                }
+                .animation(quiet ? nil : .easeOut(duration: 0.2), value: model.rows.last?.id)
                 .scrollDismissesKeyboard(.interactively)
                 .defaultScrollAnchor(.bottom)
                 .onChange(of: model.rows.last?.id) { _, _ in reader.scrollTo("end", anchor: .bottom) }
                 .onChange(of: model.rows.last?.text) { _, _ in reader.scrollTo("end", anchor: .bottom) }
             }
-            composer
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) { composer }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Library", systemImage: "square.grid.2x2") { showLibrary = true }.disabled(model.recording || call.active)
+            }
+            ToolbarItem(placement: .principal) { header }
+            ToolbarItem(placement: .topBarTrailing) {
+                if call.active {
+                    Button("End call", systemImage: "phone.down.fill", role: .destructive) { Task { await call.end() } }
+                } else if model.online {
+                    Button("Call", systemImage: "phone.fill") { Task { await call.begin(model) } }.disabled(model.recording)
+                } else {
+                    Button("Reconnect", systemImage: "arrow.clockwise") { Task { await model.connect() } }
+                }
+            }
         }
         .onOpenURL { url in
             if url.scheme == "agent", url.host == "compose" { writing = true }
@@ -277,12 +298,14 @@ private struct ChatView: View {
             do { model.file = try result.get() } catch { model.error = error.localizedDescription }
         }
         .sheet(isPresented: $showLibrary) { LibraryView(model: model, audio: model.library) }
-        .sensoryFeedback(.selection, trigger: model.recording)
+        .sensoryFeedback(.selection, trigger: model.recording) { _,_ in feedback }
+        .sensoryFeedback(.impact(weight: .light), trigger: model.rows.last?.id) { _,_ in feedback && model.rows.last?.kind == "user" }
         .sheet(item: $review) { row in
             let current = model.rows.first { $0.id == row.id }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Review approval").font(.title2.bold())
+                    Image(systemName: "checkmark.shield.fill").font(.largeTitle).foregroundStyle(palette.accent)
+                    Text("Review approval").font(.title.bold())
                     Text(row.metadata["summary"] as? String ?? row.text).font(.headline)
                     if let detail = row.metadata["details"] as? String, !detail.isEmpty {
                         Text(detail).textSelection(.enabled)
@@ -293,7 +316,7 @@ private struct ChatView: View {
                             .buttonStyle(FilledButton(palette: palette))
                         Button("Decline", role: .destructive) {
                             Task { if await model.decide(row, approve: false) { review = nil } }
-                        }.frame(minHeight: 44)
+                        }.frame(maxWidth: .infinity, minHeight: 44)
                     } else {
                         Text("This request is closed.").foregroundStyle(palette.muted)
                     }
@@ -308,38 +331,38 @@ private struct ChatView: View {
     }
 
     private var header: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Agent").font(.title3.bold()).accessibilityAddTraits(.isHeader)
-                Label(link.name + (model.online ? " · Connected" : " · Disconnected"),
-                      systemImage: model.online ? "link" : "link.badge.plus")
-                    .font(.caption).foregroundStyle(palette.muted)
-            }
-            Spacer()
-            if call.active {
-                Button(call.status + " · End", systemImage: "phone.down.fill", role: .destructive) {
-                    Task { await call.end() }
-                }.frame(minHeight: 44)
-            } else {
-                Button("Call Agent", systemImage: "phone") { Task { await call.begin(model) } }
-                    .labelStyle(.iconOnly).frame(width: 44, height: 44).disabled(!model.online || model.recording)
-            }
-            Button("Library", systemImage: "tray") { showLibrary = true }
-                .labelStyle(.iconOnly).frame(width: 44, height: 44).disabled(model.recording || call.active)
-            if !model.online {
-                Button("Reconnect") { Task { await model.connect() } }.frame(minHeight: 44)
-            }
+        VStack(spacing: 1) {
+            Text(model.agentName).font(.headline).lineLimit(1)
+            Text(call.active ? call.status : (model.online ? link.name : "Disconnected"))
+                .font(.caption2).foregroundStyle(palette.muted).lineLimit(1)
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 9)
+    }
+
+    private func turn(_ row: ChatRow) -> some View {
+        let i = model.rows.firstIndex { $0.id == row.id } ?? 0
+        let previous = i > 0 ? model.rows[i-1] : nil
+        let date = Date(timeIntervalSince1970: Double(row.createdAt)/1000)
+        let breakTime = previous.map { Double(row.createdAt) - Double($0.createdAt) > 300000 } ?? true
+        return VStack(alignment: .leading, spacing: 10) {
+            if breakTime && showTimes && row.createdAt > 10000 {
+                Text(date.formatted(date: Calendar.current.isDateInToday(date) ? .omitted : .abbreviated, time: .shortened))
+                    .font(.caption.weight(.medium)).foregroundStyle(palette.muted).frame(maxWidth: .infinity)
+            }
+            if row.kind == "agent" && (previous?.kind != row.kind || breakTime) {
+                HStack { Mark(size: 27); Text(model.agentName).font(.subheadline.bold()) }
+            }
+            message(row)
+        }
     }
 
     @ViewBuilder private func message(_ row: ChatRow) -> some View {
         if row.kind == "user" {
             Text(row.text)
                 .textSelection(.enabled)
-                .padding(12)
-                .background(palette.accentSurface, in: RoundedRectangle(cornerRadius: 16))
+                .padding(.vertical, 11).padding(.horizontal, 17)
+                .foregroundStyle(palette.onAccent)
+                .background(palette.accent, in: UnevenRoundedRectangle(topLeadingRadius: 23, bottomLeadingRadius: 23, bottomTrailingRadius: 7, topTrailingRadius: 23))
+                .padding(.leading, 38)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         } else if row.kind == "media" {
             MediaCard(model: model, row: row)
@@ -351,18 +374,18 @@ private struct ChatView: View {
             DisclosureGroup("Transcript") { Text(row.text).textSelection(.enabled) }
         } else if row.kind == "approval" {
             VStack(alignment: .leading, spacing: 8) {
-                Label("Approval", systemImage: "checkmark.shield").font(.subheadline.weight(.semibold))
+                Label("Approval", systemImage: "checkmark.shield.fill").font(.subheadline.weight(.semibold)).foregroundStyle(palette.colorForReview)
                 Text(row.metadata["summary"] as? String ?? row.text)
                 if row.isPendingApproval {
-                    Button("Review request") { model.error = nil; review = row }.frame(minHeight: 44)
+                    Button("Review request") { model.error = nil; review = row }.buttonStyle(FilledButton(palette: palette))
                 } else {
                     Text(row.metadata["decision"] as? String == "approve" ? "Approved" : "Declined")
                         .foregroundStyle(palette.muted).font(.footnote)
                 }
             }
-            .padding(14)
+            .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(palette.quiet, in: RoundedRectangle(cornerRadius: 16))
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: 26))
         } else {
             MessageContent(message: row.text, palette: palette) { text in
                 Task { await model.send(text) }
@@ -384,7 +407,7 @@ private struct ChatView: View {
                     Button("Remove") { model.file = nil }.frame(minHeight: 44)
                 }.disabled(model.busy)
             }
-            if model.audio != nil && !call.active {
+            if model.audio != nil && !call.active && !model.recording {
                 HStack {
                     Label(model.recording ? "Recording…" : "Voice note ready", systemImage: "waveform")
                     Spacer()
@@ -397,21 +420,27 @@ private struct ChatView: View {
             HStack(alignment: .bottom, spacing: 8) {
                 Button("Attach file", systemImage: "plus") { importing = true }
                     .labelStyle(.iconOnly).frame(width: 44, height: 44).disabled(model.busy || model.recording)
+                if model.recording {
+                    SoundMeter(model: model)
+                } else {
+                TextField("Message", text: $model.draft, prompt: Text("Message " + model.agentName).foregroundStyle(palette.muted), axis: .vertical)
+                    .lineLimit(1...5)
+                    .padding(11).frame(minHeight: 44)
+                    .focused($writing).accessibilityIdentifier("chat-input")
+                    .disabled(model.busy)
+                    .onChange(of: model.draft) { _, _ in model.draftChanged() }
+                }
+                if (model.draft.isEmpty && model.audio == nil && model.file == nil) || model.recording {
                 Button {
                     Task { await model.toggleRecording() }
                 } label: {
-                    Image(systemName: model.recording ? "stop.circle.fill" : "mic")
+                    Image(systemName: model.recording ? "stop.circle.fill" : "mic.fill")
                         .font(.title3).frame(width: 44, height: 44)
                 }
                 .accessibilityLabel(model.recording ? "Stop recording" : "Record voice note")
                 .disabled(call.active || model.busy || (model.audio != nil && !model.recording))
-                TextField("Message", text: $model.draft, prompt: Text("Message").foregroundStyle(palette.muted), axis: .vertical)
-                    .lineLimit(1...5)
-                    .padding(11).frame(minHeight: 44)
-                    .background(palette.surface, in: RoundedRectangle(cornerRadius: 15))
-                    .focused($writing).accessibilityIdentifier("chat-input")
-                    .disabled(model.busy)
-                    .onChange(of: model.draft) { _, _ in model.draftChanged() }
+                }
+                if !model.recording && (!model.draft.isEmpty || model.audio != nil || model.file != nil) {
                 Button {
                     writing = false
                     Task { await model.send() }
@@ -421,25 +450,25 @@ private struct ChatView: View {
                 }
                 .accessibilityLabel("Send message")
                 .disabled(!model.canSend)
-                .opacity(model.canSend ? 1 : 0.42)
+                    .opacity(model.canSend ? 1 : 0.45)
+                }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
+        .padding(8)
         .frame(maxWidth: 660)
-        .frame(maxWidth: .infinity)
-
         .modifier(GlassComposer())
+        .padding(.horizontal, 14).padding(.bottom, 6)
+        .animation(quiet ? nil : .snappy, value: model.recording)
     }
 }
 
 private struct GlassComposer: ViewModifier {
     func body(content: Content) -> some View {
         #if compiler(>=6.2)
-        if #available(iOS 26, *) { content.glassEffect(.regular, in: .rect(cornerRadius: 26)) }
-        else { content.background(.bar) }
+        if #available(iOS 26, *) { content.glassEffect(.regular, in: .rect(cornerRadius: 31)) }
+        else { content.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 31)) }
         #else
-        content.background(.bar)
+        content.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 31))
         #endif
     }
 }
