@@ -1,0 +1,89 @@
+import Foundation
+
+public struct PairOffer {
+    public let addresses: [URL]
+    public let code: String
+    public let fingerprint: String?
+
+    public init(link: String) throws {
+        guard let parts = URLComponents(string: link.trimmingCharacters(in: .whitespacesAndNewlines)),
+              parts.scheme?.lowercased() == "agent", parts.host?.lowercased() == "pair" else {
+            throw WireError.invalidOffer
+        }
+        let query = parts.queryItems ?? []
+        func field(_ name: String) -> String? { query.first { $0.name == name }?.value }
+        let addresses = (field("u") ?? "").split(separator: ",").compactMap { Self.address(String($0)) }
+        guard field("v") ?? "1" == "1", let code = Self.shortCode(field("c") ?? ""),
+              let fingerprint = field("fp"), !addresses.isEmpty,
+              fingerprint.range(of: "^[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil else {
+            throw WireError.invalidOffer
+        }
+        self.addresses = addresses
+        self.code = code
+        self.fingerprint = fingerprint
+    }
+
+    public init(address: String, code: String) throws {
+        guard let address = Self.address(address), let code = Self.shortCode(code) else {
+            throw WireError.invalidOffer
+        }
+        addresses = [address]
+        self.code = code
+        fingerprint = nil
+    }
+
+    private static func address(_ raw: String) -> URL? {
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let absolute = value.contains("://") ? value : "https://" + value
+        guard var parts = URLComponents(string: absolute), parts.scheme?.lowercased() == "https",
+              let host = parts.host, !host.isEmpty, parts.user == nil, parts.password == nil,
+              parts.query == nil, parts.fragment == nil, ["", "/"].contains(parts.path) else { return nil }
+        parts.port = parts.port ?? 7787
+        guard let port = parts.port, (1...65535).contains(port) else { return nil }
+        parts.path = ""
+        return parts.url
+    }
+
+    private static func shortCode(_ raw: String) -> String? {
+        let value = raw.uppercased().filter { !$0.isWhitespace && $0 != "-" }
+        return value.count == 8 && value.allSatisfy { "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".contains($0) } ? value : nil
+    }
+}
+
+public enum WireError: LocalizedError {
+    case invalidOffer, disconnected, invalidResponse, rejected(String), credentialStore
+    public var errorDescription: String? {
+        switch self {
+        case .invalidOffer: return "Enter a valid pairing link or a node address and eight-character code."
+        case .disconnected: return "The connection closed. Reconnect and check the conversation before sending again."
+        case .invalidResponse: return "The node returned an unexpected response."
+        case .rejected(let text): return text
+        case .credentialStore: return "The iPhone could not save the pairing in Keychain."
+        }
+    }
+}
+
+public struct ChatRow: Decodable, Identifiable {
+    public let id: String
+    public let kind: String
+    public let text: String
+    public let createdAt: Int64
+    public let meta: String?
+
+    public var metadata: [String: Any] {
+        guard let meta, let result = try? JSONSerialization.jsonObject(with: Data(meta.utf8)) as? [String: Any] else { return [:] }
+        return result
+    }
+    public var belongsToMain: Bool { ["", "main"].contains(metadata["chat"] as? String ?? "") }
+    public var isPendingApproval: Bool {
+        kind == "approval" && !["approve", "decline"].contains(metadata["decision"] as? String ?? "")
+    }
+
+    public init(id: String, kind: String, text: String, createdAt: Int64, meta: String? = nil) {
+        self.id = id
+        self.kind = kind
+        self.text = text
+        self.createdAt = createdAt
+        self.meta = meta
+    }
+}

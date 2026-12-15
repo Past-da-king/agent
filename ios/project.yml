@@ -1,0 +1,49 @@
+name: Agent
+options:
+  deploymentTarget:
+    iOS: "17.0"
+packages:
+  AgentProtocol:
+    path: .
+targets:
+  Agent:
+    type: application
+    platform: iOS
+    sources: [App]
+    dependencies:
+      - package: AgentProtocol
+    info:
+      path: App/Info.plist
+      properties:
+        UILaunchScreen: {}
+        NSMicrophoneUsageDescription: Record voice notes to send to your Agent node.
+        NSLocalNetworkUsageDescription: Connect to your paired Agent node.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.past9.agent.ios.pair
+            CFBundleURLSchemes: [agent]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.past9.agent.ios
+        SWIFT_VERSION: "5.0"
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1"
+  AgentUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: Agent
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.past9.agent.ios.uitests
+        SWIFT_VERSION: "5.0"
+schemes:
+  Agent:
+    build:
+      targets:
+        Agent: all
+        AgentUITests: [test]
+    test:
+      targets: [AgentUITests]
