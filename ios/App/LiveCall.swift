@@ -45,7 +45,7 @@ final class LiveCall: NSObject, ObservableObject, CXProviderDelegate {
         do {
             guard await AVAudioApplication.requestRecordPermission() else { throw WireError.rejected("Allow microphone access in Settings.") }
             guard active, current == id else { return }
-            let start = CXStartCallAction(call: current, handle: CXHandle(type: .generic, value: "Agent"))
+            let start = CXStartCallAction(call: current, handle: CXHandle(type: .generic, value: model.agentName))
             try await controller.request(CXTransaction(action: start))
         } catch { failure(error) }
     }

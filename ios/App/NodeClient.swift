@@ -160,9 +160,9 @@ final class NodeClient {
 
     private static func facts() -> [String: Any] {
         let screen = UIScreen.main.bounds
-        return ["name": "iPhone", "kind": "phone", "platform": "ios", "appVersion": "0.1.0",
+        return ["name": "iPhone", "kind": "phone", "platform": "ios", "appVersion": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.1",
                 "screen": ["width": Int(screen.width), "height": Int(screen.height)],
-                "canOpenLinks": false, "canReceiveFiles": true, "fingerprint": "", "urls": [String]()]
+                "canOpenLinks": false, "canReceiveFiles": true, "canShowMedia": true, "fingerprint": "", "urls": [String]()]
     }
 
     func connect(_ link: Link) async throws {

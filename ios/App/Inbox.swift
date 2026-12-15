@@ -7,11 +7,15 @@ actor Inbox {
     static let directory = URL.documentsDirectory.appending(path: "Received", directoryHint: .isDirectory)
     static var files: [URL] {
         let fm = FileManager.default
-        return ((try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? [])
-            .flatMap { (try? fm.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? [] }
+        return ((try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? [])
+            .flatMap { url -> [URL] in
+                if url.hasDirectoryPath { return (try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? [] }
+                return [url]
+            }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     }
     private struct Transfer: Codable {
         let name, hash: String
+        var savedName: String? = nil
         let size, total: Int
         var next = 0, bytes = 0
     }
@@ -23,7 +27,7 @@ actor Inbox {
               data.count <= 1048576 else { throw WireError.invalidResponse }
         let fm = FileManager.default
         let key = SHA256.hash(data: Data(id.utf8)).map { String(format: "%02x", $0) }.joined()
-        let folder = Self.directory.appending(path: key, directoryHint: .isDirectory)
+        let folder = URL.applicationSupportDirectory.appending(path: "Transfers/" + key, directoryHint: .isDirectory)
         let state = folder.appending(path: ".state")
         let part = folder.appending(path: ".partial")
         var transfer: Transfer
@@ -40,8 +44,11 @@ actor Inbox {
             try Data().write(to: part)
             try JSONEncoder().encode(transfer).write(to: state, options: .atomic)
         }
-        let output = folder.appendingPathComponent(transfer.name)
-        if fm.fileExists(atPath: output.path) { return ["status": "received", "bytes": transfer.size, "path": output.path] }
+        if let saved = transfer.savedName {
+            let output = Self.directory.appendingPathComponent(saved)
+            guard fm.fileExists(atPath: output.path) else { throw WireError.rejected("The received file was moved.") }
+            return ["status": "received", "bytes": transfer.size, "path": output.path, "sha256": transfer.hash]
+        }
         if transfer.next == index {
             guard index < transfer.total, transfer.bytes + data.count <= transfer.size else { throw WireError.invalidResponse }
             let file = try FileHandle(forWritingTo: part)
@@ -59,8 +66,17 @@ actor Inbox {
                 guard transfer.bytes == transfer.size, digest.finalize().map({ String(format: "%02x", $0) }).joined() == transfer.hash else {
                     throw WireError.rejected("The received file did not match its checksum.")
                 }
+                try fm.createDirectory(at: Self.directory, withIntermediateDirectories: true)
+                var output = Self.directory.appendingPathComponent(transfer.name)
+                if fm.fileExists(atPath: output.path) {
+                    let suffix = output.pathExtension
+                    output = Self.directory.appendingPathComponent(String(key.prefix(10)) + "-" + transfer.name)
+                    guard suffix == output.pathExtension else { throw WireError.invalidResponse }
+                }
                 try fm.moveItem(at: part, to: output)
-                return ["status": "received", "bytes": transfer.size, "path": output.path]
+                transfer.savedName = output.lastPathComponent
+                try JSONEncoder().encode(transfer).write(to: state, options: .atomic)
+                return ["status": "received", "bytes": transfer.size, "path": output.path, "sha256": transfer.hash]
             }
             try JSONEncoder().encode(transfer).write(to: state, options: .atomic)
         }

@@ -1,5 +1,7 @@
 import AgentProtocol
 import AVFoundation
+import UIKit
+import CryptoKit
 import UniformTypeIdentifiers
 import Foundation
 
@@ -20,6 +22,13 @@ final class ChatModel: ObservableObject {
     @Published var received = Inbox.files
     private var schedule: Task<Void, Never>?
     func request(_ name: String, _ args: [Any]) async throws -> Any {
+        #if DEBUG
+        if fixture, name == "media.fetch", let ask = args.first as? [String: Any],
+           let token = ask["token"] as? String, let data = UIImage(named: "AgentMark")?.pngData() {
+            return ["chat": "main", "token": token, "mime": "image/png", "size": data.count,
+                    "offset": 0, "length": data.count, "bytes": ["$b64": data.base64EncodedString()]] as [String: Any]
+        }
+        #endif
         guard let client, online else { throw WireError.disconnected }
         return try await client.call(name, args)
     }
@@ -97,6 +106,27 @@ final class ChatModel: ObservableObject {
 
     func start() async {
         if fixture { agentName = "Iris" }
+        #if DEBUG
+        if fixture && ProcessInfo.processInfo.arguments.contains("--preview-media") {
+            link = Link(address: URL(string: "https://node.example")!, fingerprint: "", pass: "", name: "MacBook Air")
+            online = true
+            let token = String(repeating: "a", count: 32)
+            rows = [
+                ChatRow(id: "media-request", kind: "user", text: "Show me the new icon.", createdAt: 1),
+                ChatRow(id: "media", kind: "media", text: "Agent for iPhone", createdAt: 2,
+                        meta: #"{"kind":"image","src":"agent-media://f/\#(token)"}"#)
+            ]
+            if let data = UIImage(named: "AgentMark")?.pngData() {
+                let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+                do {
+                    let result = try await Inbox.shared.receive(["name":"Agent.png", "size":data.count, "total":1,
+                        "transferId":"sample-icon", "index":0, "sha256":hash, "dataBase64":data.base64EncodedString()])
+                    if result["status"] as? String == "received" { received = Inbox.files }
+                } catch { self.error = error.localizedDescription }
+            }
+            return
+        }
+        #endif
         if fixture && ProcessInfo.processInfo.arguments.contains("--preview-empty") {
             link = Link(address: URL(string: "https://node.example")!, fingerprint: "", pass: "", name: "MacBook Air")
             online = true

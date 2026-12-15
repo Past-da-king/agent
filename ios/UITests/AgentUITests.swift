@@ -9,11 +9,11 @@ final class AgentUITests: XCTestCase {
         app.launchEnvironment["FIXTURE_LINK"] = "agent://pair?v=1&u=https://node.example:7787&c=aBcd-E_FghiJklMnoPqr2w&fp=" + pin
         app.launchEnvironment["FIXTURE_TEXT"] = "Check the link"
         app.launch()
-        XCTAssertTrue(app.staticTexts["Link your Agent"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Meet Agent"].waitForExistence(timeout: 5))
         screenshot("01-pairing")
-        app.buttons["Short code"].firstMatch.tap()
+        app.segmentedControls.buttons["Short code"].firstMatch.tap()
         screenshot("08-manual")
-        app.buttons["Pairing link"].firstMatch.tap()
+        app.segmentedControls.buttons["Pairing link"].firstMatch.tap()
 
         app.buttons["Link device"].tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Demo node")).firstMatch.waitForExistence(timeout: 5))
@@ -34,8 +34,8 @@ final class AgentUITests: XCTestCase {
         app.buttons["About"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["About"].waitForExistence(timeout: 8))
         screenshot("10-about")
-        app.navigationBars.buttons.firstMatch.tap()
-        app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
         app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["Record voice note"].waitForExistence(timeout: 5))
         app.terminate()
@@ -66,6 +66,18 @@ final class AgentUITests: XCTestCase {
         screenshot("07-chart")
         app.buttons["Copy"].tap()
         XCTAssertTrue(app.buttons["Copied"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testMediaAndReceivedFile() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-fixture", "--preview-media"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Enlarge image"].waitForExistence(timeout: 12))
+        screenshot("12-image")
+        app.buttons["Library"].tap()
+        XCTAssertTrue(app.buttons["Agent.png"].firstMatch.waitForExistence(timeout: 10))
+        screenshot("13-received")
     }
 
     private func screenshot(_ name: String) {

@@ -131,6 +131,8 @@ private struct Component: View {
                 }
             case "BarChart", "LineChart", "PieChart":
                 ChartCard(kind: name, arguments: arguments)
+            case "Video", "Audio":
+                InlineMedia(source: argument(arguments, 0).string, caption: argument(arguments, 1).string, kind: name.lowercased())
             case "ImageBlock", "Image":
                 picture(argument(arguments, name == "Image" ? 1 : 0).string,
                         alt: argument(arguments, name == "Image" ? 0 : 1).string)
@@ -207,7 +209,9 @@ private struct Component: View {
     }
 
     @ViewBuilder private func picture(_ address: String, alt: String) -> some View {
-        if let url = webURL(address) {
+        if address.hasPrefix("agent-media://") {
+            InlineMedia(source: address, caption: alt, kind: "image")
+        } else if let url = webURL(address) {
             AsyncImage(url: url) { phase in
                 switch phase {
                 case let .success(image): image.resizable().scaledToFit().accessibilityLabel(alt)
