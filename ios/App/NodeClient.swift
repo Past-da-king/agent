@@ -58,7 +58,8 @@ private final class NodeTrust: NSObject, URLSessionTaskDelegate {
         guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
               challenge.protectionSpace.host.caseInsensitiveCompare(host) == .orderedSame,
               let trust = challenge.protectionSpace.serverTrust,
-              let leaf = SecTrustCopyCertificateChain(trust)?.first as? SecCertificate else {
+              let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
+              let leaf = chain.first else {
             completion(.cancelAuthenticationChallenge, nil)
             return
         }
