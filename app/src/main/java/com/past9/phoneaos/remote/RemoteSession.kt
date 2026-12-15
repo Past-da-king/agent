@@ -629,6 +629,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         if (queued == null && takeId != null) runCatching { com.past9.phoneaos.voice.Takes.of(app).submit(takeId, chat) }
         var attachments = JSONArray()
         var uploadedTo: String? = null
+        var audioSocket: Any? = null
         // The same pictures and files go up once per brain, however many times the send has to be tried.
         val uploadKey = (images + files).joinToString("|")
         SendFlow(
@@ -638,8 +639,14 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
                 if ((images.isNotEmpty() || files.isNotEmpty()) && uploadedTo != here) {
                     attachments = uploadEvery(images, files); uploadedTo = here
                 }
+                val socket = rpc
+                if (takeId != null && socket != null && audioSocket !== socket) {
+                    com.past9.phoneaos.voice.Takes.ensureOn(app, this, takeId, chat)
+                    if (rpc === socket) audioSocket = socket
+                }
             },
             attempt = { fresh ->
+                if (takeId != null && (audioSocket == null || audioSocket !== rpc)) throw RpcException(SendFlow.NOT_HANDED_OVER)
                 val body = JSONObject().put("sendId", sendId).put("sentAt", sentAt).put("fresh", fresh).put("text", words).put("attachments", attachments)
                 if (chat != null) body.put("chat", chat)
                 if (replyIn != null) body.put("replyIn", replyIn)
@@ -648,7 +655,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
             },
             socketOpen = { rpc?.isOpen == true },
             leave = ::leaveUnanswering,
-            legacy = { handOver(words, attachments, chat, replyIn) },
+            legacy = { takeId == null && handOver(words, attachments, chat, replyIn) },
         ).run()
         sayWhoIsStandingIn()
     }

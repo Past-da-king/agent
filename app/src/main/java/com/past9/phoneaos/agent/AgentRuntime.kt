@@ -627,10 +627,9 @@ class AgentRuntime(
         val clean = com.past9.phoneaos.remote.Outgoing.words(text, images, files) ?: if (voiceMessage && dictation != null) "" else return
         // A question card is waiting and the user typed instead of tapping: the typed words ARE the answer.
         // Before, the message queued behind the open question and nothing happened.
-        if (fromCall == null && !quiet && images.isEmpty() && files.isEmpty() && mainQuestions.isNotEmpty()) {
+        if (fromCall == null && !quiet && dictation == null && images.isEmpty() && files.isEmpty() && mainQuestions.isNotEmpty()) {
             val id = mainQuestions.maxOrNull()
             if (id != null) {
-                dictation?.let { com.past9.phoneaos.voice.Takes.of(context).discard(it) }
                 val m = JSONObject().put("own", true).apply { if (voiceMessage && dictation != null) put("voice", com.past9.phoneaos.voice.VoiceMessage.voiceMeta(dictation)) }
                 scope.launch { db.chat().insert(ChatItem(kind = "user", text = clean, meta = m.toString())) }
                 answer(id, clean)
@@ -665,14 +664,16 @@ class AgentRuntime(
             val got = takes.settled(dictation)
             if (got != null) {
                 clean = got.text
+                dictNote = got.note?.let { "\n\n($it)" }.orEmpty()
                 if (!got.clean) {
-                    dictNote = "\n\n(" + com.past9.phoneaos.voice.TakeFlow.FAILED_NOTE + ")"
                     db.chat().get(dictRow)?.let { row -> val m = JSONObject(row.meta); m.optJSONObject("dictation")?.put("state", "failed"); db.chat().update(row.copy(meta = m.toString())) }
                 }
             }
         }
         // Photos or files with no words: the chat keeps his message empty. Only the model gets a note to go on.
-        val heard = com.past9.phoneaos.remote.Outgoing.forModel(clean) + dictNote
+        val recording = dictation?.let { com.past9.phoneaos.voice.Dictations.of(context).get(it) }
+        val audio = recording?.audio?.let { "\n\nAttached audio (${recording.durationMs / 1000.0} s) at ${it.absolutePath}" }.orEmpty()
+        val heard = com.past9.phoneaos.remote.Outgoing.forModel(clean) + dictNote + audio
         val origin = if (fromCall != null) { db.chat().insert(ChatItem(kind = "activity", text = "On it: $fromCall", meta = JSONObject().put("tool", "call").toString())); null }
         else if (quiet) null // a button tap: the agent hears it, the chat shows nothing as the user's
         else if (dictRow > 0) dictRow

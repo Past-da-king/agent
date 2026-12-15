@@ -66,14 +66,6 @@ class TakeQueue(private val dir: File) {
         return next
     }
 
-    /** Finished takes lose their audio at once; their small record stays a day for the marker, then goes. */
-    @Synchronized fun tidy(now: Long = System.currentTimeMillis(), keepMs: Long = 24 * 3_600_000L) {
-        for (t in all()) {
-            if (t.state == "done" || t.state == "handed") pcmFile(t.id).delete()
-            if ((t.state == "done" || t.state == "failed") && now - t.acceptedAt > keepMs) { json(t.id).delete(); pcmFile(t.id).delete() }
-        }
-    }
-
     @Synchronized fun drop(id: String) { json(id).delete(); pcmFile(id).delete() }
 
     private fun save(t: Take) {
@@ -125,19 +117,26 @@ class TakeFlow(private val queue: TakeQueue, private val scope: CoroutineScope, 
     /** Writes [pcm] down as a take. False when it was there already (nothing happens twice). */
     fun enqueue(id: String, chat: String?, live: String, pcm: ByteArray): Boolean = queue.add(id, chat, live, pcm, now()).also { publish() }
 
+    fun audio(id: String): ByteArray? = queue.pcm(id)
+
     /** The take is on its way to whoever finishes it. [chat] is where the message went. Safe to call again. */
     @Synchronized fun submit(id: String, chat: String? = null) {
         if (chat != null) queue.update(id) { it.copy(chat = chat) }
         if (running[id]?.isActive == true) return
         val t = queue.get(id) ?: return
-        if (t.state == "done" || t.state == "handed") return
+        if (t.state == "done" || t.state == "handed" || t.state == "failed") return
         running[id] = scope.launch { run(id) }
     }
 
     /** At start and whenever a link comes up: every take that was waiting or running carries on. */
     fun resume() {
-        for (t in queue.all()) if (t.state == "queued" || t.state == "running") submit(t.id)
-        queue.tidy(now()); publish()
+        for (t in queue.all()) {
+            if (t.state == "failed" && env.linked() && queue.pcm(t.id) != null) {
+                queue.update(t.id) { it.copy(state = "queued", attempts = 0) }
+            }
+            if (t.state != "done" && t.state != "handed") submit(t.id)
+        }
+        publish()
     }
 
     /** His Retry under a message that was not refined. */
@@ -166,7 +165,7 @@ class TakeFlow(private val queue: TakeQueue, private val scope: CoroutineScope, 
     }
 
     private fun done(t: Take): TakeText? = when (t.state) {
-        "done" -> TakeText(t.id, t.text.ifBlank { t.live }, true, null)
+        "done" -> TakeText(t.id, t.text.ifBlank { t.live }, true, "transcript from full audio")
         "failed" -> TakeText(t.id, t.live, false, FAILED_NOTE)
         else -> null
     }
@@ -190,7 +189,7 @@ class TakeFlow(private val queue: TakeQueue, private val scope: CoroutineScope, 
             take = queue.update(id) { it.copy(state = "done", text = text.trim()) } ?: return
             publish()
             env.replaceHere(take, take.text)
-            release(id, TakeText(id, take.text, true, null))
+            release(id, TakeText(id, take.text, true, "transcript from full audio"))
         } catch (e: kotlinx.coroutines.CancellationException) { throw e
         } catch (e: Exception) {
             if (take.attempts < MAX_ATTEMPTS) { queue.update(id) { it.copy(state = "queued", error = e.message.orEmpty()) }; publish(); delay(RETRY_MS[minOf(take.attempts - 1, RETRY_MS.size - 1)]); run(id) }
