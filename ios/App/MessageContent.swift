@@ -126,6 +126,26 @@ private struct Component: View {
                         }
                     }
                 }
+            case "BarChart", "LineChart", "PieChart":
+                ChartCard(kind: name, arguments: arguments)
+            case "ImageBlock", "Image":
+                picture(argument(arguments, name == "Image" ? 1 : 0).string,
+                        alt: argument(arguments, name == "Image" ? 0 : 1).string)
+            case "Product":
+                product(arguments)
+            case "Icon":
+                Image(systemName: icon(for: argument(arguments, 0).string)).accessibilityLabel(argument(arguments, 0).string)
+            case "TagBlock":
+                ScrollView(.horizontal) { HStack { ForEach(Array(argument(arguments, 0).items.enumerated()), id: \.offset) { _, tag in
+                    Component(value: tag, palette: palette, send: send)
+                } } }
+            case "Tag":
+                Text(argument(arguments, 0).string).font(.caption.bold()).padding(8).background(palette.accentSurface, in: Capsule())
+            case "FollowUpBlock":
+                children(argument(arguments, 0).items)
+            case "FollowUpItem":
+                Button(argument(arguments, 0).string) { send(argument(arguments, 0).string) }
+                    .buttonStyle(.bordered).controlSize(.large)
             case "Table":
                 table(argument(arguments, 0).items)
             case "Buttons":
@@ -179,6 +199,36 @@ private struct Component: View {
                 if let url = webURL(item["url"].string), !item["title"].string.isEmpty {
                     LinkLabel(title: item["title"].string, action: { openURL(url) })
                 }
+            }
+        }
+    }
+
+    @ViewBuilder private func picture(_ address: String, alt: String) -> some View {
+        if let url = webURL(address) {
+            AsyncImage(url: url) { phase in
+                switch phase {
+                case let .success(image): image.resizable().scaledToFit().accessibilityLabel(alt)
+                case .failure: Label(alt, systemImage: "photo")
+                default: ProgressView().frame(maxWidth: .infinity, minHeight: 100)
+                }
+            }.frame(maxHeight: 320).clipShape(RoundedRectangle(cornerRadius: 16))
+        } else if !alt.isEmpty { Text(alt) }
+    }
+
+    private func product(_ fields: [OpenValue]) -> some View {
+        let name = argument(fields, 1).string
+        return VStack(alignment: .leading, spacing: 8) {
+            picture(argument(fields, 0).string, alt: name)
+            secondary(argument(fields, 7).string)
+            secondary(argument(fields, 5).string)
+            Text(name).font(.headline)
+            if !argument(fields, 3).string.isEmpty {
+                Label(argument(fields, 3).string + " (" + argument(fields, 4).string + ")", systemImage: "star.fill").font(.caption)
+            }
+            Text(argument(fields, 2).string).font(.title2.bold()).monospacedDigit()
+            Text(argument(fields, 6).string).strikethrough().foregroundStyle(.secondary)
+            if fields.count > 8 {
+                Component(value: fields[8], palette: palette) { send($0 + " · " + name) }
             }
         }
     }

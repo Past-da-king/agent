@@ -80,11 +80,19 @@ struct LibraryView: View {
     @ObservedObject var model: ChatModel
     @ObservedObject var audio: AudioLibrary
     @Environment(\.dismiss) var dismiss
+    @State private var shared: [URL] = []
     @State private var problem: String?
     var body: some View {
         NavigationStack {
             List {
                 if let problem { Text(problem).foregroundStyle(.red) }
+                if !shared.isEmpty {
+                    Section("Shared with Agent") {
+                        ForEach(shared, id: \.self) { url in
+                            Button(url.lastPathComponent, systemImage: "paperclip") { model.file = url; dismiss() }
+                        }
+                    }
+                }
                 Section("On this iPhone") {
                     if audio.clips.isEmpty { Text("Voice notes you record will appear here.").foregroundStyle(.secondary) }
                     ForEach(audio.clips, id: \.self) { clip in
@@ -98,16 +106,31 @@ struct LibraryView: View {
                         }
                     }
                 }
+                if !model.received.isEmpty {
+                    Section("Received files") {
+                        ForEach(model.received, id: \.self) { url in ShareLink(item: url) { Label(url.lastPathComponent, systemImage: "doc") } }
+                    }
+                }
                 Section("Connection") {
+                    NavigationLink("Linked devices") { NodeList(model: model, method: "devices.list").navigationTitle("Devices") }
+                    NavigationLink("Profiles") { NodeList(model: model, method: "profiles.list").navigationTitle("Profiles") }
+                    NavigationLink("Insert a Vault reference") { VaultPicker(model: model) }
                     Text(model.link?.name ?? "Offline")
                     Button("Enable notifications", systemImage: "bell") {
                         Task { do { try await Alerts.enable() } catch { problem = error.localizedDescription } }
                     }
                 }
             }
-            .navigationTitle("Recordings")
+            .navigationTitle("Library")
             .toolbar { Button("Done") { dismiss() } }
-            .onAppear { audio.reload() }
+            .onAppear {
+                audio.reload()
+                let fm = FileManager.default
+                if let root = SharedInbox.directory {
+                    shared = ((try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [])
+                        .flatMap { (try? fm.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)) ?? [] }
+                }
+            }
         }
     }
 }

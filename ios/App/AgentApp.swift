@@ -12,7 +12,10 @@ struct AgentApp: App {
         WindowGroup {
             RootView(model: model)
                 .task { await model.start() }
+                .onReceive(NotificationCenter.default.publisher(for: .init("composeIntent"))) { _ in model.consumeDraft() }
+                .task(id: model.thinking) { await WorkingActivity.update(model.thinking) }
                 .onChange(of: phase) { _, value in
+                    if value == .active { model.consumeDraft() }
                     if value == .active && !model.online && !model.busy && model.link != nil { Task { await model.connect() } }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .init("pushReady"))) { _ in Task { await model.registerPush() } }
@@ -196,6 +199,7 @@ private struct ChatView: View {
     @ObservedObject var model: ChatModel
     let link: Link
     let palette: Palette
+    @StateObject private var call = LiveCall()
     @State private var showLibrary = false
     @State private var importing = false
     @FocusState private var writing: Bool
@@ -204,6 +208,7 @@ private struct ChatView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
+            if !model.wakes.isEmpty { WakeStrip(model: model) }
             Divider()
             ScrollViewReader { reader in
                 ScrollView {
@@ -236,6 +241,9 @@ private struct ChatView: View {
                 .onChange(of: model.rows.last?.text) { _, _ in reader.scrollTo("end", anchor: .bottom) }
             }
             composer
+        }
+        .onOpenURL { url in
+            if url.scheme == "agent", url.host == "compose" { writing = true }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { result in
             do { model.file = try result.get() } catch { model.error = error.localizedDescription }
@@ -280,8 +288,16 @@ private struct ChatView: View {
                     .font(.caption).foregroundStyle(palette.muted)
             }
             Spacer()
-            Button("Recordings", systemImage: "waveform") { showLibrary = true }
-                .labelStyle(.iconOnly).frame(width: 44, height: 44).disabled(model.recording)
+            if call.active {
+                Button(call.status + " · End", systemImage: "phone.down.fill", role: .destructive) {
+                    Task { await call.end() }
+                }.frame(minHeight: 44)
+            } else {
+                Button("Call Agent", systemImage: "phone") { Task { await call.begin(model) } }
+                    .labelStyle(.iconOnly).frame(width: 44, height: 44).disabled(!model.online || model.recording)
+            }
+            Button("Library", systemImage: "tray") { showLibrary = true }
+                .labelStyle(.iconOnly).frame(width: 44, height: 44).disabled(model.recording || call.active)
             if !model.online {
                 Button("Reconnect") { Task { await model.connect() } }.frame(minHeight: 44)
             }
@@ -327,6 +343,10 @@ private struct ChatView: View {
     private var composer: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let error = model.error { Text(error).foregroundStyle(palette.danger).font(.footnote) }
+            if let ref = model.vaultRef {
+                Button(ref, systemImage: "key.fill") { model.vaultRef = nil }
+                    .buttonStyle(.bordered).accessibilityHint("Remove this Vault reference")
+            }
             if let file = model.file {
                 HStack {
                     Label(file.lastPathComponent, systemImage: "doc").lineLimit(1)
@@ -354,7 +374,7 @@ private struct ChatView: View {
                         .font(.title3).frame(width: 44, height: 44)
                 }
                 .accessibilityLabel(model.recording ? "Stop recording" : "Record voice note")
-                .disabled(model.busy || (model.audio != nil && !model.recording))
+                .disabled(call.active || model.busy || (model.audio != nil && !model.recording))
                 TextField("Message", text: $model.draft, axis: .vertical)
                     .lineLimit(1...5)
                     .padding(11).frame(minHeight: 44)
@@ -379,6 +399,18 @@ private struct ChatView: View {
         .padding(.vertical, 9)
         .frame(maxWidth: 660)
         .frame(maxWidth: .infinity)
-        .background(.bar)
+
+        .modifier(GlassComposer())
+    }
+}
+
+private struct GlassComposer: ViewModifier {
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26, *) { content.glassEffect(.regular, in: .rect(cornerRadius: 26)) }
+        else { content.background(.bar) }
+        #else
+        content.background(.bar)
+        #endif
     }
 }

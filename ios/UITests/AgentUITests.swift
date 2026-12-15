@@ -13,15 +13,20 @@ final class AgentUITests: XCTestCase {
         screenshot("01-pairing")
 
         app.buttons["Link device"].tap()
-        XCTAssertTrue(app.descendants(matching: .any).containing(NSPredicate(format: "label CONTAINS %@", "Demo node")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Demo node")).firstMatch.waitForExistence(timeout: 5))
 
         app.buttons["Send message"].tap()
         XCTAssertTrue(app.staticTexts["Check the link"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["The node is reachable."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "The node is reachable.")).firstMatch.waitForExistence(timeout: 5))
         screenshot("02-chat-reply")
         XCTAssertTrue(app.staticTexts["Link check"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Transport"].exists)
         screenshot("03-openui-card")
+        app.buttons["Library"].tap()
+        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 8))
+        screenshot("04-library")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["Send message"].waitForExistence(timeout: 5))
     }
 
     private func screenshot(_ name: String) {

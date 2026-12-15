@@ -4,6 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p artifacts
 swift test
+node --test Node/*.test.mjs
+ruby -c fastlane/Fastfile
 xcodegen generate
 sdk="$(xcrun --sdk iphonesimulator --show-sdk-version)"
 echo "Selecting an iPhone for the Xcode iOS $sdk simulator SDK"

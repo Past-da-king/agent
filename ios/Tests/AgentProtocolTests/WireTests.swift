@@ -53,3 +53,27 @@ final class WireTests: XCTestCase {
         XCTAssertFalse(closed.belongsToMain)
     }
 }
+
+extension WireTests {
+    func testChartAndProductReferences() throws {
+        let card = try XCTUnwrap(OpenUI.parse("""
+        root = Card([trend, product])
+        trend = LineChart(["Mon","Tue"], [Series("Visits", [3, 5])])
+        product = Product("https://example.com/item.png", "Notebook", "R32", 4, 17)
+        """))
+        guard case let .call("Card", items) = card,
+              case let .call("LineChart", chart) = items[0].items[0],
+              case let .call("Series", series) = chart[1].items[0],
+              case let .call("Product", product) = items[0].items[1] else { return XCTFail("Missing card data") }
+        XCTAssertEqual(series[1].items.map(\.string), ["3", "5"])
+        XCTAssertEqual(product[1].string, "Notebook")
+    }
+
+    func testQuestionMetadata() throws {
+        let question = ChatRow(id: "q", kind: "question", text: "Which date?", createdAt: 1,
+                               meta: #"{"options":["Friday","Monday"],"chat":"other"}"#)
+        XCTAssertEqual(question.metadata["options"] as? [String], ["Friday", "Monday"])
+        XCTAssertFalse(question.isPendingApproval)
+        XCTAssertFalse(question.belongsToMain)
+    }
+}

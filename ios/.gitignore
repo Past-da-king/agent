@@ -10,3 +10,8 @@ fastlane/report.xml
 *.p8
 *.mobileprovision
 *.p12
+
+Share/Info.plist
+Widget/Info.plist
+App/Agent.entitlements
+Share/AgentShare.entitlements

@@ -9,13 +9,26 @@ targets:
   Agent:
     type: application
     platform: iOS
-    sources: [App]
+    sources: [App, Shared]
     dependencies:
       - package: AgentProtocol
+      - target: AgentWidget
+      - target: AgentShare
+    entitlements:
+      path: App/Agent.entitlements
+      properties:
+        aps-environment: development
+        com.apple.developer.usernotifications.time-sensitive: true
+        com.apple.security.application-groups: [group.com.past9.agent.ios]
     info:
       path: App/Info.plist
       properties:
         UILaunchScreen: {}
+        NSSupportsLiveActivities: true
+        UIBackgroundModes: [audio]
+        NSFaceIDUsageDescription: Verify your identity to choose a Vault item.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
         NSMicrophoneUsageDescription: Record voice notes to send to your Agent node.
         NSLocalNetworkUsageDescription: Connect to your paired Agent node.
         CFBundleURLTypes:
@@ -24,10 +37,57 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.past9.agent.ios
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_VERSION: "5.0"
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
         TARGETED_DEVICE_FAMILY: "1"
+  AgentWidget:
+    type: app-extension
+    platform: iOS
+    sources: [Widget, Shared]
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: Agent
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.past9.agent.ios.widget
+        SWIFT_VERSION: "5.0"
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
+  AgentShare:
+    type: app-extension
+    platform: iOS
+    sources: [Share, Shared]
+    entitlements:
+      path: Share/AgentShare.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.past9.agent.ios]
+    info:
+      path: Share/Info.plist
+      properties:
+        CFBundleDisplayName: Save to Agent
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsFileWithMaxCount: 1
+              NSExtensionActivationSupportsImageWithMaxCount: 1
+              NSExtensionActivationSupportsMovieWithMaxCount: 1
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.past9.agent.ios.share
+        SWIFT_VERSION: "5.0"
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
   AgentUITests:
     type: bundle.ui-testing
     platform: iOS

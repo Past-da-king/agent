@@ -9,6 +9,7 @@ struct Link: Codable {
     let fingerprint: String
     let pass: String
     let name: String
+    var deviceID: String? = nil
 }
 
 enum LinkStore {
@@ -142,7 +143,7 @@ final class NodeClient {
             guard let reply = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let pass = reply["pass"] as? String, !pass.isEmpty else { throw WireError.invalidResponse }
             let node = reply["node"] as? [String: Any]
-            return Link(address: address, fingerprint: fingerprint, pass: pass, name: node?["name"] as? String ?? "Agent node")
+            return Link(address: address, fingerprint: fingerprint, pass: pass, name: node?["name"] as? String ?? "Agent node", deviceID: reply["deviceId"] as? String)
         }
         throw WireError.rejected("Could not reach an address with the expected certificate. Check Tailscale and the pairing offer.")
     }
@@ -151,7 +152,7 @@ final class NodeClient {
         let screen = UIScreen.main.bounds
         return ["name": "iPhone", "kind": "phone", "platform": "ios", "appVersion": "0.1.0",
                 "screen": ["width": Int(screen.width), "height": Int(screen.height)],
-                "canOpenLinks": false, "canReceiveFiles": false, "fingerprint": "", "urls": [String]()]
+                "canOpenLinks": false, "canReceiveFiles": true, "fingerprint": "", "urls": [String]()]
     }
 
     func connect(_ link: Link) async throws {
@@ -166,7 +167,7 @@ final class NodeClient {
         self.socket = socket
         socket.resume()
         Task { await receive(socket) }
-        try await send(["type": "hello", "device": Self.facts(), "tools": [String]()], on: socket)
+        try await send(["type": "hello", "device": Self.facts(), "tools": [["name": "receive_file", "group": "files", "description": "Receive a file in ordered chunks."]]], on: socket)
     }
 
     private func send(_ frame: [String: Any], on task: URLSessionWebSocketTask) async throws {

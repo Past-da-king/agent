@@ -14,6 +14,28 @@ final class ChatModel: ObservableObject {
     @Published var draft = ""
     @Published private(set) var recording = false
     @Published private(set) var audio: URL?
+    @Published var vaultRef: String? { didSet { draftChanged() } }
+    @Published var wakes: [Wake] = []
+    @Published var received = Inbox.files
+    private var schedule: Task<Void, Never>?
+    func request(_ name: String, _ args: [Any]) async throws -> Any {
+        guard let client, online else { throw WireError.disconnected }
+        return try await client.call(name, args)
+    }
+
+    private func applyWakes(_ snapshot: [String: Any]) {
+        wakes = Wake.parse(snapshot, device: link?.deviceID)
+        schedule?.cancel()
+        schedule = Task { await Wake.schedule(wakes) }
+    }
+
+    func respond(_ wake: Wake, snooze: Bool) async {
+        do {
+            _ = try await request(snooze ? "wakeups.snooze" : "wakeups.ack", [wake.id])
+            if let snapshot = try await request("wakeups.list", []) as? [String: Any] { applyWakes(snapshot) }
+        } catch { self.error = error.localizedDescription }
+    }
+
     let library = AudioLibrary()
     @Published var file: URL? { didSet { draftChanged() } }
 
@@ -51,6 +73,12 @@ final class ChatModel: ObservableObject {
     private var uncertainSend = false
     private let fixture = ProcessInfo.processInfo.arguments.contains("--ui-fixture")
 
+    func consumeDraft() {
+        guard link != nil, draft.isEmpty, let text = UserDefaults.standard.string(forKey: "shortcutDraft") else { return }
+        draft = text
+        UserDefaults.standard.removeObject(forKey: "shortcutDraft")
+    }
+
     func start() async {
         if fixture, ProcessInfo.processInfo.arguments.contains("--preview-chat"), let offer = try? PairOffer(address: "node.example", code: "ABCD2345") {
             await pair(offer, checkedFingerprint: nil)
@@ -59,6 +87,7 @@ final class ChatModel: ObservableObject {
         }
         guard !fixture, link == nil, let saved = LinkStore.load() else { return }
         link = saved
+        consumeDraft()
         await connect()
     }
 
@@ -77,6 +106,7 @@ final class ChatModel: ObservableObject {
             let paired = try await NodeClient.pair(offer, checkedFingerprint: checkedFingerprint)
             try LinkStore.save(paired)
             link = paired
+            consumeDraft()
             await connect()
         } catch { self.error = error.localizedDescription }
     }
@@ -105,6 +135,7 @@ final class ChatModel: ObservableObject {
             guard client === node else { return }
             thinking = state?["running"] as? Bool ?? false
             online = true
+            if let snapshot = try? await node.call("wakeups.list", []) as? [String: Any], client === node { applyWakes(snapshot) }
             await registerPush()
         } catch {
             if client === node {
@@ -141,6 +172,17 @@ final class ChatModel: ObservableObject {
     }
 
     private func handle(_ name: String, _ payload: [String: Any]) {
+        if name == "wakeups.changed" { applyWakes(payload) }
+        if name == "device.command", payload["kind"] as? String == "tool", payload["tool"] as? String == "receive_file",
+           let id = payload["id"] as? String, let args = payload["args"] as? [String: Any], let client {
+            Task {
+                do {
+                    let result = try await Inbox.shared.receive(args)
+                    if result["status"] as? String == "received" { received = Inbox.files }
+                    _ = try? await client.call("device.result", [id, true, result])
+                } catch { _ = try? await client.call("device.result", [id, false, error.localizedDescription]) }
+            }
+        }
         if name == "agent:evt:data.changed" {
             if payload["reset"] as? Bool == true, let node = client {
                 Task { try? await refresh(node) }
@@ -219,9 +261,10 @@ final class ChatModel: ObservableObject {
             }
             let id = retryID ?? UUID().uuidString.lowercased()
             retryID = id
+            let suffix = text == nil ? (vaultRef.map { " {{vault:" + $0 + "}}" } ?? "") : ""
             let body: [String: Any] = [
                 "sendId": id, "sentAt": Int64(Date().timeIntervalSince1970 * 1000),
-                "fresh": false, "text": words.isEmpty ? (document == nil ? "Listen to this voice note." : "Review the attached file.") : words,
+                "fresh": false, "text": (words.isEmpty ? (document == nil ? "Listen to this voice note." : "Review the attached file.") : words) + suffix,
                 "chat": "main", "attachments": attachments
             ]
             uncertainSend = true
@@ -235,6 +278,7 @@ final class ChatModel: ObservableObject {
             if text == nil, words == draft.trimmingCharacters(in: .whitespacesAndNewlines) { draft = "" }
             if clip != nil { discardAudio() }
             if document != nil { file = nil }
+            if text == nil { vaultRef = nil }
         } catch {
             self.error = uncertainSend
                 ? "The node did not confirm delivery. Check the conversation. Retry keeps the same message ID."

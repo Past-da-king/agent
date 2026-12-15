@@ -1,0 +1,52 @@
+import { connect } from 'node:http2'
+import { randomUUID, sign } from 'node:crypto'
+
+export function payload(kind, id = randomUUID()) {
+  const aps = { alert: { title: 'Agent', body: 'Open Agent for an update.' }, sound: 'default' }
+  if (kind === 'wake') aps['interruption-level'] = 'time-sensitive'
+  return { aps, event: id }
+}
+
+// host.addRpc supplies the authenticated peer ID. The store is private to this node.
+// resolveTarget must check the current screen role, account, event audience and revocation.
+export function installPush({ host, store, resolveTarget, send }) {
+  host.addRpc('push.register', async (peer, [token]) => {
+    if (!await resolveTarget(peer, null) || typeof token !== 'string' || !/^(?:[a-f0-9]{2}){16,256}$/.test(token))
+      throw Error('Invalid registration')
+    await store.bindExclusive(peer, token)
+    return true
+  })
+  return async (peer, event) => {
+    const token = await store.get(peer)
+    if (!token || !event || !await resolveTarget(peer, event)) return false
+    const response = await send(token, payload(event.kind))
+    if (response === 410) await store.forgetIfCurrent(peer, token)
+    if (response !== 200) throw Error('APNs status ' + response)
+    return true
+  }
+}
+
+export function apns({ key, keyId, teamId, topic, sandbox = false }) {
+  const endpoint = sandbox ? 'https://api.sandbox.push.apple.com' : 'https://api.push.apple.com'
+  const encode = obj => Buffer.from(JSON.stringify(obj)).toString('base64url')
+  let expires = 0, bearer
+  return (token, body) => new Promise((resolve, reject) => {
+    const now = Math.floor(Date.now() / 1000)
+    if (now >= expires) {
+      const raw = encode({ alg: 'ES256', kid: keyId }) + '.' + encode({ iss: teamId, iat: now })
+      bearer = raw + '.' + sign('sha256', Buffer.from(raw), { key, dsaEncoding: 'ieee-p1363' }).toString('base64url')
+      expires = now + 2400
+    }
+    const session = connect(endpoint)
+    const fail = err => { session.destroy(); reject(err) }
+    session.on('error', fail)
+    session.setTimeout(15000, () => fail(Error('APNs timeout')))
+    const stream = session.request({ ':method': 'POST', ':path': '/3/device/' + token,
+      authorization: 'bearer ' + bearer, 'apns-topic': topic, 'apns-push-type': 'alert',
+      'apns-expiration': '0', 'apns-id': body.event })
+    stream.on('error', fail)
+    stream.on('response', headers => { resolve(headers[':status']); session.close() })
+    stream.resume()
+    stream.end(JSON.stringify(body))
+  })
+}
