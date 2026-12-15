@@ -233,6 +233,22 @@ private struct ChatView: View {
     var body: some View {
         VStack(spacing: 0) {
             if !model.wakes.isEmpty { WakeStrip(model: model) }
+            if model.rows.isEmpty && !model.thinking {
+                ScrollView {
+                    VStack(spacing: 12) {
+                            Welcome(title: model.agentName, subtitle: model.online ? "What would you like to do?" : "Reconnect to continue the conversation.")
+                            if model.online {
+                                ForEach(["Plan my day", "Catch me up", "Help me write"], id: \.self) { prompt in
+                                    Button { model.draft = prompt; writing = true } label: {
+                                        HStack { Text(prompt); Spacer(); Image(systemName: "arrow.up.left") }
+                                            .padding(.horizontal, 20).frame(minHeight: 50)
+                                            .background(palette.surface, in: Capsule())
+                                    }
+                                }.padding(.horizontal, 32)
+                            }
+                    }.padding(.top, 14)
+                }
+            } else {
             ScrollViewReader { reader in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
@@ -253,28 +269,13 @@ private struct ChatView: View {
                     .padding(18)
                     .frame(maxWidth: .infinity)
                 }
-                .overlay {
-                    if model.rows.isEmpty && !model.thinking {
-                        ScrollView {
-                            Welcome(title: model.agentName, subtitle: model.online ? "What would you like to do?" : "Reconnect to continue the conversation.")
-                            if model.online {
-                                ForEach(["Plan my day", "Catch me up", "Help me write"], id: \.self) { prompt in
-                                    Button { model.draft = prompt; writing = true } label: {
-                                        HStack { Text(prompt); Spacer(); Image(systemName: "arrow.up.left") }
-                                            .padding(.horizontal, 20).frame(minHeight: 50)
-                                            .background(palette.surface, in: Capsule())
-                                    }
-                                }.padding(.horizontal, 32)
-                            }
-                        }
-                    }
-                }
                 .animation(quiet ? nil : .easeOut(duration: 0.2), value: model.rows.last?.id)
                 .scrollDismissesKeyboard(.interactively)
                 .defaultScrollAnchor(.bottom)
                 .onChange(of: model.rows.last?.id) { _, _ in reader.scrollTo("end", anchor: .bottom) }
                 .onChange(of: model.rows.last?.text) { _, _ in reader.scrollTo("end", anchor: .bottom) }
             }
+        }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { composer }
         .navigationBarTitleDisplayMode(.inline)
