@@ -20,7 +20,7 @@ data class SavedDictation(
     val syncedChars: Int = -1,
     val syncedState: String = "",
 ) {
-    val needsSync: Boolean get() = state != "recording" && text.isNotBlank() && (syncedChars != text.length || syncedState != state)
+    val needsSync: Boolean get() = state != "recording" && (syncedChars != text.length || syncedState != state)
 }
 
 /**
@@ -94,8 +94,8 @@ class DictationFolder(val dir: File, private val saver: QuietSaver = QuietSaver(
      * Room for new tapes: the audio of all but the newest [keepAudio] goes, and audio past [maxBytes] in total; a tape
      * whose words were never had is the last to go. The words stay, up to the newest [keepNotes].
      */
-    fun prune(keepAudio: Int = KEEP_AUDIO, keepNotes: Int = KEEP_NOTES, maxBytes: Long = MAX_AUDIO_BYTES) {
-        val all = list()
+    fun prune(keepAudio: Int = KEEP_AUDIO, keepNotes: Int = KEEP_NOTES, maxBytes: Long = MAX_AUDIO_BYTES, keepTake: (String) -> Boolean = { false }) {
+        val all = list().filterNot { keepTake(it.id) }
         var total = 0L
         all.filter { it.audio != null }.forEachIndexed { i, d ->
             val f = d.audio ?: return@forEachIndexed

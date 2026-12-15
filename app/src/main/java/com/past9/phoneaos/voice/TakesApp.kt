@@ -54,6 +54,54 @@ object Takes {
     /** How many times a take may pick itself up on a new link before it is called failed. */
     private const val RESUMES = 6
 
+    /** A failover can send the chat through a different computer than the background audio upload. */
+    suspend fun ensureOn(context: Context, session: RemoteSession, id: String, chat: String?) {
+        val status = session.call("voice.takeState", listOf(JSONObject().put("id", id))) as? JSONObject
+        if (status?.optBoolean("ok") == true && status.optString("state") in setOf("queued", "running", "done", "failed")) return
+        val flow = of(context)
+        val take = flow.states.value[id]?.copy(chat = chat)
+            ?: throw IOException("The recording is still waiting on this phone.")
+        val pcm = flow.audio(id) ?: throw IOException("The recording is unavailable on this phone.")
+        upload(session, take, pcm, JSONArray(PieceTranscriber.ownNames(context)), JSONArray(SpeechModel.languages()))
+        val reply = session.call("voice.takeEnd", listOf(JSONObject().put("id", id).put("bytes", pcm.size))) as? JSONObject
+        if (reply?.optBoolean("ok") != true) throw IOException("The computer has not received the complete recording.")
+    }
+
+    /** Opens (or reopens) the take and sends the pieces from the offset the computer says it has. Returns that offset. */
+    private suspend fun upload(s: RemoteSession, take: Take, pcm: ByteArray, names: JSONArray, languages: JSONArray): Int {
+        val start = JSONObject().put("id", take.id).put("caption", take.live).put("bytes", pcm.size)
+            .put("names", names).put("languages", languages)
+        take.chat?.let { start.put("chat", it) }
+        val opened = s.call("voice.takeStart", listOf(start), 30_000) as? JSONObject ?: throw IOException("Your computer didn't answer.")
+        if (!opened.optBoolean("ok")) throw IOException(opened.optString("error").ifBlank { "Your computer couldn't take that." })
+        if (opened.optString("state") == "done") return pcm.size
+        var at = opened.optInt("received", 0)
+        if (at < 0 || at > pcm.size) at = 0
+        while (at < pcm.size) {
+            val end = minOf(pcm.size, at + PIECE_BYTES)
+            val body = JSONObject().put("id", take.id).put("offset", at)
+                .put("audio", JSONObject().put("\$b64", Base64.encodeToString(pcm.copyOfRange(at, end), Base64.NO_WRAP)))
+            if (end >= pcm.size) body.put("last", true)
+            var tries = 0
+            while (true) {
+                val r = s.call("voice.takeChunk", listOf(body), 60_000) as? JSONObject
+                if (r != null && r.optBoolean("ok")) {
+                    at = r.optInt("received", end).coerceAtLeast(end)
+                    break
+                }
+                if (r != null) {
+                    val have = r.optInt("received", -1)
+                    if (have in 0..pcm.size && have != at) { at = have; break }
+                }
+                tries++
+                if (tries >= PIECE_TRIES) throw IOException(r?.optString("error").orEmpty().ifBlank { "Your computer lost that piece." })
+                delay(400L * tries)
+            }
+        }
+        return at
+    }
+
+
     private fun build(ctx: Context): TakeFlow {
         val g = App.graph(ctx)
         val env = object : TakeEnv {
@@ -71,12 +119,11 @@ object Takes {
                 }
                 val names = JSONArray(PieceTranscriber.ownNames(ctx))
                 val languages = JSONArray(SpeechModel.languages())
-                var offset = 0
                 var resumes = 0
                 while (true) {
                     val s = RemoteHub.session.value ?: if (resumes < RESUMES) { delay(1_000L shl resumes++); continue } else return false
                     try {
-                        offset = upload(s, take, pcm, names, languages)
+                        upload(s, take, pcm, names, languages)
                         break
                     } catch (e: CancellationException) {
                         throw e
@@ -88,8 +135,7 @@ object Takes {
                     }
                 }
                 // Confirm the size: the computer runs the one pass only when every byte is there.
-                var tries = 0
-                while (true) {
+                for (attempt in 1..4) {
                     val s = RemoteHub.session.value
                     try {
                         if (s != null) {
@@ -106,45 +152,11 @@ object Takes {
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        if (tries >= 3) throw IOException(e.message ?: "Your computer didn't take that.")
+                        if (attempt == 4) throw IOException(e.message ?: "Your computer didn't take that.")
                     }
-                    tries++
-                    delay(1_000L * tries)
+                    delay(1_000L * attempt)
                 }
-            }
-
-            /** Opens (or reopens) the take and sends the pieces from the offset the computer says it has. Returns that offset. */
-            private suspend fun upload(s: RemoteSession, take: Take, pcm: ByteArray, names: JSONArray, languages: JSONArray): Int {
-                val start = JSONObject().put("id", take.id).put("caption", take.live).put("bytes", pcm.size)
-                    .put("names", names).put("languages", languages)
-                take.chat?.let { start.put("chat", it) }
-                val opened = s.call("voice.takeStart", listOf(start), 30_000) as? JSONObject ?: throw IOException("Your computer didn't answer.")
-                if (!opened.optBoolean("ok")) throw IOException(opened.optString("error").ifBlank { "Your computer couldn't take that." })
-                if (opened.optString("state") == "done") return pcm.size
-                var at = opened.optInt("received", 0)
-                if (at < 0 || at > pcm.size) at = 0
-                while (at < pcm.size) {
-                    val end = minOf(pcm.size, at + PIECE_BYTES)
-                    val body = JSONObject().put("id", take.id).put("offset", at)
-                        .put("audio", JSONObject().put("\$b64", Base64.encodeToString(pcm.copyOfRange(at, end), Base64.NO_WRAP)))
-                    if (end >= pcm.size) body.put("last", true)
-                    var tries = 0
-                    while (true) {
-                        val r = s.call("voice.takeChunk", listOf(body), 60_000) as? JSONObject
-                        if (r != null && r.optBoolean("ok")) {
-                            at = r.optInt("received", end).coerceAtLeast(end)
-                            break
-                        }
-                        if (r != null) {
-                            val have = r.optInt("received", -1)
-                            if (have in 0..pcm.size && have != at) { at = have; break }
-                        }
-                        tries++
-                        if (tries >= PIECE_TRIES) throw IOException(r?.optString("error").orEmpty().ifBlank { "Your computer lost that piece." })
-                        delay(400L * tries)
-                    }
-                }
-                return at
+                return false
             }
 
             /** Carry on from a byte count the computer gave us, on whatever link is up now. */

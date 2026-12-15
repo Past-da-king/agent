@@ -312,7 +312,7 @@ object DictationHub {
         this.owner = owner; this.onText = onText
         val dir = File(ctx.filesDir, "dictation").apply { mkdirs() }
         val saved = Dictations.of(ctx)
-        saved.prune()
+        saved.prune(keepTake = { id -> Takes.of(ctx).states.value.containsKey(id) })
         val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())
         val tape = runCatching { DictationTape(File(dir, "$stamp.wav")) }.getOrNull() ?: return false
         this.tape = tape
@@ -364,19 +364,23 @@ object DictationHub {
      * Main thread.
      */
     fun handOff(owner: Any?, caption: String): String? {
-        val ui = _ui.value ?: return null
-        if (ui.owner != owner) return null
-        val v = ui.view
-        if (v.phase == DictationView.Phase.CANCELLED || (v.phase == DictationView.Phase.DONE && v.final)) return null
+        if (this.owner != owner) return null
         val ctx = appContext ?: return null
         val id = currentId ?: return null
         val t = tape ?: return null
+        val saved = Dictations.of(ctx).get(id) ?: return null
+        if (saved.state == "cancelled" || Takes.of(ctx).states.value.containsKey(id)) return null
+        // The status chip can disappear before its draft is sent. Match the saved dictation to the draft.
+        if (_ui.value == null && (saved.text.isBlank() || !caption.contains(saved.text.trim()))) return null
         mic?.stop(); mic = null
-        val said = Quiet.hasSpeech(t.levels(), 0, t.bytes)
-        if (!said || !PieceTranscriber.available(ctx)) { engine?.finish(); return null }
+        if (t.bytes == 0L) { engine?.finish(); return null }
         onText = null
         engine?.handOff()
-        val pcm = t.read(0, t.bytes)
+        val pcm = java.io.RandomAccessFile(t.file, "r").use { file ->
+            val bytes = (file.length() - DictationTape.HEADER).coerceAtLeast(0) and 1L.inv()
+            file.seek(DictationTape.HEADER)
+            ByteArray(bytes.toInt()).also { file.readFully(it) }
+        }
         val ok = runCatching { Takes.of(ctx).enqueue(id, null, caption, pcm) }.getOrDefault(false)
         return if (ok || Takes.of(ctx).states.value.containsKey(id)) id else null
     }
