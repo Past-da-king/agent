@@ -24,3 +24,21 @@ test('only the intended paired screen receives opaque events and expired tokens 
   await assert.rejects(notify('screen', wake))
   assert.equal(binding, undefined)
 })
+
+test('SQLite bindings survive rotation and remove revoked phones', async t => {
+  const { DatabaseSync } = await import('node:sqlite').catch(() => ({}))
+  if (!DatabaseSync) return t.skip('requires Node 22.13 or later')
+  const { sqliteBindings } = await import('./push.mjs')
+  const db = new DatabaseSync(':memory:')
+  try {
+    const store = sqliteBindings(db)
+    store.bindExclusive('first', 'old')
+    store.bindExclusive('second', 'old')
+    assert.equal(store.get('first'), undefined)
+    store.bindExclusive('second', 'new')
+    store.forgetIfCurrent('second', 'old')
+    assert.equal(store.get('second'), 'new')
+    store.revoke('second')
+    assert.equal(store.get('second'), undefined)
+  } finally { db.close() }
+})

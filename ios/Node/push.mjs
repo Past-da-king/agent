@@ -50,3 +50,19 @@ export function apns({ key, keyId, teamId, topic, sandbox = false }) {
     stream.end(JSON.stringify(body))
   })
 }
+
+// Pass a node-owned SQLite connection (node:sqlite DatabaseSync or better-sqlite3).
+// Registration binds one installation to at most one peer. Revoke on device removal.
+export function sqliteBindings(db) {
+  db.exec('CREATE TABLE IF NOT EXISTS ios_push (peer TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL)')
+  const bind = db.prepare('INSERT OR REPLACE INTO ios_push(peer,token) VALUES (?,?)')
+  const find = db.prepare('SELECT token FROM ios_push WHERE peer=?')
+  const retire = db.prepare('DELETE FROM ios_push WHERE peer=? AND token=?')
+  const revoke = db.prepare('DELETE FROM ios_push WHERE peer=?')
+  return {
+    bindExclusive(peer, token) { bind.run(peer, token) },
+    get(peer) { return find.get(peer)?.token },
+    forgetIfCurrent(peer, token) { retire.run(peer, token) },
+    revoke(peer) { revoke.run(peer) }
+  }
+}

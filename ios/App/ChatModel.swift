@@ -46,6 +46,10 @@ final class ChatModel: ObservableObject {
     }
 
     func answer(_ row: ChatRow, _ option: String) async {
+        if fixture {
+            fixtureReply(row, key: "answer", value: option)
+            return
+        }
         guard online, !busy, let client, (row.metadata["options"] as? [String])?.contains(option) == true else { return }
         busy = true
         defer { busy = false }
@@ -70,8 +74,13 @@ final class ChatModel: ObservableObject {
     private var changedIDs: Set<String> = []
     private var snapshotInProgress = false
     private var retryID: String?
+    private var retryContent: [String] = []
     private var uncertainSend = false
+    #if DEBUG
     private let fixture = ProcessInfo.processInfo.arguments.contains("--ui-fixture")
+    #else
+    private let fixture = false
+    #endif
 
     func consumeDraft() {
         guard link != nil, draft.isEmpty, let text = UserDefaults.standard.string(forKey: "shortcutDraft") else { return }
@@ -80,6 +89,30 @@ final class ChatModel: ObservableObject {
     }
 
     func start() async {
+        if fixture, ProcessInfo.processInfo.arguments.contains("--preview-review") {
+            link = Link(address: URL(string: "https://node.example")!, fingerprint: "", pass: "", name: "Demo node")
+            online = true
+            rows = [
+                ChatRow(id: "question", kind: "question", text: "Which week should I compare?", createdAt: 1,
+                        meta: #"{"options":["Last week","This week"]}"#),
+                ChatRow(id: "approval", kind: "approval", text: "Share the weekly report?", createdAt: 2,
+                        meta: #"{"details":"Share a read-only copy with the project team."}"#)
+            ]
+            return
+        }
+        if fixture, ProcessInfo.processInfo.arguments.contains("--preview-chart") {
+            link = Link(address: URL(string: "https://node.example")!, fingerprint: "", pass: "", name: "Demo node")
+            online = true
+            rows = [ChatRow(id: "chart", kind: "agent", text: """
+            ```openui-lang
+            root = Card([title, chart, note])
+            title = CardHeader("Tasks completed", "Monday to Friday")
+            chart = BarChart(["Mon","Tue","Wed","Thu","Fri"], [Series("Tasks", [5,8,6,9,4])])
+            note = MarkDownRenderer("Thursday was the busiest day with nine tasks completed.", "clear")
+            ```
+            """, createdAt: 1)]
+            return
+        }
         if fixture, ProcessInfo.processInfo.arguments.contains("--preview-chat"), let offer = try? PairOffer(address: "node.example", code: "ABCD2345") {
             await pair(offer, checkedFingerprint: nil)
             await send("Check the link")
@@ -111,7 +144,23 @@ final class ChatModel: ObservableObject {
         } catch { self.error = error.localizedDescription }
     }
 
+    private var connecting = false
+    func resume() async {
+        guard !fixture, !connecting, link != nil else { return }
+        if online, let client {
+            do {
+                try await refresh(client)
+                if let snapshot = try await client.call("wakeups.list", []) as? [String: Any] { applyWakes(snapshot) }
+                return
+            } catch { if self.client !== client { return } }
+        }
+        await connect()
+    }
+
     func connect() async {
+        guard !connecting, !fixture else { return }
+        connecting = true
+        defer { connecting = false }
         guard let link else { return }
         client?.close()
         online = false
@@ -209,6 +258,10 @@ final class ChatModel: ObservableObject {
         }
     }
 
+    var canSend: Bool {
+        online && !busy && !recording && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || audio != nil || file != nil)
+    }
+
     func send(_ text: String? = nil) async {
         let words = (text ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
         let clip = text == nil ? audio : nil
@@ -259,7 +312,9 @@ final class ChatModel: ObservableObject {
                 guard let attachment = saved as? [String: Any], attachment["path"] is String else { throw WireError.invalidResponse }
                 attachments.append(attachment)
             }
-            let id = retryID ?? UUID().uuidString.lowercased()
+            let content = [words, clip?.path ?? "", document?.path ?? "", text == nil ? (vaultRef ?? "") : ""]
+            let id = (retryContent == content ? retryID : nil) ?? UUID().uuidString.lowercased()
+            retryContent = content
             retryID = id
             let suffix = text == nil ? (vaultRef.map { " {{vault:" + $0 + "}}" } ?? "") : ""
             let body: [String: Any] = [
@@ -290,7 +345,20 @@ final class ChatModel: ObservableObject {
         if !busy { retryID = nil }
     }
 
+    private func fixtureReply(_ row: ChatRow, key: String, value: String) {
+        var meta = row.metadata
+        meta[key] = value
+        guard let data = try? JSONSerialization.data(withJSONObject: meta),
+              let index = rows.firstIndex(where: { $0.id == row.id }) else { return }
+        rows[index] = ChatRow(id: row.id, kind: row.kind, text: row.text, createdAt: row.createdAt,
+                              meta: String(decoding: data, as: UTF8.self))
+    }
+
     func decide(_ row: ChatRow, approve: Bool) async -> Bool {
+        if fixture {
+            fixtureReply(row, key: "decision", value: approve ? "approve" : "decline")
+            return true
+        }
         guard online, let client, !busy, row.isPendingApproval else { return false }
         busy = true
         error = nil
@@ -329,15 +397,10 @@ final class ChatModel: ObservableObject {
                 AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 24_000, AVNumberOfChannelsKey: 1,
                 AVEncoderBitRateKey: 48_000
             ])
-            guard recorder.record(forDuration: 120) else { throw WireError.rejected("The microphone could not start.") }
+            guard recorder.record() else { throw WireError.rejected("The microphone could not start.") }
             self.recorder = recorder
             audio = url
             recording = true
-            Task { [weak self, weak recorder] in
-                try? await Task.sleep(for: .seconds(120))
-                guard let self, self.recording, self.recorder === recorder else { return }
-                await self.toggleRecording()
-            }
         } catch {
             try? AVAudioSession.sharedInstance().setActive(false)
             self.error = error.localizedDescription

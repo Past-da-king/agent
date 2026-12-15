@@ -3,7 +3,29 @@ import UserNotifications
 import AgentProtocol
 
 @MainActor
-final class Alerts: NSObject, UIApplicationDelegate {
+final class Alerts: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        Task {
+            let status = await center.notificationSettings().authorizationStatus
+            if status == .authorized || status == .provisional { application.registerForRemoteNotifications() }
+        }
+        return true
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        await MainActor.run {
+            NotificationCenter.default.post(name: .init("openUpdate"), object: nil)
+        }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        if notification.request.identifier.hasPrefix("wake.") { return [.sound, .banner] }
+        return []
+    }
+
     static func enable() async throws {
         guard try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) else {
             throw WireError.rejected("Allow notifications in Settings to receive alerts.")

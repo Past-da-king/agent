@@ -1,5 +1,6 @@
 import AgentProtocol
 import SwiftUI
+import VisionKit
 import UniformTypeIdentifiers
 
 @main
@@ -16,8 +17,10 @@ struct AgentApp: App {
                 .task(id: model.thinking) { await WorkingActivity.update(model.thinking) }
                 .onChange(of: phase) { _, value in
                     if value == .active { model.consumeDraft() }
-                    if value == .active && !model.online && !model.busy && model.link != nil { Task { await model.connect() } }
+                    if value == .active && !model.busy { Task { await model.resume() } }
                 }
+                .onReceive(NotificationCenter.default.publisher(for: .init("openUpdate"))) { _ in Task { await model.resume() } }
+                .onReceive(NotificationCenter.default.publisher(for: .init("archiveError"))) { _ in model.error = "Unable to keep call audio. Check free space." }
                 .onReceive(NotificationCenter.default.publisher(for: .init("pushReady"))) { _ in Task { await model.registerPush() } }
                 .onReceive(NotificationCenter.default.publisher(for: .init("pushError"))) { model.error = $0.object as? String }
         }
@@ -84,17 +87,13 @@ private struct PairView: View {
     @State private var code = ""
     @State private var useCode = false
     @State private var checking = false
+    @State private var scanning = false
     @State private var verification: Verification?
 
     private struct Verification: Identifiable {
         let id = UUID()
         let offer: PairOffer
         let pin: String
-        var shortPin: String {
-            let characters = Array(pin.prefix(12))
-            return stride(from: 0, to: characters.count, by: 4)
-                .map { String(characters[$0..<min($0 + 4, characters.count)]) }.joined(separator: "-")
-        }
     }
 
     var body: some View {
@@ -131,6 +130,10 @@ private struct PairView: View {
                     .buttonStyle(FilledButton(palette: palette))
                     .disabled(checking || model.busy || (useCode ? host.isEmpty || code.isEmpty : link.isEmpty))
                     .opacity((useCode ? host.isEmpty || code.isEmpty : link.isEmpty) ? 0.55 : 1)
+                    if DataScannerViewController.isSupported && !useCode {
+                        Button("Scan pairing code", systemImage: "qrcode.viewfinder") { scanning = true }
+                            .frame(minHeight: 44).disabled(model.busy || checking)
+                    }
                     Button(useCode ? "Use a pairing link" : "Use a short code") {
                         useCode.toggle()
                         model.error = nil
@@ -149,11 +152,25 @@ private struct PairView: View {
             useCode = false
             link = url.absoluteString
         }
+        .sheet(isPresented: $scanning) {
+            NavigationStack {
+                PairScanner { result in
+                    link = result
+                    scanning = false
+                } failure: { message in
+                    model.error = message
+                    scanning = false
+                }
+                .navigationTitle("Scan pairing code")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button("Cancel") { scanning = false } }
+            }
+        }
         .sheet(item: $verification) { verification in
             VStack(alignment: .leading, spacing: 16) {
                 Text("Verify the node").font(.title2.bold())
                 Text("Compare this fingerprint with the one shown on the node before linking.")
-                Text(verification.shortPin).font(.title3.monospaced()).textSelection(.enabled)
+                Text(verification.pin).font(.callout.monospaced()).textSelection(.enabled)
                 Button("Fingerprint matches") {
                     self.verification = nil
                     Task { await model.pair(verification.offer, checkedFingerprint: verification.pin) }
@@ -319,7 +336,7 @@ private struct ChatView: View {
             Question(model: model, row: row)
         } else if row.kind == "voice_note" {
             Button("Play or stop voice note", systemImage: "waveform") { Task { await model.playNote(row) } }
-                .frame(minHeight: 44).disabled(model.recording || !model.online)
+                .frame(minHeight: 44).disabled(model.recording || !model.online || call.active)
             DisclosureGroup("Transcript") { Text(row.text).textSelection(.enabled) }
         } else if row.kind == "approval" {
             VStack(alignment: .leading, spacing: 8) {
@@ -356,7 +373,7 @@ private struct ChatView: View {
                     Button("Remove") { model.file = nil }.frame(minHeight: 44)
                 }.disabled(model.busy)
             }
-            if model.audio != nil {
+            if model.audio != nil && !call.active {
                 HStack {
                     Label(model.recording ? "Recording…" : "Voice note ready", systemImage: "waveform")
                     Spacer()
@@ -377,7 +394,7 @@ private struct ChatView: View {
                 }
                 .accessibilityLabel(model.recording ? "Stop recording" : "Record voice note")
                 .disabled(call.active || model.busy || (model.audio != nil && !model.recording))
-                TextField("Message", text: $model.draft, axis: .vertical)
+                TextField("Message", text: $model.draft, prompt: Text("Message").foregroundStyle(palette.muted), axis: .vertical)
                     .lineLimit(1...5)
                     .padding(11).frame(minHeight: 44)
                     .background(palette.surface, in: RoundedRectangle(cornerRadius: 15))
@@ -392,9 +409,8 @@ private struct ChatView: View {
                         .foregroundStyle(palette.onAccent).background(palette.accent, in: Circle())
                 }
                 .accessibilityLabel("Send message")
-                .disabled(model.busy || !model.online || model.recording ||
-                          (model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.audio == nil && model.file == nil))
-                .opacity(model.online ? 1 : 0.45)
+                .disabled(!model.canSend)
+                .opacity(model.canSend ? 1 : 0.42)
             }
         }
         .padding(.horizontal, 14)

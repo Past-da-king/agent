@@ -12,6 +12,7 @@ final class LiveCall: NSObject, ObservableObject, CXProviderDelegate {
     private let controller = CXCallController()
     private var id = UUID()
     private var socket: URLSessionWebSocketTask?
+    private var archive: CallArchive?
     private var engine = AVAudioEngine()
     private var speaker = AVAudioPlayerNode()
     private var activated = false, ready = false, tapped = false
@@ -101,6 +102,7 @@ final class LiveCall: NSObject, ObservableObject, CXProviderDelegate {
         if tapped { engine.inputNode.removeTap(onBus: 0) }
         tapped = false
         engine.stop()
+        archive = nil
         speaker.stop()
         engine = AVAudioEngine()
         speaker = AVAudioPlayerNode()
@@ -181,6 +183,8 @@ final class LiveCall: NSObject, ObservableObject, CXProviderDelegate {
         let source = input.outputFormat(forBus: 0)
         guard let target = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: false),
               let convert = AVAudioConverter(from: source, to: target) else { throw WireError.invalidResponse }
+        let recording = try CallArchive(id: id, input: target, playback: playerFormat)
+        archive = recording
         engine.attach(speaker)
         engine.connect(speaker, to: engine.mainMixerNode, format: playerFormat)
         let current = id
@@ -195,6 +199,7 @@ final class LiveCall: NSObject, ObservableObject, CXProviderDelegate {
                 return buffer
             }
             guard error == nil, let samples = output.int16ChannelData?[0], output.frameLength > 0 else { return }
+            recording.write(output, microphone: true)
             let pcm = Data(bytes: samples, count: Int(output.frameLength) * 2)
             Task { @MainActor in
                 guard let self, self.active, self.id == current else { return }
@@ -228,7 +233,30 @@ final class LiveCall: NSObject, ObservableObject, CXProviderDelegate {
             bytes.withUnsafeBytes { (src: UnsafeRawBufferPointer) in
                 for i in 0..<Int(buffer.frameLength) { dst[i] = Float(src.loadUnaligned(fromByteOffset: 2 * i, as: Int16.self)) / 32768 }
             }
+            archive?.write(buffer, microphone: false)
             speaker.scheduleBuffer(buffer)
+        }
+    }
+}
+
+// Separate local tracks survive network loss and can be exported independently.
+private final class CallArchive: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "agent.call.archive")
+    private let mic, output: AVAudioFile
+    @MainActor init(id: UUID, input: AVAudioFormat, playback: AVAudioFormat) throws {
+        let directory = AudioLibrary.directory
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        mic = try AVAudioFile(forWriting: directory.appending(path: "Mic-" + id.uuidString + ".caf"),
+                              settings: input.settings, commonFormat: .pcmFormatInt16, interleaved: false)
+        output = try AVAudioFile(forWriting: directory.appending(path: "Agent-" + id.uuidString + ".caf"),
+                                 settings: playback.settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+    }
+    func write(_ data: AVAudioPCMBuffer, microphone: Bool) {
+        queue.async { [self] in
+            do { try (microphone ? mic : output).write(from: data) }
+            catch { Task { @MainActor in
+                NotificationCenter.default.post(name: .init("archiveError"), object: nil)
+            } }
         }
     }
 }

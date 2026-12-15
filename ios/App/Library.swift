@@ -17,7 +17,7 @@ final class AudioLibrary: NSObject, ObservableObject, AVAudioPlayerDelegate {
     }
     func reload() {
         let urls = (try? FileManager.default.contentsOfDirectory(at: Self.directory, includingPropertiesForKeys: [.creationDateKey])) ?? []
-        clips = urls.filter { $0.pathExtension == "m4a" }.sorted { date($0) > date($1) }
+        clips = urls.filter { ["m4a", "caf"].contains($0.pathExtension) }.sorted { date($0) > date($1) }
     }
     func date(_ url: URL) -> Date {
         (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
@@ -98,6 +98,9 @@ struct LibraryView: View {
                     ForEach(audio.clips, id: \.self) { clip in
                         VStack(alignment: .leading) {
                             Text(audio.date(clip).formatted()).font(.headline)
+                            if clip.pathExtension == "caf" {
+                                Text(clip.lastPathComponent.hasPrefix("Mic-") ? "Call · Microphone" : "Call · Agent").font(.caption)
+                            }
                             HStack {
                                 PlayClip(audio: audio, url: clip) { problem = $0 }
                                 Spacer()

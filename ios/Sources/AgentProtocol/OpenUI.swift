@@ -20,12 +20,15 @@ public enum OpenUI {
         var sections: [Section] = []
         for match in re.matches(in: message, range: NSRange(location: 0, length: source.length)) {
             let prefix = source.substring(with: NSRange(location: position, length: match.range.location - position))
-            if !prefix.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { sections.append(.text(prefix)) }
+            if !prefix.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { sections.append(.text(prefix.trimmingCharacters(in: .newlines))) }
             let program = source.substring(with: match.range(at: 1))
             sections.append(parse(program).map(Section.card) ?? .text(program))
             position = NSMaxRange(match.range)
         }
-        if position < source.length { sections.append(.text(source.substring(from: position))) }
+        if position < source.length {
+            let suffix = source.substring(from: position).trimmingCharacters(in: .newlines)
+            if !suffix.isEmpty { sections.append(.text(suffix)) }
+        }
         return sections
     }
 

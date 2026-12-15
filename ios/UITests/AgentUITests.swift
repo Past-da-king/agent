@@ -29,6 +29,29 @@ final class AgentUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Send message"].waitForExistence(timeout: 5))
     }
 
+    @MainActor
+    func testReviewAndChart() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-fixture", "--preview-review"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Last week"].waitForExistence(timeout: 10))
+        screenshot("05-questions")
+        app.buttons["Last week"].tap()
+        XCTAssertFalse(app.buttons["This week"].exists)
+        app.buttons["Review request"].tap()
+        XCTAssertTrue(app.buttons["Decline"].waitForExistence(timeout: 5))
+        screenshot("06-review")
+        app.buttons["Decline"].tap()
+        XCTAssertTrue(app.staticTexts["Declined"].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launchArguments = ["--ui-fixture", "--preview-chart"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Tasks completed"].waitForExistence(timeout: 8))
+        screenshot("07-chart")
+        app.buttons["Copy"].tap()
+        XCTAssertTrue(app.buttons["Copied"].waitForExistence(timeout: 5))
+    }
+
     private func screenshot(_ name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name

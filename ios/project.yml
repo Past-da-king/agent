@@ -2,6 +2,10 @@ name: Agent
 options:
   deploymentTarget:
     iOS: "17.0"
+settings:
+  configs:
+    Debug:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DEBUG"
 packages:
   AgentProtocol:
     path: .
@@ -26,6 +30,7 @@ targets:
         UILaunchScreen: {}
         NSSupportsLiveActivities: true
         UIBackgroundModes: [audio]
+        NSCameraUsageDescription: Scan a pairing code from your Agent node.
         NSFaceIDUsageDescription: Verify your identity to choose a Vault item.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
