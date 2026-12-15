@@ -284,7 +284,8 @@ private struct ChatView: View {
                 Button("Library", systemImage: "square.grid.2x2") { showLibrary = true }.disabled(model.recording || call.active)
             }
             ToolbarItem(placement: .principal) {
-                Button { switching = true } label: { header }.buttonStyle(.plain)
+                Button { model.error = nil; switching = true } label: { header }.buttonStyle(.plain)
+                    .accessibilityIdentifier("switch-node")
                     .accessibilityHint("Connect to a different server")
                     .disabled(model.busy || model.recording || call.active)
             }
@@ -348,8 +349,11 @@ private struct ChatView: View {
     private var header: some View {
         VStack(spacing: 1) {
             Text(model.agentName).font(.headline).lineLimit(1)
-            Label(call.active ? call.status : (model.online ? link.name : link.name + " · Offline"), systemImage: "chevron.down")
-                .font(.caption2).foregroundStyle(palette.muted).lineLimit(1)
+            HStack(spacing: 4) {
+                Text(call.active ? call.status : (model.online ? link.name : link.name + " · Offline"))
+                    .lineLimit(1).truncationMode(.middle)
+                Image(systemName: "chevron.down").font(.caption2.bold())
+            }.font(.caption).foregroundStyle(palette.muted)
         }
     }
 
