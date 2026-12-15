@@ -24,19 +24,6 @@ for name in ("iPhone 16e", "iPhone 17e", "iPhone 16", "iPhone 17", "iPhone 16 Pr
             sys.exit(0)
 sys.exit("No supported iPhone simulator is installed for the selected Xcode SDK")
 ')"
-echo "Booting $simulator"
-xcrun simctl boot "$simulator" || xcrun simctl list devices booted | grep -q "$simulator"
-# The device can accept theme settings before all system app migrations complete.
-for attempt in {1..30}; do
-  if xcrun simctl ui "$simulator" appearance light; then
-    break
-  fi
-  if [[ "$attempt" == 30 ]]; then
-    echo "The simulator did not accept the appearance setting" >&2
-    exit 1
-  fi
-  sleep 2
-done
 echo "$simulator" > DerivedDataDevice.txt
 else
   simulator="$(cat DerivedDataDevice.txt)"
@@ -51,9 +38,13 @@ run_tests() {
     CODE_SIGNING_ALLOWED=NO "$@"
 }
 if [[ "$stage" == build || "$stage" == all ]]; then
+  # On a standard runner the first boot migrates system apps. Do not compete with the compiler.
   run_tests build build-for-testing
 fi
-if [[ "$stage" == screens || "$stage" == all ]]; then
+if [[ "$stage" == boot || "$stage" == all ]]; then
+  xcrun simctl bootstatus "$simulator" -b
+fi
+if [[ "$stage" == screens ]]; then
 app=DerivedData/Build/Products/Debug-iphonesimulator/Agent.app
 xcrun simctl install "$simulator" "$app"
 for theme in light dark; do

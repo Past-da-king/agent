@@ -17,10 +17,30 @@ concurrency:
 jobs:
   simulator:
     if: github.event.repository.private == false
-    runs-on: macos-26
-    timeout-minutes: 38
+    runs-on: macos-15
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
+      - name: Select Xcode 26 with an installed iOS 26 runtime
+        run: |
+          python3 - <<'PYTHON'
+          import json, os, pathlib, subprocess
+          apps = pathlib.Path("/Applications").glob("Xcode_26*.app")
+          def version(path):
+              return tuple(int(n) for n in path.stem.split("_")[1].split(".") if n.isdigit())
+          for app in sorted(apps, key=version, reverse=True):
+              directory = str(app / "Contents/Developer")
+              env = dict(os.environ, DEVELOPER_DIR=directory)
+              sdk = subprocess.check_output(["xcrun","--sdk","iphonesimulator","--show-sdk-version"], env=env, text=True).strip()
+              devices = json.loads(subprocess.check_output(["xcrun","simctl","list","devices","iOS "+sdk,"available","-j"],env=env))
+              if any(d["name"].startswith("iPhone") for group in devices["devices"].values() for d in group):
+                  with open(os.environ["GITHUB_ENV"],"a") as out:
+                      print("DEVELOPER_DIR="+directory,file=out)
+                  print(app, sdk)
+                  break
+          else:
+              raise SystemExit("No iOS 26 SDK and runtime pair")
+          PYTHON
       - uses: actions/cache@v4
         with:
           path: ios/.build
@@ -31,21 +51,25 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: '1'
       - name: Build app, extensions and tests
         id: build
-        timeout-minutes: 12
+        timeout-minutes: 15
         run: ios/ci/simulator.sh build
+      - name: Boot the selected iPhone
+        id: boot
+        timeout-minutes: 12
+        run: ios/ci/simulator.sh boot
       - name: Light interaction tests
-        if: always() && steps.build.outcome == 'success'
+        if: always() && steps.boot.outcome == 'success'
         timeout-minutes: 12
         run: ios/ci/simulator.sh light
       - name: Publish light screenshots
-        if: always() && steps.build.outcome == 'success'
+        if: always() && steps.boot.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: light-screens
           path: ios/artifacts/light-screenshots/
           retention-days: 7
       - name: Dark interaction tests
-        if: always() && steps.build.outcome == 'success'
+        if: always() && steps.boot.outcome == 'success'
         timeout-minutes: 12
         run: ios/ci/simulator.sh dark
       - name: Simulator screenshots and test results
