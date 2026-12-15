@@ -18,6 +18,6 @@ Fixtures use an example host and a synthetic certificate fingerprint. Launching 
 
 ## CI and distribution
 
-The public GitHub repository runs standard macOS workers on iOS PR changes and `ios-v*` tags. The job skips private forks and has a ten-minute timeout. A lightweight package with no remote dependencies keeps setup short. At 20 PR updates and two tags a month, budget up to 220 runner minutes at $0 in the public repo. Artifacts expire after seven days.
+The public GitHub repository runs standard macOS workers only on pushes to the `ios` branch that change iOS files or the workflow. The job skips private forks and has a ten-minute timeout. A lightweight package with no remote dependencies keeps setup short. At 22 relevant pushes a month, budget up to 220 runner minutes at $0 in the public repo. Artifacts expire after seven days.
 
 For the first TestFlight build, activate Apple Developer Program membership, choose the Apple team and register `com.past9.agent.ios` (or an available bundle ID) and an App Store Connect app record. Apple-managed signing through Xcode Cloud is an option after the repo is linked. A GitHub/Fastlane upload would need an App Store Connect API key with upload access plus Apple Distribution signing and provisioning material or an approved managed-signing setup. Put any credentials in the selected provider's encrypted secret store. Add Ayanda as an internal TestFlight tester, then accept the invitation in TestFlight on the iPhone. The simulator workflow uses no signing credentials.

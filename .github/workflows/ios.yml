@@ -1,13 +1,11 @@
 name: iOS Simulator
 
 on:
-  pull_request:
+  push:
+    branches: [ios]
     paths:
       - 'ios/**'
       - '.github/workflows/ios.yml'
-  push:
-    tags: ['ios-v*']
-  workflow_dispatch:
 
 permissions:
   contents: read
