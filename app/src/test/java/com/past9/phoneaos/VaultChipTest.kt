@@ -71,6 +71,31 @@ class VaultChipTest(private val dark: Boolean, private val width: Int) {
         assertEquals(listOf("reveal", "copy", "copy"), operations)
     }
 
+    @Test fun tapResolvesLoginThatSyncedAfterTheMessageRendered() {
+        var listCalls = 0
+        val fake = VaultCall { method, args ->
+            when (method) {
+                "vault.list" -> if (++listCalls == 1) JSONArray() else
+                    JSONArray("""[{"id":"id1","ref":"sample","name":"Demo account","kind":"login","fields":["password"]}]""")
+                "vault.phoneField" -> {
+                    assertEquals(listOf("id1", "password", "reveal"), args)
+                    org.json.JSONObject().put("value", "fixture")
+                }
+                else -> error("Unexpected call")
+            }
+        }
+        rule.setContent {
+            AppTheme(dark = dark) {
+                CompositionLocalProvider(LocalVaultCall provides fake) {
+                    Markdown("- **Password:** {{vault:sample.password}}")
+                }
+            }
+        }
+        rule.onNodeWithText("sample - password").performClick()
+        rule.onNodeWithContentDescription("Vault value").assertExists()
+        assertEquals(2, listCalls)
+    }
+
     @Test fun rejectedRevealDoesNotDisplayRemoteErrorOrAllowCopy() {
         val calls = mutableListOf<String>()
         val fake = VaultCall { method, _ ->
@@ -89,6 +114,6 @@ class VaultChipTest(private val dark: Boolean, private val width: Int) {
         rule.onNodeWithText("Open the Vault on your computer", substring = true).assertExists()
         rule.onNodeWithText("untrusted response", substring = true).assertDoesNotExist()
         rule.onNodeWithText("Copy").assertDoesNotExist()
-        assertEquals(listOf("vault.list", "vault.phoneField"), calls)
+        assertEquals(listOf("vault.list", "vault.list", "vault.phoneField"), calls)
     }
 }

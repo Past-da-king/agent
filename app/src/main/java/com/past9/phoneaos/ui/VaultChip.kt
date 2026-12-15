@@ -110,7 +110,7 @@ private fun VaultSheet(ref: VaultRef, call: VaultCall?, initial: VaultItem?, clo
     var item by remember { mutableStateOf(initial) }
     LaunchedEffect(Unit) {
         if (call == null) { note = "Connect to your computer to open the Vault."; return@LaunchedEffect }
-        val target = item ?: metadata(call)?.let(ref::find)
+        val target = metadata(call)?.let(ref::find)
         if (target == null) { note = "Couldn’t find this item. Check the Vault on your computer."; return@LaunchedEffect }
         item = target
         if (!target.hasValue) { note = "No value saved"; return@LaunchedEffect }
