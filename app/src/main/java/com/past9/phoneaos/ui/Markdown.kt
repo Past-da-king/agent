@@ -15,10 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -27,7 +24,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -140,7 +136,8 @@ private fun QuoteBlock(b: MdBlock.Quote, style: TextStyle, color: Color, onWikiL
 private fun CodeBlock(b: MdBlock.Code, style: TextStyle) {
     val cs = MaterialTheme.colorScheme
     if (VaultRef.contains(b.code)) {
-        Column {
+        Column(Modifier.fillMaxWidth()) {
+            ChatCopyButton(b.code, Modifier.align(Alignment.End).testTag("code-copy"))
             b.code.lines().forEach { line ->
                 VaultLine(line, Modifier, style.copy(fontFamily = FontFamily.Monospace), cs.onSurface)
             }
@@ -148,18 +145,12 @@ private fun CodeBlock(b: MdBlock.Code, style: TextStyle) {
         return
     }
     val ctx = LocalContext.current
-    val clip = LocalClipboardManager.current
     val label = b.lang.ifBlank { ctx.getString(com.past9.phoneaos.R.string.chat_code) }
     Surface(shape = MaterialTheme.shapes.medium, color = cs.surfaceContainerLow, border = BorderStroke(1.dp, cs.outlineVariant), modifier = Modifier.fillMaxWidth()) {
         Column {
             Row(Modifier.fillMaxWidth().background(cs.surfaceContainerHigh).padding(start = 12.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(label.lowercase(), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.weight(1f))
-                androidx.compose.material3.IconButton(onClick = {
-                    clip.setText(AnnotatedString(b.code))
-                    AppNotice.say(ctx.getString(com.past9.phoneaos.R.string.chat_code_copied))
-                }, modifier = Modifier.testTag("code-copy")) {
-                    Icon(Icons.Rounded.ContentCopy, ctx.getString(com.past9.phoneaos.R.string.chat_copy_code), Modifier.heightIn(min = 16.dp), tint = cs.primary)
-                }
+                ChatCopyButton(b.code, Modifier.testTag("code-copy"))
             }
             SelectionContainer {
                 Text(b.code, Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp).testTag("code-block"),
@@ -348,6 +339,39 @@ object Md {
     private val bullet = Regex("^(\\s*)([-*+•]|\\d{1,9}[.)])\\s+(.*)$")
     private val quote = Regex("^\\s{0,3}>\\s?(.*)$")
     private val separator = Regex("""^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$""")
+
+    /** Preserve message Markdown while replacing each OpenUI program with the card's text. */
+    fun clipboardText(text: String): String {
+        val lines = text.split("\n")
+        val output = mutableListOf<String>()
+        var i = 0
+        while (i < lines.size) {
+            val opening = fence.matchEntire(lines[i].removeSuffix("\r"))
+            if (opening == null) {
+                output += lines[i++]
+                continue
+            }
+            val (marker, lang) = opening.destructured
+            var j = i + 1
+            while (j < lines.size) {
+                val line = lines[j]
+                val trimmed = line.trimStart(' ')
+                if (line.length - trimmed.length <= 3 && trimmed.startsWith(marker) &&
+                    trimmed.drop(marker.length).trimEnd(' ', '\t', '\r').all { it == marker.first() }
+                ) break
+                j++
+            }
+            if (lang.startsWith("openui", ignoreCase = true)) {
+                val source = lines.subList(i + 1, j).joinToString("\n")
+                val card = com.past9.phoneaos.ui.openui.OpenUiLang.clipboardText(source)
+                if (card.isNotEmpty()) output += card
+            } else {
+                output += lines.subList(i, (j + 1).coerceAtMost(lines.size))
+            }
+            i = j + 1
+        }
+        return output.joinToString("\n")
+    }
 
     fun parse(text: String): List<MdBlock> {
         val lines = text.replace("\r\n", "\n").split("\n")

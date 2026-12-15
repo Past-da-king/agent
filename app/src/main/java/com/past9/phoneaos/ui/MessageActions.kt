@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Reply
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.TextFields
@@ -26,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +46,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -181,8 +187,17 @@ data class MessageAction(val id: String, val title: String, val line: String, va
 fun MessageActionSheet(item: ChatItem, canSelect: Boolean, onAction: (String) -> Unit, onDismiss: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val ctx = LocalContext.current
+    val text = remember(item.text, item.kind) {
+        if (item.kind == "agent" || item.kind == "report") Md.clipboardText(item.text) else item.text
+    }
+    val copy = rememberExactCopy()
+    var copied by remember(item.id) { mutableStateOf<Any?>(null) }
+    ResetCopied(copied) { copied = null }
     val actions = buildList {
-        add(MessageAction("copy", ctx.getString(R.string.chat_copy_text), ctx.getString(R.string.chat_copy_whole), Icons.Rounded.ContentCopy))
+        if (text.isNotBlank()) add(MessageAction(
+            "copy", ctx.getString(if (copied == null) R.string.chat_copy else R.string.chat_copied),
+            ctx.getString(R.string.chat_copy_whole), if (copied == null) Icons.Rounded.ContentCopy else Icons.Rounded.Check,
+        ))
         add(MessageAction("reply", ctx.getString(R.string.chat_reply_action), ctx.getString(R.string.chat_swipe_to_reply), Icons.AutoMirrored.Rounded.Reply))
         if (canSelect) add(MessageAction("select", ctx.getString(R.string.chat_select_text), ctx.getString(R.string.chat_select_sub), Icons.Rounded.TextFields))
     }
@@ -193,8 +208,15 @@ fun MessageActionSheet(item: ChatItem, canSelect: Boolean, onAction: (String) ->
                 AgentText(item.text.trim(), Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
             actions.forEach { a ->
-                Surface(onClick = { onAction(a.id) }, color = Color.Transparent, shape = RoundedCornerShape(Radius.sm),
-                    modifier = Modifier.fillMaxWidth().testTag("action-" + a.id)) {
+                Surface(onClick = {
+                    if (a.id == "copy") {
+                        copy(text)
+                        copied = Any()
+                    } else onAction(a.id)
+                }, color = Color.Transparent, shape = RoundedCornerShape(Radius.sm),
+                    modifier = Modifier.fillMaxWidth().testTag("action-" + a.id).then(
+                        if (a.id == "copy") Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier
+                    )) {
                     Row(Modifier.heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(a.icon, null, Modifier.size(22.dp), tint = cs.primary)
                         Spacer(Modifier.width(16.dp))
@@ -265,6 +287,36 @@ fun SelectionBar(onCopy: () -> Unit, onReply: () -> Unit, onDone: () -> Unit, mo
 @Composable
 fun rememberExactCopy(): (String) -> Unit {
     val clip = LocalClipboardManager.current
-    val ctx = LocalContext.current
-    return remember(clip) { { text -> clip.setText(AnnotatedString(text)); AppNotice.say(ctx.getString(R.string.chat_copied)) } }
+    val haptic = LocalHapticFeedback.current
+    return remember(clip, haptic) {
+        { text ->
+            clip.setText(AnnotatedString(text))
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+}
+
+@Composable
+private fun ResetCopied(copied: Any?, reset: () -> Unit) {
+    LaunchedEffect(copied) {
+        if (copied != null) {
+            delay(2_000)
+            reset()
+        }
+    }
+}
+
+@Composable
+fun ChatCopyButton(text: String, modifier: Modifier = Modifier) {
+    val copy = rememberExactCopy()
+    var copied by remember(text) { mutableStateOf<Any?>(null) }
+    ResetCopied(copied) { copied = null }
+    TextButton(onClick = {
+        copy(text)
+        copied = Any()
+    }, modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+        Icon(if (copied == null) Icons.Rounded.ContentCopy else Icons.Rounded.Check, null, Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(stringResource(if (copied == null) R.string.chat_copy else R.string.chat_copied))
+    }
 }

@@ -210,6 +210,22 @@ object OpenUiLang {
         titles.distinct().take(4).joinToString(" \u00b7 ")
     }.replace(Regex("\\n{3,}"), "\n\n").trim()
 
+    /** Text values shown by the card, in render order. Actions and URLs are excluded. */
+    internal fun clipboardText(source: String): String {
+        val blocks = mutableListOf<String>()
+        fun walk(value: Any?, key: String = "") {
+            when (value) {
+                is Node -> value.props.forEach { (name, child) -> walk(child, name) }
+                is List<*> -> value.forEach { walk(it, key) }
+                is String -> if (key in copyTextProps) blocks.add(value)
+            }
+        }
+        walk(render(parse(source)).root)
+        return blocks.joinToString("\n\n")
+    }
+
+    private val copyTextProps = setOf("textMarkdown", "text", "title", "heading", "subtitle", "description", "body", "caption", "label")
+
     data class Rendered(val root: Node?, val unresolved: Set<String>, val errors: List<String>)
 
     /** The tree from the entry: `root`, else the first statement that calls the root component. */
