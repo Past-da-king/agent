@@ -7,7 +7,11 @@ struct AgentActivity: ActivityAttributes {
 
 enum SharedInbox {
     static var directory: URL? {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.past9.agent.ios")?
+        #if SIDELOAD
+        return nil
+        #else
+        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.past9.agent.ios")?
             .appending(path: "Shared", directoryHint: .isDirectory)
+        #endif
     }
 }

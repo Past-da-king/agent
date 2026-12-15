@@ -15,6 +15,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  device:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/ios'
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build unsigned arm64 iPhone release
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          command -v xcodegen || brew install xcodegen
+          xcode="$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          export DEVELOPER_DIR="$xcode/Contents/Developer"
+          ios/ci/device.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Agent-iphoneos
+          path: |
+            ios/artifacts/Agent.ipa
+            ios/artifacts/Agent.ipa.sha256
+          if-no-files-found: error
+          retention-days: 7
+
   simulator:
     if: github.event.repository.private == false
     runs-on: macos-15

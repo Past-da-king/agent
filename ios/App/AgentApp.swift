@@ -14,7 +14,9 @@ struct AgentApp: App {
             RootView(model: model)
                 .task { await model.start() }
                 .onReceive(NotificationCenter.default.publisher(for: .init("composeIntent"))) { _ in model.consumeDraft() }
+                #if !SIDELOAD
                 .task(id: model.thinking) { await WorkingActivity.update(model.thinking) }
+                #endif
                 .onChange(of: phase) { _, value in
                     if value == .active { model.consumeDraft() }
                     if value == .active && !model.busy { Task { await model.resume() } }

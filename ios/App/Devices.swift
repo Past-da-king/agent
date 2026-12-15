@@ -33,7 +33,9 @@ struct Wake: Identifiable {
             content.body = "Open Agent to review a wake-up."
             if wake.severity != "heads_up" {
                 content.sound = .default
+                #if !SIDELOAD
                 content.interruptionLevel = .timeSensitive
+                #endif
             }
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, wake.at.timeIntervalSinceNow), repeats: false)
             try? await center.add(UNNotificationRequest(identifier: "wake." + wake.id, content: content, trigger: trigger))

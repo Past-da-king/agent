@@ -21,3 +21,6 @@ DerivedDataDevice.txt
 vendor/bundle/
 
 fastlane/README.md
+
+device.yml
+DeviceBuild/
