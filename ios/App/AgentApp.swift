@@ -8,10 +8,11 @@ struct AgentApp: App {
     @UIApplicationDelegateAdaptor(Alerts.self) var alerts
     @Environment(\.scenePhase) var phase
     @StateObject private var model = ChatModel()
+    @StateObject private var call = LiveCall()
 
     var body: some Scene {
         WindowGroup {
-            RootView(model: model).environmentObject(model)
+            RootView(model: model).environmentObject(model).environmentObject(call)
                 .task { await model.start() }
                 .onReceive(NotificationCenter.default.publisher(for: .init("composeIntent"))) { _ in model.consumeDraft() }
                 #if !SIDELOAD
@@ -71,7 +72,7 @@ struct RootView: View {
     var body: some View {
         Group {
             if let link = model.link {
-                NavigationStack { ChatView(model: model, link: link, palette: palette).background(palette.canvas) }
+                Workspace(model: model, link: link, palette: palette).id(link.deviceID)
             } else {
                 PairView(model: model, palette: palette)
             }
@@ -216,11 +217,11 @@ struct PairView: View {
     }
 }
 
-private struct ChatView: View {
+struct ChatView: View {
     @ObservedObject var model: ChatModel
     let link: Link
     let palette: Palette
-    @StateObject private var call = LiveCall()
+    @EnvironmentObject var call: LiveCall
     @State private var showLibrary = false
     @State private var switching = false
     @State private var importing = false

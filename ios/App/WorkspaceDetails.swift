@@ -1,0 +1,335 @@
+import SwiftUI
+import AgentProtocol
+
+struct EntryDetail: View {
+    let area:Area
+    let item:Entry
+    @Binding var chat:Bool
+    @EnvironmentObject var data:WorkspaceData
+    @EnvironmentObject var model:ChatModel
+    @State private var edit=false
+    @State private var problem:String?
+    @State private var processing=false
+    var current:Entry { data[area.key].first{$0.id==item.id} ?? item }
+    var body:some View {
+        List {
+            if let problem {Text(problem).foregroundStyle(.red)}
+            Section {
+                Label(current.title,systemImage:area.icon).font(.title2.bold()).foregroundStyle(current.tint)
+                ForEach(["description","appName","platform","status","state","line","kind","topics","body","why","blocker","spec","prompt","lastResult","brief","result","about","summary"],id:\.self){ key in
+                    if !current[key].isEmpty {
+                        VStack(alignment:.leading,spacing:4){
+                            Text(key=="lastResult" ? "Last result" : key.capitalized).font(.caption).foregroundStyle(.secondary)
+                            Text(current[key]).textSelection(.enabled)
+                        }
+                    }
+                }
+                if let due=current.due {LabeledContent("Due",value:due.formatted())}
+            }
+            if area == .project {
+                Section("Conversations") {
+                    ForEach(Array(current.chats.reversed()),id:\.self){ id in
+                        NavigationLink { ProjectThread(id:id,name:current.title) } label: {
+                            Label(id==current.chats.last ? "Current chat" : "Earlier chat · \(id.suffix(4))",systemImage:"bubble.left")
+                        }
+                    }
+                    if current.chats.isEmpty { Text("No chats yet") }
+                }
+            }
+            if area == .helpers {
+                if !current["projectChat"].isEmpty {
+                    NavigationLink("Open project chat"){ProjectThread(id:current["projectChat"],name:current.title)}
+                }
+                if current["state"]=="working" {
+                    Button("Stop",systemImage:"stop.circle",role:.destructive){
+                        perform {
+                            let thread=current["projectChat"]
+                            let value=try await model.request(thread.isEmpty ? "helpers.stop":"chat.stop",[thread.isEmpty ? current.id:thread])
+                            if value as? Bool == false {throw WireError.rejected("This run could not be stopped.")}
+                            await data.fetch("helpers",model)
+                        }
+                    }
+                }
+            }
+            if area == .task {
+                Button(current["status"]=="done" ? "Reopen":"Mark complete") {
+                    perform {try await data.write("task",["id":current.id,"status":current["status"]=="done" ? "todo":"done"],model)}
+                }
+            }
+            if area == .trigger {
+                let on=current.raw["enabled"] as? Bool ?? false
+                Button(on ? "Pause":"Resume"){perform{try await data.write("trigger",["id":current.id,"enabled":!on],model)}}
+                Button("Run now"){perform{_ = try await model.request("routines.runNow",[current.id]);await data.fetch("trigger",model)}}
+            }
+            if [.task,.goal,.memory,.people,.trigger,.project].contains(area) {
+                Button("Edit",systemImage:"pencil"){edit=true}
+            }
+            if area == .profiles {
+                Section("Accounts"){
+                    let ids = current.raw["accounts"] as? [String] ?? []
+                    let accounts=data["accounts"].filter{ids.contains($0.id) || $0["profile"]==current.id || $0["profileId"]==current.id}
+                    if accounts.isEmpty {Text("No linked account details supplied")}
+                    ForEach(accounts){account in Text(account.title)}
+                    NavigationLink("Add an app"){ConnectApp(profile:current.id)}
+                }
+            }
+            if area == .learned {
+                ForEach((current.raw["tools"] as? [Fields] ?? []).map(Entry.init)){tool in Text(tool.title)}
+            }
+            if [.miniapp,.learned,.memory,.people,.goal,.accounts].contains(area) {
+                Button("Ask \(model.agentName)",systemImage:"bubble.left") {
+                    model.draft += (model.draft.isEmpty ? "" : "\n") + (area == .miniapp ? "Open the mini-app " : "Tell me about ") + current.title
+                    chat=true
+                }
+            }
+        }.disabled(processing).navigationTitle(area.rawValue).navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented:$edit){EntryEditor(area:area,entry:current)}
+        .task {if area == .profiles {await data.fetch("accounts",model)}}
+    }
+    func perform(_ action:@escaping @MainActor () async throws -> Void){
+        processing=true;problem=nil
+        Task { defer {processing=false}; do {try await action()}catch{problem=error.localizedDescription} }
+    }
+}
+
+struct EntryEditor: View {
+    let area:Area
+    let entry:Entry?
+    @EnvironmentObject var model:ChatModel
+    @EnvironmentObject var data:WorkspaceData
+    @Environment(\.dismiss) var dismiss
+    @State private var name=""
+    @State private var details=""
+    @State private var spec="08:00"
+    @State private var kind="daily"
+    @State private var goal=""
+    @State private var owner="user"
+    @State private var deadline=Date()
+    @State private var hasDue=false
+    @State private var saving=false
+    @State private var issue:String?
+    @State private var enabled=false
+    var detailKey:String { [Area.task:"notes",.project:"description",.goal:"why",.trigger:"prompt"][area] ?? "body" }
+    var body:some View {
+        NavigationStack {
+            Form {
+                if let issue {Text(issue).foregroundStyle(.red)}
+                TextField("Title",text:$name)
+                TextField(detailKey.capitalized,text:$details,axis:.vertical).lineLimit(4...12)
+                if area == .task {
+                    Picker("Owner",selection:$owner){Text("Me").tag("user");Text(model.agentName).tag("agent")}
+                    Picker("Goal",selection:$goal){Text("None").tag("");ForEach(data["goal"]){g in Text(g.title).tag(g.id)}}
+                    Toggle("Due date",isOn:$hasDue)
+                    if hasDue {DatePicker("Due",selection:$deadline)}
+                }
+                if area == .trigger {
+                    Picker("Schedule",selection:$kind){ForEach(["daily","at","interval","event"],id:\.self){Text($0.capitalized).tag($0)}}
+                    TextField("Schedule",text:$spec)
+                    Text(["daily":"24-hour time, e.g. 08:00","at":"ISO date and time","interval":"Minutes between runs, at least 15","event":"JSON event filter"][kind] ?? "").font(.caption)
+                    Toggle("Enabled",isOn:$enabled)
+                }
+            }.navigationTitle(entry == nil ? "Create":"Edit").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement:.cancellationAction){Button("Cancel"){dismiss()}}
+                ToolbarItem(placement:.confirmationAction){Button("Save"){save()}.disabled(saving || name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !model.online)}
+            }
+        }.onAppear {
+            guard let entry else{return}
+            name=entry.title;details=entry[detailKey]
+            goal=entry["goalId"];owner=entry["owner"].isEmpty ? "user":entry["owner"]
+            if let date=entry.due {hasDue=true;deadline=date}
+            enabled=entry.raw["enabled"] as? Bool ?? false
+            kind=entry["kind"];spec=entry["spec"]
+        }
+    }
+    func save(){
+        var patch:Fields=[([Area.project,.trigger].contains(area) ? "name":"title"):name,detailKey:details]
+        if let entry {patch["id"]=entry.id}
+        if area == .task {
+            patch["owner"]=owner
+            patch["goalId"]=goal.isEmpty ? NSNull() as Any : goal as Any
+            patch["dueAt"]=hasDue ? Int64(deadline.timeIntervalSince1970*1000) as Any : NSNull() as Any
+        }
+        if area == .project && entry == nil {patch["chats"]=["pc"+String(UUID().uuidString.replacingOccurrences(of:"-",with:"").lowercased().prefix(16))]}
+        if area == .people {patch["kind"]="person"}
+        if area == .trigger {
+            guard !details.isEmpty,!spec.isEmpty else {issue="Enter a prompt and schedule.";return}
+            patch["kind"]=kind;patch["spec"]=spec;patch["enabled"]=enabled
+        }
+        saving=true
+        Task {
+            defer {saving=false}
+            do {try await data.write(area.key,patch,model);dismiss()}catch{issue=error.localizedDescription}
+        }
+    }
+}
+
+
+struct ProjectThread:View {
+    let id:String
+    let name:String
+    @EnvironmentObject var model:ChatModel
+    @Environment(\.colorScheme) var scheme
+    @State var rows:[ChatRow]=[]
+    @State var draft=""
+    @State var busy=false
+    @State var errorText:String?
+    @State var nonce=UUID()
+    var body:some View {
+        ScrollViewReader { reader in
+            List {
+                if let errorText {Text(errorText).foregroundStyle(.red)}
+                if rows.isEmpty && errorText == nil {ContentUnavailableView("Start the conversation",systemImage:"bubble.left")}
+                ForEach(rows){row in
+                    VStack(alignment:.leading,spacing:6){
+                        Text(row.kind=="user" ? "You" : model.agentName).font(.caption.bold()).foregroundStyle(.secondary)
+                        MessageContent(message:row.text,palette:Palette(dark:scheme == .dark)){draft=$0}
+                    }.id(row.id)
+                }
+            }.onChange(of:rows.last?.id){_,id in if let id {reader.scrollTo(id,anchor:.bottom)}}
+        }.navigationTitle(name).navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge:.bottom){
+            HStack {
+                TextField("Message project",text:$draft,axis:.vertical).lineLimit(1...5)
+                Button("Send",systemImage:"arrow.up.circle.fill"){Task{await send()}}
+                    .labelStyle(.iconOnly).font(.title).disabled(busy || draft.isEmpty || !model.online)
+            }.padding().background(.regularMaterial)
+        }
+        .task(id:model.threadRevision){await load()}
+        .refreshable {await load()}
+    }
+    func load() async {
+        do {
+            let args:Fields=["chat":id,"limit":100,"newestFirst":true,"kinds":["user","agent","notice"]]
+            let value=try await model.request("data.where",["chat_item",args])
+            let bytes=try JSONSerialization.data(withJSONObject:value)
+            rows=try JSONDecoder().decode([ChatRow].self,from:bytes).sorted{$0.createdAt<$1.createdAt}
+            errorText=nil
+        } catch {errorText=error.localizedDescription}
+    }
+    func send() async {
+        busy=true;defer{busy=false}
+        let message=draft
+        do {
+            let body:Fields=["chat":id,"text":message,"sendId":nonce.uuidString.lowercased(),"sentAt":Int64(Date().timeIntervalSince1970*1000),"fresh":false,"attachments":[String]()]
+            guard let reply=try await model.request("chat.sendOnce",[body]) as? Fields,reply["accepted"] as? Bool == true else{throw WireError.invalidResponse}
+            nonce=UUID()
+            if draft==message {draft=""}
+            await load()
+        }catch{errorText=error.localizedDescription}
+    }
+}
+
+struct HistorySearch:View {
+    @EnvironmentObject var model:ChatModel
+    @State var query=""
+    @State var results:[String]=[]
+    @State var status="Search saved conversations"
+    var body:some View {
+        List {
+            if results.isEmpty {Text(status).foregroundStyle(.secondary)}
+            ForEach(results.indices,id:\.self){i in Text(results[i]).textSelection(.enabled)}
+        }.searchable(text:$query).onSubmit(of:.search){
+            Task{
+                do {
+                    status="Searching…"
+                    guard let records=try await model.request("memory.searchChats",[query,20]) as? [Fields] else{throw WireError.invalidResponse}
+                    results=records.flatMap{$0["snippets"] as? [String] ?? []}
+                    status="No matches"
+                } catch {results=[];status=error.localizedDescription}
+            }
+        }
+    }
+}
+
+struct ConnectApp:View {
+    @EnvironmentObject var data:WorkspaceData
+    @EnvironmentObject var model:ChatModel
+    @Environment(\.openURL) var openURL
+    @Environment(\.scenePhase) var phase
+    @State var profile=""
+    @State var query=""
+    @State var apps:[Entry]=[]
+    @State var issue:String?
+    @State var loading=false
+    @State var starting=false
+    var body:some View {
+        List {
+            Picker("Profile",selection:$profile){Text("General").tag("");ForEach(data["profiles"]){p in Text(p.title).tag(p.id)}}
+            if let issue {Text(issue).foregroundStyle(.red)}
+            if loading || starting {ProgressView()}
+            if apps.isEmpty && !loading && issue==nil { Text("No matching apps") }
+            ForEach(apps){app in
+                Button {Task{await connect(app)}} label:{
+                    HStack {Text(app.title);Spacer();Text("Sign in").foregroundStyle(Color.accentColor)}
+                }.disabled(starting)
+            }
+        }.navigationTitle("Add an app").searchable(text:$query)
+        .task {await data.fetch("profiles",model)}
+        .onChange(of:phase){_,phase in if phase == .active {Task{await data.fetch("accounts",model)}}}
+        .task(id:query){
+            let text=query
+            do {
+                try await Task.sleep(for:.milliseconds(300))
+                loading=true;issue=nil
+                let value=try await model.request(text.isEmpty ? "apps.catalog":"apps.search",text.isEmpty ? []:[text])
+                guard let records=value as? [Fields] else{throw WireError.invalidResponse}
+                if text==query {apps=records.map(Entry.init).filter{!$0["slug"].isEmpty}}
+            } catch {if !Task.isCancelled {issue=error.localizedDescription}}
+            if text==query {loading=false}
+        }
+    }
+    func connect(_ app:Entry) async {
+        starting=true;defer{starting=false}
+        do {
+            guard let response=try await model.request("apps.connectLink",[app["slug"],profile]) as? Fields else {throw WireError.invalidResponse}
+            guard response["ok"] as? Bool==true,let link=response["link"] as? String,let url=URL(string:link),url.scheme=="https",url.host != nil else {throw WireError.rejected(response["message"] as? String ?? "Could not start sign-in.")}
+            openURL(url){ accepted in if !accepted {issue="Unable to open sign-in."} }
+        } catch {issue=error.localizedDescription}
+    }
+}
+
+struct Recordings:View {
+    @ObservedObject var audio:AudioLibrary
+    @State var issue:String?
+    var body:some View {
+        List {
+            if let issue {Text(issue)}
+            if audio.clips.isEmpty {ContentUnavailableView("No recordings yet",systemImage:"waveform",description:Text("Voice notes and call audio saved on this iPhone appear here."))}
+            ForEach(audio.clips,id:\.self){clip in
+                VStack(alignment:.leading){
+                    Text(audio.date(clip).formatted()).font(.headline)
+                    HStack{
+                        PlayClip(audio:audio,url:clip){issue=$0}
+                        Spacer()
+                        ShareLink(item:clip)
+                    }.buttonStyle(.borderless)
+                }
+            }
+        }.onAppear{audio.reload()}
+    }
+}
+
+struct ApprovalReview:View {
+    @EnvironmentObject var model:ChatModel
+    @Environment(\.dismiss) var dismiss
+    let row:ChatRow
+    var body:some View {
+        ScrollView{
+            VStack(alignment:.leading,spacing:18){
+                Label("Review request",systemImage:"checkmark.shield").font(.title2.bold())
+                Text(row.metadata["summary"] as? String ?? row.text).font(.headline)
+                if let detail=row.metadata["details"] as? String {Text(detail).textSelection(.enabled)}
+                if let error=model.error {Text(error).foregroundStyle(.red)}
+                if model.rows.contains(where:{$0.id==row.id && $0.isPendingApproval}) {
+                    HStack {
+                        Button("Decline",role:.destructive){decide(false)}.buttonStyle(.bordered)
+                        Spacer()
+                        Button("Approve"){decide(true)}.buttonStyle(.borderedProminent)
+                    }.controlSize(.large).disabled(!model.online || model.busy)
+                } else {Text("Already answered")}
+            }.padding(24)
+        }.presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
+    }
+    func decide(_ value:Bool){Task{if await model.decide(row,approve:value){dismiss()}}}
+}

@@ -14,6 +14,9 @@ final class ChatModel: ObservableObject {
     @Published private(set) var busy = false
     @Published var error: String?
     @Published var pairingStatus: String?
+    @Published var openComposer = false
+    @Published var revision = 0
+    @Published var threadRevision = 0
     @Published var draft = ""
     @Published private(set) var recording = false
     @Published private(set) var audio: URL?
@@ -93,14 +96,15 @@ final class ChatModel: ObservableObject {
     private var retryContent: [String] = []
     private var uncertainSend = false
     #if DEBUG
-    private let fixture = ProcessInfo.processInfo.arguments.contains("--ui-fixture")
+    let fixture = ProcessInfo.processInfo.arguments.contains("--ui-fixture")
     #else
-    private let fixture = false
+    let fixture = false
     #endif
 
     func consumeDraft() {
         guard link != nil, draft.isEmpty, let text = UserDefaults.standard.string(forKey: "shortcutDraft") else { return }
         draft = text
+        openComposer = true
         UserDefaults.standard.removeObject(forKey: "shortcutDraft")
     }
 
@@ -287,6 +291,7 @@ final class ChatModel: ObservableObject {
     }
 
     private func handle(_ name: String, _ payload: [String: Any]) {
+        if name.hasSuffix("helpers.cards") || name.hasSuffix("apps.changed") || name.hasSuffix("profiles.changed") || (name.hasSuffix("data.changed") && payload["entity"] as? String != "chat_item") { revision += 1 }
         if name == "wakeups.changed" { applyWakes(payload) }
         if name == "device.command", payload["kind"] as? String == "tool", payload["tool"] as? String == "receive_file",
            let id = payload["id"] as? String, let args = payload["args"] as? [String: Any], let client {
@@ -304,6 +309,7 @@ final class ChatModel: ObservableObject {
                 return
             }
             guard payload["entity"] as? String == "chat_item" else { return }
+            threadRevision += 1
             let row = (payload["row"] as? [String: Any]).flatMap(decode)
             guard let id = row?.id ?? payload["id"] as? String else { return }
             if snapshotInProgress { changedIDs.insert(id) }

@@ -63,6 +63,7 @@ struct SoundMeter: View {
 struct AgentSettings: View {
     @ObservedObject var model: ChatModel
     @State private var status: String?
+    @AppStorage("appearance") var appearance = "System"
     @AppStorage("showTimes") private var showTimes = true
     @AppStorage("feedback") private var feedback = true
     var body: some View {
@@ -98,6 +99,8 @@ struct AgentSettings: View {
                     LabeledContent("Build", value: info?["CFBundleVersion"] as? String ?? "Unknown")
                 }.navigationTitle("About").navigationBarTitleDisplayMode(.inline)
             } label: { Label("About", systemImage: "info.circle") }
+            Section("Appearance") { Picker("Theme",selection:$appearance) { ForEach(["System","Light","Dark"],id:\.self) { Text($0).tag($0) } } }
+            Section("Assistant") { ForEach([Area.profile,.voice,.notifications,.models,.automation,.wakes,.connections]) { target in NavigationLink(value:target){ Label(target.rawValue,systemImage:target.icon) } } }
         }.navigationTitle("Settings").tint(.accentColor)
     }
 }
