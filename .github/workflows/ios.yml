@@ -12,13 +12,13 @@ permissions:
 
 concurrency:
   group: ios-staged-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   simulator:
     if: github.event.repository.private == false
     runs-on: macos-26
-    timeout-minutes: 24
+    timeout-minutes: 38
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
@@ -31,32 +31,71 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: '1'
       - name: Build app, extensions and tests
         id: build
-        timeout-minutes: 8
+        timeout-minutes: 12
         run: ios/ci/simulator.sh build
-      - name: Capture the launch screens
-        id: screens
-        timeout-minutes: 6
-        run: ios/ci/simulator.sh screens
-      - name: Publish launch screens
+      - name: Light interaction tests
+        if: always() && steps.build.outcome == 'success'
+        timeout-minutes: 12
+        run: ios/ci/simulator.sh light
+      - name: Publish light screenshots
         if: always() && steps.build.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: launch-screens
-          path: ios/artifacts/*.png
+          name: light-screens
+          path: ios/artifacts/light-screenshots/
           retention-days: 7
-      - name: Light interaction tests
-        if: always() && steps.screens.outcome == 'success'
-        timeout-minutes: 5
-        run: ios/ci/simulator.sh light
       - name: Dark interaction tests
-        if: always() && steps.screens.outcome == 'success'
-        timeout-minutes: 5
+        if: always() && steps.build.outcome == 'success'
+        timeout-minutes: 12
         run: ios/ci/simulator.sh dark
       - name: Simulator screenshots and test results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ios-simulator
-          path: ios/artifacts/*-screenshots/
+          name: dark-screens
+          path: ios/artifacts/dark-screenshots/
           retention-days: 7
           if-no-files-found: warn
+
+  testflight:
+    needs: simulator
+    if: >-
+      github.repository == 'Past-da-king/agent' &&
+      github.ref == 'refs/heads/ios' &&
+      github.event_name == 'push' &&
+      startsWith(github.event.head_commit.message, '[testflight] ') &&
+      vars.IOS_BETA_ENABLED == 'true'
+    environment: ios-testflight
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+          working-directory: ios
+          bundler-cache: true
+      - name: Rehearse profile assignment offline
+        run: bundle exec ruby ci/signing-test.rb
+      - name: Generate the release project
+        run: |
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate
+          plutil -replace aps-environment -string production App/Agent.entitlements
+      - name: Sign on the ephemeral runner and upload to TestFlight
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          DIST_P12_BASE64: ${{ secrets.DIST_P12_BASE64 }}
+          DIST_P12_PASSWORD: ${{ secrets.DIST_P12_PASSWORD }}
+          DIST_CERT_ID: ${{ secrets.DIST_CERT_ID }}
+          FASTLANE_OPT_OUT_USAGE: '1'
+          FASTLANE_SKIP_UPDATE_CHECK: '1'
+        run: bundle exec fastlane ios beta

@@ -1,18 +1,60 @@
+require "base64"
+require "securerandom"
+require "tmpdir"
+require "xcodeproj"
+
 default_platform(:ios)
 platform :ios do
-  desc "Build and upload a signed iPhone beta from the ios branch"
+  desc "Build and upload a signed beta from a protected ios branch push"
   lane :beta do
-    UI.user_error!("Use the ios branch") unless git_branch == "ios"
-    ensure_git_status_clean
+    UI.user_error!("Use a protected ios release push") unless
+      ENV["GITHUB_REF"] == "refs/heads/ios" && ENV["GITHUB_EVENT_NAME"] == "push" &&
+      ENV["GITHUB_REPOSITORY"] == "Past-da-king/agent"
+    team = ENV.fetch("APPLE_TEAM_ID")
+    UI.user_error!("Invalid Apple team") unless team.match?(/\A[A-Z0-9]{10}\z/)
     api = app_store_connect_api_key(
       key_id: ENV.fetch("ASC_KEY_ID"), issuer_id: ENV.fetch("ASC_ISSUER_ID"),
-      key_filepath: ENV.fetch("ASC_KEY_PATH")
+      key_content: ENV.fetch("ASC_KEY_P8_BASE64"), is_key_content_base64: true, in_house: false
     )
-    sh("cd .. && xcodegen generate")
-    build_app(project: "Agent.xcodeproj", scheme: "Agent", configuration: "Release",
-              export_method: "app-store", output_directory: "artifacts",
-              xcargs: "DEVELOPMENT_TEAM=#{ENV.fetch('APPLE_TEAM_ID')} CURRENT_PROJECT_VERSION=#{Time.now.to_i} CODE_SIGN_STYLE=Automatic -allowProvisioningUpdates -authenticationKeyPath '#{ENV.fetch('ASC_KEY_PATH')}' -authenticationKeyID #{ENV.fetch('ASC_KEY_ID')} -authenticationKeyIssuerID #{ENV.fetch('ASC_ISSUER_ID')}",
-              export_xcargs: "-allowProvisioningUpdates -authenticationKeyPath '#{ENV.fetch('ASC_KEY_PATH')}' -authenticationKeyID #{ENV.fetch('ASC_KEY_ID')} -authenticationKeyIssuerID #{ENV.fetch('ASC_ISSUER_ID')}")
-    upload_to_testflight(api_key: api, skip_waiting_for_build_processing: true)
+    bundle = "com.past9.agent.ios"
+    identifiers = { "Agent" => bundle, "AgentWidget" => "#{bundle}.widget", "AgentShare" => "#{bundle}.share" }
+    profiles = {}
+    project_path = File.join(ENV.fetch("GITHUB_WORKSPACE"), "ios", "Agent.xcodeproj")
+    keychain = "agent-#{SecureRandom.hex(8)}"
+    password = SecureRandom.hex(32)
+    create_keychain(name: keychain, password: password, default_keychain: false, unlock: true,
+                    timeout: 3600, add_to_search_list: true)
+    begin
+      Dir.mktmpdir("agent-signing") do |dir|
+        p12 = File.join(dir, "distribution.p12")
+        File.open(p12, "wb", 0600) { |out| out.write(Base64.strict_decode64(ENV.fetch("DIST_P12_BASE64"))) }
+        import_certificate(certificate_path: p12, certificate_password: ENV.fetch("DIST_P12_PASSWORD"),
+                           keychain_name: keychain, keychain_password: password)
+        project = Xcodeproj::Project.open(project_path)
+        identifiers.each do |target_name, identifier|
+          target = project.targets.find { |candidate| candidate.name == target_name }
+          UI.user_error!("Missing #{target_name}") unless target
+          name = "Agent App Store #{identifier} #{ENV.fetch('DIST_CERT_ID')}"
+          get_provisioning_profile(api_key: api, app_identifier: identifier, cert_id: ENV.fetch("DIST_CERT_ID"),
+                                   provisioning_name: name, ignore_profiles_with_different_name: true,
+                                   output_path: dir, filename: "#{target_name}.mobileprovision")
+          profiles[identifier] = name
+          release = target.build_configurations.find { |config| config.name == "Release" }
+          settings = release.build_settings
+          UI.user_error!("Bundle ID mismatch") unless settings["PRODUCT_BUNDLE_IDENTIFIER"] == identifier
+          settings.merge!("DEVELOPMENT_TEAM" => team, "CODE_SIGN_STYLE" => "Manual",
+                          "CODE_SIGN_IDENTITY" => "Apple Distribution", "PROVISIONING_PROFILE_SPECIFIER" => name)
+        end
+        project.save
+        ipa = build_app(project: project_path, scheme: "Agent", configuration: "Release",
+                        export_method: "app-store", output_directory: "artifacts", skip_profile_detection: true,
+                        xcargs: "CURRENT_PROJECT_VERSION=#{Time.now.to_i}",
+                        export_options: { signingStyle: "manual", teamID: team, provisioningProfiles: profiles })
+        upload_to_testflight(api_key: api, app_identifier: bundle, ipa: ipa,
+                             distribute_external: false, skip_waiting_for_build_processing: true)
+      end
+    ensure
+      delete_keychain(name: keychain)
+    end
   end
 end

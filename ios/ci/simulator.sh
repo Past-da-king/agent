@@ -8,6 +8,8 @@ if [[ "$stage" == build || "$stage" == all ]]; then
 swift test
 node --test Node/*.test.mjs
 ruby -c fastlane/Fastfile
+ruby ci/release-check.rb
+node ci/distribution.mjs --self-test
 xcodegen generate
 sdk="$(xcrun --sdk iphonesimulator --show-sdk-version)"
 echo "Selecting an iPhone for the Xcode iOS $sdk simulator SDK"
