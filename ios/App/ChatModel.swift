@@ -71,6 +71,7 @@ final class ChatModel: ObservableObject {
             if fixture {
                 link = Link(address: offer.addresses[0], fingerprint: "", pass: "", name: "Demo node")
                 online = true
+                draft = ProcessInfo.processInfo.environment["FIXTURE_TEXT"] ?? ""
                 return
             }
             let paired = try await NodeClient.pair(offer, checkedFingerprint: checkedFingerprint)

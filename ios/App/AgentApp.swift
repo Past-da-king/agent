@@ -76,7 +76,7 @@ struct RootView: View {
 private struct PairView: View {
     @ObservedObject var model: ChatModel
     let palette: Palette
-    @State private var link = ""
+    @State private var link = ProcessInfo.processInfo.environment["FIXTURE_LINK"] ?? ""
     @State private var host = ""
     @State private var code = ""
     @State private var useCode = false
