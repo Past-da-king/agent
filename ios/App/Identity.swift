@@ -76,8 +76,8 @@ struct AgentSettings: View {
                         Text(model.link?.name ?? "Offline").foregroundStyle(.secondary)
                     }
                 }.padding(.vertical, 8)
-                NavigationLink { NodeList(model: model, method: "devices.list").navigationTitle("Devices") } label: { Label("Linked devices", systemImage: "laptopcomputer.and.iphone") }
-                NavigationLink { NodeList(model: model, method: "profiles.list").navigationTitle("Profiles") } label: { Label("Profiles", systemImage: "person.crop.circle") }
+                NavigationLink { Hub(area:.devices,chat:.constant(false)) } label: { Label("Linked devices", systemImage: "laptopcomputer.and.iphone") }
+                NavigationLink { Hub(area:.profiles,chat:.constant(false)) } label: { Label("Profiles", systemImage: "person.crop.circle") }
             }
             Section("Conversation") {
                 Toggle("Message times", isOn: $showTimes)

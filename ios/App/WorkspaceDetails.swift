@@ -34,6 +34,13 @@ struct EntryDetail: View {
                         }
                     }
                     if current.chats.isEmpty { Text("No chats yet") }
+                    Button("Add conversation",systemImage:"square.and.pencil") {
+                        perform {
+                            let next="pc"+String(UUID().uuidString.replacingOccurrences(of:"-",with:"").lowercased().prefix(16))
+                            guard let fresh=try await model.request("data.get",["project",current.id]) as? Fields else {throw WireError.invalidResponse}
+                            try await data.write("project",["id":current.id,"chats":Entry(raw:fresh).chats+[next]],model)
+                        }
+                    }
                 }
             }
             if area == .helpers {
@@ -51,6 +58,17 @@ struct EntryDetail: View {
                     }
                 }
             }
+            if area == .memory || area == .people {
+                NavigationLink("Version history"){PageHistory(id:current.id)}
+                Button(current.raw["pinned"] as? Bool == true ? "Unpin":"Pin") {
+                    perform {try await data.write("memory",["id":current.id,"pinned":current.raw["pinned"] as? Bool != true],model)}
+                }
+            }
+            if area == .goal {
+                Button(current["status"]=="achieved" ? "Reopen":"Mark achieved") {
+                    perform {try await data.write("goal",["id":current.id,"status":current["status"]=="achieved" ? "open":"achieved"],model)}
+                }
+            }
             if area == .task {
                 Button(current["status"]=="done" ? "Reopen":"Mark complete") {
                     perform {try await data.write("task",["id":current.id,"status":current["status"]=="done" ? "todo":"done"],model)}
@@ -66,12 +84,32 @@ struct EntryDetail: View {
             }
             if area == .profiles {
                 Section("Accounts"){
-                    let ids = current.raw["accounts"] as? [String] ?? []
+                    let ids = (current.raw["accounts"] as? [Fields] ?? []).compactMap{$0["id"] as? String}
                     let accounts=data["accounts"].filter{ids.contains($0.id) || $0["profile"]==current.id || $0["profileId"]==current.id}
                     if accounts.isEmpty {Text("No linked account details supplied")}
                     ForEach(accounts){account in Text(account.title)}
                     NavigationLink("Add an app"){ConnectApp(profile:current.id)}
                 }
+            }
+            if area == .browser {
+                Section("Google sign-ins") {
+                    let names=current.raw["google"] as? [String] ?? []
+                    if names.isEmpty {Text("No sign-ins reported")}
+                    ForEach(names,id:\.self){name in Text(name)}
+                }
+                Section("Used by") {
+                    ForEach(current.raw["usedBy"] as? [String] ?? [],id:\.self){name in Text(name)}
+                }
+            }
+            if area == .accounts {
+                if let rules=current.raw["rules"] as? Fields {
+                    Section("Access") {
+                        ForEach(rules.keys.sorted(),id:\.self){key in
+                            if let value=rules[key] as? String {LabeledContent(key.capitalized,value:value)}
+                        }
+                    }
+                }
+                NavigationLink("Connect another account"){ConnectApp()}
             }
             if area == .learned {
                 ForEach((current.raw["tools"] as? [Fields] ?? []).map(Entry.init)){tool in Text(tool.title)}
@@ -84,7 +122,7 @@ struct EntryDetail: View {
             }
         }.disabled(processing).navigationTitle(area.rawValue).navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented:$edit){EntryEditor(area:area,entry:current)}
-        .task {if area == .profiles {await data.fetch("accounts",model)}}
+        .task {if area == .profiles {await data.fetch("accounts",model)}; if area == .task {await data.fetch("goal",model)}}
     }
     func perform(_ action:@escaping @MainActor () async throws -> Void){
         processing=true;problem=nil
@@ -188,6 +226,7 @@ struct ProjectThread:View {
                 }
             }.onChange(of:rows.last?.id){_,id in if let id {reader.scrollTo(id,anchor:.bottom)}}
         }.navigationTitle(name).navigationBarTitleDisplayMode(.inline)
+        .onChange(of:draft){_,_ in nonce=UUID()}
         .safeAreaInset(edge:.bottom){
             HStack {
                 TextField("Message project",text:$draft,axis:.vertical).lineLimit(1...5)
@@ -247,7 +286,7 @@ struct ConnectApp:View {
     @EnvironmentObject var model:ChatModel
     @Environment(\.openURL) var openURL
     @Environment(\.scenePhase) var phase
-    @State var profile=""
+    @State var profile="general"
     @State var query=""
     @State var apps:[Entry]=[]
     @State var issue:String?
@@ -255,7 +294,7 @@ struct ConnectApp:View {
     @State var starting=false
     var body:some View {
         List {
-            Picker("Profile",selection:$profile){Text("General").tag("");ForEach(data["profiles"]){p in Text(p.title).tag(p.id)}}
+            Picker("Profile",selection:$profile){Text("General").tag("general");ForEach(data["profiles"].filter{$0.id != "general"}){p in Text(p.title).tag(p.id)}}
             if let issue {Text(issue).foregroundStyle(.red)}
             if loading || starting {ProgressView()}
             if apps.isEmpty && !loading && issue==nil { Text("No matching apps") }
@@ -268,6 +307,12 @@ struct ConnectApp:View {
         .task {await data.fetch("profiles",model)}
         .onChange(of:phase){_,phase in if phase == .active {Task{await data.fetch("accounts",model)}}}
         .task(id:query){
+            #if DEBUG
+            if model.fixture {
+                apps=["Calendar","Drive","Gmail","Slack"].filter{query.isEmpty || $0.localizedCaseInsensitiveContains(query)}.map{Entry(raw:["name":$0,"slug":$0.lowercased()])}
+                return
+            }
+            #endif
             let text=query
             do {
                 try await Task.sleep(for:.milliseconds(300))
@@ -332,4 +377,29 @@ struct ApprovalReview:View {
         }.presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
     }
     func decide(_ value:Bool){Task{if await model.decide(row,approve:value){dismiss()}}}
+}
+
+struct PageHistory:View {
+    let id:String
+    @EnvironmentObject var model:ChatModel
+    @State var versions:[Fields]=[]
+    @State var status="Loading history…"
+    var body:some View {
+        List {
+            if versions.isEmpty {Text(status).foregroundStyle(.secondary)}
+            ForEach(versions.indices,id:\.self) { i in
+                let v=Entry(raw:versions[i])
+                DisclosureGroup(v["title"].isEmpty ? "Earlier version" : v["title"]){
+                    Text(v["by"]).font(.caption)
+                    Text(v["reason"]).foregroundStyle(.secondary)
+                    Text(v["body"]).textSelection(.enabled)
+                }
+            }
+        }.navigationTitle("Version history").task {
+            do {
+                guard let rows=try await model.request("memory.history",[id]) as? [Fields] else{throw WireError.invalidResponse}
+                versions=rows;status="No earlier versions"
+            }catch{status=error.localizedDescription}
+        }
+    }
 }

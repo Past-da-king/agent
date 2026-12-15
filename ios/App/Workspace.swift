@@ -89,7 +89,7 @@ struct Workspace: View {
                 TabView(selection:$tab) {
                     ForEach([Area.home,.chats,.task,.connections,.more]) { section in
                         NavigationStack {
-                            Hub(area:preview ?? section,chat:$chat)
+                            Hub(area: section == .home ? (preview ?? section) : section,chat:$chat)
                                 .navigationDestination(for:Area.self) { target in Hub(area:target,chat:$chat) }
                         }.tabItem { Label(section.rawValue,systemImage:section.icon) }.tag(section)
                     }
@@ -105,6 +105,7 @@ struct Workspace: View {
                     }
                 }
                 .onOpenURL { url in if url.scheme=="agent" && url.host=="compose" { chat=true } }
+                .onChange(of:model.vaultRef){_,ref in if ref != nil { chat=true }}
                 .onChange(of:model.openComposer,initial:true) { _,open in if open { chat=true; model.openComposer=false } }
             }
         }.environmentObject(data)
@@ -172,7 +173,7 @@ struct Hub: View {
     @ViewBuilder var content:some View {
         switch area {
         case .settings: AgentSettings(model:model)
-        case .vault: VaultPicker(model:model)
+        case .vault: VaultPicker(model:model).onChange(of:model.vaultRef){_,ref in if ref != nil { chat=true }}
         case .connect: ConnectApp()
         case .recordings: Recordings(audio:model.library)
         case .history: HistorySearch()
@@ -221,7 +222,7 @@ extension Hub {
             Section("Assistant") { links([.live,.voice,.devices,.browser,.profile,.settings]) }
         case .connections:
             Section("Profiles") { entries(.profiles); route(.profiles) }
-            Section("Connected accounts") { route(.connect); entries(.accounts) }
+            Section("Connected accounts") { route(.connect); entries(.accounts); route(.accounts) }
             Section { links([.learned,.devices,.browser,.miniapp,.vault]) }
         case .chats:
             Section {

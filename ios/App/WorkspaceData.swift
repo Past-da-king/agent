@@ -16,13 +16,13 @@ struct Entry: Identifiable {
     var tint: Color {
         switch self["color"].lowercased() {
         case "green","mint","sage","emerald","forest": return .green
-        case "rose","pink","berry": return .pink
+        case "rose","pink","berry","magenta": return .pink
         case "gold","orange","amber","peach": return .orange
         case "blue","sky","ocean": return .blue
-        case "red","coral": return .red
+        case "red","coral","ember": return .red
         case "purple","plum","violet": return .purple
         case "teal","aqua": return .teal
-        case "slate","gray": return .gray
+        case "slate","gray","graphite": return .gray
         default:
             if self["color"].hasPrefix("#"), let hex = Int(self["color"].dropFirst(),radix:16) {
                 return Color(red:Double(hex>>16 & 255)/255,green:Double(hex>>8 & 255)/255,blue:Double(hex & 255)/255)
@@ -69,6 +69,9 @@ struct Entry: Identifiable {
                 }
                 return
             }
+            if key == "accounts",let problem=object?["message"] as? String,!problem.isEmpty {
+                throw WireError.rejected(problem)
+            }
             let field = ["helpers":"cards","browser":"people"][key] ?? key
             guard let records = value as? [Fields] ?? object?[field] as? [Fields] else { throw WireError.invalidResponse }
             var seen = Set<String>()
@@ -91,7 +94,7 @@ struct Entry: Identifiable {
             "helpers":[["id":"a","label":"Research assistant","state":"working","line":"Comparing venue availability"],["id":"b","label":"Studio planner","state":"done","line":"Agenda ready","result":"All speakers confirmed."]],
             "project":[["id":"p","name":"Studio launch","description":"The first collection","chats":["pc123"]],["id":"s","name":"Summer trip","description":"Travel plans","chats":["pc456"]]],
             "memory":[["id":"m","title":"Editorial style","body":"Keep captions short and conversational.","topics":"Studio","pinned":true],["id":"a","title":"Maya Chen","kind":"person","body":"Photography and art direction."]],
-            "profiles":[["id":"p","name":"Studio","color":"teal"],["id":"f","name":"Personal","color":"iris"]],
+            "profiles":[["id":"p","name":"Studio","color":"teal","accounts":[["id":"a"]]],["id":"f","name":"Personal","color":"iris","accounts":[["id":"b"]]]],
             "accounts":[["id":"a","label":"Studio calendar","appName":"Google Calendar","status":"Active"],["id":"b","label":"Personal inbox","appName":"Gmail","status":"Active"]],
             "learned":[["name":"Portfolio","description":"Review new enquiries"]],
             "trigger":[["name":"Morning briefing","kind":"daily","spec":"08:00","prompt":"Summarise the day ahead.","enabled":true]],

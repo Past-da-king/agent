@@ -95,6 +95,7 @@ struct VaultPicker: View {
     var body: some View {
         List {
             if let problem { Text(problem) }
+            if !unlocked && problem == nil { Label("Unlock with Face ID",systemImage:"faceid") }
             if unlocked && items.isEmpty { Text("No items in the Vault") }
             ForEach(items.indices, id: \.self) { i in
                 Button(items[i]["name"] ?? "Vault item", systemImage: "key") {

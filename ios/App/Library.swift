@@ -130,6 +130,7 @@ struct LibraryView: View {
             .quickLookPreview($selectedFile)
             .scrollContentBackground(.hidden).background(Color("Canvas"))
             .navigationTitle("Library")
+            .navigationDestination(for:Area.self){area in Hub(area:area,chat:Binding(get:{false},set:{if $0 {dismiss()}}))}
             .toolbar { Button("Done") { dismiss() } }
             .onAppear {
                 audio.reload()

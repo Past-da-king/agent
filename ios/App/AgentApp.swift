@@ -72,7 +72,7 @@ struct RootView: View {
     var body: some View {
         Group {
             if let link = model.link {
-                Workspace(model: model, link: link, palette: palette).id(link.deviceID)
+                Workspace(model: model, link: link, palette: palette).id(link.fingerprint + link.address.absoluteString)
             } else {
                 PairView(model: model, palette: palette)
             }
@@ -372,6 +372,16 @@ struct ChatView: View {
                 HStack { Mark(size: 27); Text(model.agentName).font(.subheadline.bold()) }
             }
             message(row)
+                .contextMenu {
+                    if !row.text.isEmpty {
+                        Button("Copy",systemImage:"doc.on.doc"){UIPasteboard.general.string=row.text}
+                        Button("Reply",systemImage:"arrowshape.turn.up.left"){
+                            model.draft = "> " + row.text.replacingOccurrences(of:"\n",with:"\n> ") + "\n\n" + model.draft
+                            writing=true
+                        }
+                        ShareLink(item:row.text)
+                    }
+                }
         }
     }
 

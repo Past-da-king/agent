@@ -2,27 +2,41 @@
 
 Android source 8a5de85. Each entry maps a source surface to its iPhone destination. Checked entries cover the named interaction only. Open entries include partial equivalents, node-only features and device checks.
 
+## Reading the checklist
+
+A check means a native equivalent is implemented for that control. It does not certify every action on a physical phone. Simulator examples use sample data. Blank boxes identify remaining work, a different platform capability or a component without a separate phone control.
+
+The five tabs are Home, Chats, Tasks, Connections and More. Home includes search, current work, the approval inbox, tasks due today and voice entry. More groups activity, files and assistant settings.
+
+## Platform differences
+
+- iPhone uses Siri Shortcuts and the Action button. Android wake-word services, hidden displays, operating-system notification readers and accessibility control are unavailable here.
+- The connected node owns AI provider credentials and model choices. It exposes account and profile lookups and app sign-in. Editing account permissions, creating profiles and managing workers need additional node methods.
+- Mini-apps show a catalogue with a request to the connected assistant. Running an embedded mini-app with a native tool bridge is still open.
+- Files and recordings are local to the iPhone. The sideloaded build has no app group, push entitlement, widget or share extension.
+- The Vault uses biometric access to insert references. A physical phone must authorise it. Live calls require a configured voice provider.
+
 ## Navigation
-- [ ] home → Home
+- [x] home → Home
 - [ ] profile → Settings / Profile
 - [ ] notifications → Settings / Notifications
-- [ ] recordings?box={box} → More / Recordings
-- [ ] chat → Chats / Main
-- [ ] pchat/{chat}?name={name} → Chats / Project
+- [x] recordings?box={box} → More / Recordings
+- [x] chat → Chats / Main
+- [x] pchat/{chat}?name={name} → Chats / Project
 - [ ] report?path={path} → Chats / Cards
-- [ ] tasks → Tasks
-- [ ] people → More / People
-- [ ] person/{id} → People / Details
-- [ ] memory → More / Memory
-- [ ] page/{id} → Memory / Page
-- [ ] routines → More / Routines
-- [ ] connections → Connections
+- [x] tasks → Tasks
+- [x] people → More / People
+- [x] person/{id} → People / Details
+- [x] memory → More / Memory
+- [x] page/{id} → Memory / Page
+- [x] routines → More / Routines
+- [x] connections → Connections
 - [ ] settings → Settings
-- [ ] linked → Connections / Devices
+- [x] linked → Connections / Devices
 - [ ] key → Node / API credentials
 - [ ] sub → Node / Subscription
-- [ ] call → Live call
-- [ ] style → Settings / Appearance
+- [x] call → Live call
+- [x] style → Settings / Appearance
 - [ ] miniapps → More / Apps
 - [ ] miniapp/{id} → Apps / Details
 - [ ] browser → Safari and node browser
@@ -31,7 +45,7 @@ Android source 8a5de85. Each entry maps a source surface to its iPhone destinati
 - [ ] Settings.kt 126 • not set → Settings or paired node
 - [ ] Settings.kt 127 • agentNameLabel → Settings or paired node
 - [ ] Settings.kt 128 • pin home → Settings or paired node
-- [ ] Settings.kt 129 • style → Settings or paired node
+- [x] Settings.kt 129 • style → Settings or paired node
 - [ ] Settings.kt 130 • language → Settings or paired node
 - [ ] Settings.kt 135 • api key → Settings or paired node
 - [ ] Settings.kt 137 • subscription → Settings or paired node
@@ -43,12 +57,12 @@ Android source 8a5de85. Each entry maps a source surface to its iPhone destinati
 - [ ] Settings.kt 157 • model → Settings or paired node
 - [ ] Settings.kt 158 • helpers → Settings or paired node
 - [ ] Settings.kt 159 • delete runtime → Settings or paired node
-- [ ] Settings.kt 163 • voice → Settings or paired node
+- [x] Settings.kt 163 • voice → Settings or paired node
 - [ ] Settings.kt 171 • default assistant → Settings or paired node
 - [ ] Settings.kt 174 • watch pair title → Settings or paired node
 - [ ] Settings.kt 182 • reminders on time → Settings or paired node
 - [ ] Settings.kt 185 • handoffs → Settings or paired node
-- [ ] Settings.kt 188 • wakeups → Settings or paired node
+- [x] Settings.kt 188 • wakeups → Settings or paired node
 - [ ] Settings.kt 192 • wake word → Settings or paired node
 - [ ] Settings.kt 194 • battery → Settings or paired node
 - [ ] Settings.kt 198 • automation title → Settings or paired node
@@ -57,9 +71,9 @@ Android source 8a5de85. Each entry maps a source surface to its iPhone destinati
 - [ ] Settings.kt 217 • bg screen → Settings or paired node
 - [ ] Settings.kt 222 • bg screen runs → Settings or paired node
 - [ ] Settings.kt 228 • browser sites → Settings or paired node
-- [ ] Settings.kt 232 • linked → Settings or paired node
+- [x] Settings.kt 232 • linked → Settings or paired node
 - [ ] Settings.kt 238 • show background → Settings or paired node
-- [ ] Settings.kt 246 • recordings → Settings or paired node
+- [x] Settings.kt 246 • recordings → Settings or paired node
 - [ ] Settings.kt 247 • clear chat → Settings or paired node
 - [ ] Settings.kt 248 • reset → Settings or paired node
 - [ ] Settings.kt 333 • machines address → Settings or paired node
@@ -69,7 +83,7 @@ Android source 8a5de85. Each entry maps a source surface to its iPhone destinati
 Includes nested components and inline modal call sites by source line.
 
 ### MainActivity.kt → Home
-- [ ] Root → Home
+- [x] Root → Home
 - [ ] SubSetupFlow → Home
 - [ ] Onboarding → Home
 Inline presentations • 233 NewProjectSheet, 552 ConfirmSheet, 779 ChoiceSheet, 1009 AddToProfileSheet, 1013 CardSheet, 1026 HelperRosterSheet, 1030 ModelPickerSheet
@@ -133,14 +147,14 @@ Inline presentations • 59 AgentSheet
 - [ ] AppTile → More / Apps
 - [ ] PinnedAppsRow → More / Apps
 - [ ] MiniAppCard → More / Apps
-- [ ] MiniAppsScreen → More / Apps
+- [x] MiniAppsScreen → More / Apps
 - [ ] MiniAppFrame → More / Apps
 
 ### remote/LinkUi.kt → Connections / Devices
-- [ ] LinkScreen → Connections / Devices
-- [ ] QrScanner → Connections / Devices
-- [ ] RemoteTroubleBar → Connections / Devices
-- [ ] LinkedDevicesScreen → Connections / Devices
+- [x] LinkScreen → Connections / Devices
+- [x] QrScanner → Connections / Devices
+- [x] RemoteTroubleBar → Connections / Devices
+- [x] LinkedDevicesScreen → Connections / Devices
 Inline presentations • 403 ConfirmSheet
 
 ### remote/LiveCardsUi.kt → Chats
@@ -161,7 +175,7 @@ Inline presentations • 121 Sheet, 212 HelperSheet
 - [ ] UnderRow → Chats
 - [ ] RunningBlock → Chats
 - [ ] card → Chats
-- [ ] HomeRunning → Chats
+- [x] HomeRunning → Chats
 Inline presentations • 280 HelperSheet
 
 ### share/ShareActivity.kt → Share / Files
@@ -170,7 +184,7 @@ Inline presentations • 280 HelperSheet
 - [ ] Preview → Share / Files
 - [ ] LinkCard → Share / Files
 - [ ] ImageRow → Share / Files
-- [ ] VideoCard → Share / Files
+- [x] VideoCard → Share / Files
 - [ ] AudioCard → Share / Files
 - [ ] rememberInfinitePhase → Share / Files
 - [ ] FileCard → Share / Files
@@ -195,22 +209,22 @@ Inline presentations • 26 ModalDrawerSheet
 Inline presentations • 179 AgentSheet
 
 ### ui/ChatMedia.kt → Chats / Cards
-- [ ] MediaChatRow → Chats / Cards
+- [x] MediaChatRow → Chats / Cards
 - [ ] MediaPlaceholder → Chats / Cards
 - [ ] MediaLine → Chats / Cards
 - [ ] Caption → Chats / Cards
-- [ ] PictureCard → Chats / Cards
-- [ ] VideoCard → Chats / Cards
+- [x] PictureCard → Chats / Cards
+- [x] VideoCard → Chats / Cards
 - [ ] VideoStage → Chats / Cards
-- [ ] SoundCard → Chats / Cards
+- [x] SoundCard → Chats / Cards
 
 ### ui/Components.kt → Native controls
-- [ ] AgentAvatar → Native controls
-- [ ] SectionHeader → Native controls
+- [x] AgentAvatar → Native controls
+- [x] SectionHeader → Native controls
 - [ ] AppCard → Native controls
 - [ ] MorphIconButton → Native controls
 - [ ] SubScreen → Native controls
-- [ ] EmptyState → Native controls
+- [x] EmptyState → Native controls
 - [ ] StatusPill → Native controls
 - [ ] relativeTimeL → Native controls
 
@@ -235,13 +249,13 @@ Inline presentations • 293 AgentSheet
 
 ### ui/Images.kt → Chats / Cards
 - [ ] ImageStrip → Chats / Cards
-- [ ] ChatImageView → Chats / Cards
-- [ ] FullImage → Chats / Cards
+- [x] ChatImageView → Chats / Cards
+- [x] FullImage → Chats / Cards
 Inline presentations • 85 Dialog
 
 ### ui/Markdown.kt → Chats / Cards
-- [ ] Markdown → Chats / Cards
-- [ ] MarkdownBody → Chats / Cards
+- [x] Markdown → Chats / Cards
+- [x] MarkdownBody → Chats / Cards
 - [ ] InlineText → Chats / Cards
 - [ ] BulletRow → Chats / Cards
 - [ ] QuoteBlock → Chats / Cards
@@ -268,7 +282,7 @@ Inline presentations • 204 AgentSheet
 
 ### ui/NewProjectSheet.kt → Chats
 - [ ] rememberProjectsApi → Chats
-- [ ] NewProjectSheet → Chats
+- [x] NewProjectSheet → Chats
 - [ ] FormLabel → Chats
 Inline presentations • 51 NewProjectSheet, 62 AgentSheet, 81 AppSheet
 
@@ -285,7 +299,7 @@ Inline presentations • 69 AgentSheet, 147 ProjectSwitcherSheet
 ### ui/Sheets.kt → Native controls
 - [ ] AppSheet → Native controls
 - [ ] SheetHandle → Native controls
-- [ ] AgentSheet → Native controls
+- [x] AgentSheet → Native controls
 - [ ] SheetHead → Native controls
 - [ ] ChoiceSheet → Native controls
 - [ ] ChoiceRow → Native controls
@@ -301,21 +315,21 @@ Inline presentations • 50 AgentSheet, 91 ModalBottomSheet, 127 AgentSheet, 169
 - [ ] AgentText → More / Vault
 - [ ] VaultLine → More / Vault
 - [ ] VaultContent → More / Vault
-- [ ] VaultChip → More / Vault
-- [ ] VaultSheet → More / Vault
+- [x] VaultChip → More / Vault
+- [x] VaultSheet → More / Vault
 Inline presentations • 94 VaultSheet, 128 AgentSheet
 
 ### ui/VoiceRecordBar.kt → Chats
-- [ ] VoiceRecordBar → Chats
+- [x] VoiceRecordBar → Chats
 
 ### ui/openui/AskCard.kt → Approvals
-- [ ] AskCard → Approvals
+- [x] AskCard → Approvals
 
 ### ui/openui/OpenUiView.kt → Chats / Cards
-- [ ] OpenUiBlock → Chats / Cards
+- [x] OpenUiBlock → Chats / Cards
 - [ ] Comp → Chats / Cards
 - [ ] CardComp → Chats / Cards
-- [ ] CardHeaderComp → Chats / Cards
+- [x] CardHeaderComp → Chats / Cards
 - [ ] IconChip → Chats / Cards
 - [ ] CalloutComp → Chats / Cards
 - [ ] goodColor → Chats / Cards
@@ -325,18 +339,18 @@ Inline presentations • 94 VaultSheet, 128 AgentSheet
 - [ ] FactList → Chats / Cards
 - [ ] starGold → Chats / Cards
 - [ ] Stars → Chats / Cards
-- [ ] ProductComp → Chats / Cards
+- [x] ProductComp → Chats / Cards
 - [ ] ButtonsComp → Chats / Cards
 - [ ] ActionButton → Chats / Cards
-- [ ] Picture → Chats / Cards
+- [x] Picture → Chats / Cards
 - [ ] runner → Chats / Cards
 - [ ] StackComp → Chats / Cards
 - [ ] ListRow → Chats / Cards
 - [ ] TagChip → Chats / Cards
-- [ ] TableComp → Chats / Cards
+- [x] TableComp → Chats / Cards
 - [ ] palette → Chats / Cards
 - [ ] Legend → Chats / Cards
-- [ ] Chart → Chats / Cards
+- [x] Chart → Chats / Cards
 - [ ] Pie → Chats / Cards
 - [ ] Sources → Chats / Cards
 
@@ -345,12 +359,12 @@ Inline presentations • 94 VaultSheet, 128 AgentSheet
 Inline presentations • 60 AgentSheet
 
 ### ui/screens/ApprovalCard.kt → Approvals
-- [ ] ApprovalCard → Approvals
-- [ ] ApprovalSheet → Approvals
+- [x] ApprovalCard → Approvals
+- [x] ApprovalSheet → Approvals
 - [ ] decidedLabel → Approvals
 - [ ] shown → Approvals
 - [ ] Fact → Approvals
-- [ ] ApprovalBody → Approvals
+- [x] ApprovalBody → Approvals
 - [ ] RequestContext → Approvals
 Inline presentations • 147 ApprovalSheet, 159 ApprovalSheet, 173 AgentSheet
 
@@ -371,27 +385,27 @@ Inline presentations • 88 AppSheet
 Inline presentations • 61 AgentSheet
 
 ### ui/screens/Chat.kt → Chats
-- [ ] ChatScreen → Chats
-- [ ] ThreadItem → Chats
+- [x] ChatScreen → Chats
+- [x] ThreadItem → Chats
 - [ ] BackgroundRun → Chats
 - [ ] BackgroundLine → Chats
 - [ ] NewMarker → Chats
-- [ ] ChatTopBar → Chats
-- [ ] Welcome → Chats
-- [ ] VoiceBubble → Chats
-- [ ] UserBubble → Chats
-- [ ] VoiceMessageBubble → Chats
+- [x] ChatTopBar → Chats
+- [x] Welcome → Chats
+- [x] VoiceBubble → Chats
+- [x] UserBubble → Chats
+- [x] VoiceMessageBubble → Chats
 - [ ] AgentSenderCard → Chats
 - [ ] TakeMarkRow → Chats
 - [ ] TakeMarkLine → Chats
-- [ ] AgentMessage → Chats
+- [x] AgentMessage → Chats
 - [ ] ReplyQuote → Chats
 - [ ] ReportCard → Chats
 - [ ] CallRow → Chats
 - [ ] StepsRow → Chats
 - [ ] ImageActivity → Chats
 - [ ] HelperRow → Chats
-- [ ] QuestionCard → Chats
+- [x] QuestionCard → Chats
 - [ ] WhyLine → Chats
 - [ ] StatusChip → Chats
 - [ ] ConnectCard → Chats
@@ -404,23 +418,23 @@ Inline presentations • 61 AgentSheet
 - [ ] MentionChip → Chats
 - [ ] MentionList → Chats
 - [ ] WorkingRow → Chats
-- [ ] MessageComposer → Chats
+- [x] MessageComposer → Chats
 Inline presentations • 438 MessageActionSheet, 1171 HelperSheet, 1546 ChoiceSheet
 
 ### ui/screens/Connections.kt → Connections
-- [ ] ConnectionsScreen → Connections
+- [x] ConnectionsScreen → Connections
 - [ ] PhoneLine → Connections
 - [ ] Initial → Connections
 - [ ] AppLogo → Connections
 - [ ] InitialBox → Connections
-- [ ] ConnectedLine → Connections
-- [ ] ToolkitLine → Connections
+- [x] ConnectedLine → Connections
+- [x] ToolkitLine → Connections
 - [ ] AppsSummary → Connections
 - [ ] LearnedLine → Connections
-- [ ] LearnedSheet → Connections
-- [ ] LearnedTile → Connections
+- [x] LearnedSheet → Connections
+- [x] LearnedTile → Connections
 - [ ] MiniAppsLine → Connections
-- [ ] LinkedMachines → Connections
+- [x] LinkedMachines → Connections
 Inline presentations • 141 ProfileSheet, 142 ProfileSheet, 144 AccountSheet, 151 LearnedSheet, 152 MachinesSheet, 153 MachineSheet, 426 AppSheet
 
 ### ui/screens/HelperRoster.kt → Settings
@@ -431,10 +445,10 @@ Inline presentations • 98 AgentSheet
 
 ### ui/screens/Home.kt → Home
 - [ ] nowLine → Home
-- [ ] HomeScreen → Home
-- [ ] greeting → Home
+- [x] HomeScreen → Home
+- [x] greeting → Home
 - [ ] NeedsYouCard → Home
-- [ ] TodoLine → Home
+- [x] TodoLine → Home
 - [ ] GoalChipCard → Home
 - [ ] comingUp → Home
 - [ ] ComingLine → Home
@@ -473,13 +487,13 @@ Inline presentations • 81 AgentSheet
 
 ### ui/screens/Memory.kt → More / Memory
 - [ ] kindLabel → More / Memory
-- [ ] MemoryScreen → More / Memory
+- [x] MemoryScreen → More / Memory
 - [ ] TransferSection → More / Memory
 - [ ] TransferBusy → More / Memory
 - [ ] TransferCard → More / Memory
-- [ ] PageRow → More / Memory
-- [ ] WikiPageScreen → More / Memory
-- [ ] PageEditor → More / Memory
+- [x] PageRow → More / Memory
+- [x] WikiPageScreen → More / Memory
+- [x] PageEditor → More / Memory
 - [ ] MemoryTwoPane → More / Memory
 Inline presentations • 272 AppSheet
 
@@ -494,7 +508,7 @@ Inline presentations • 68 AgentSheet
 
 ### ui/screens/NoteWaveform.kt → More / Recordings
 - [ ] NoteWaveform → More / Recordings
-- [ ] VoiceNoteControls → More / Recordings
+- [x] VoiceNoteControls → More / Recordings
 
 ### ui/screens/Notifications.kt → Settings / Notifications
 - [ ] NotificationsScreen → Settings / Notifications
@@ -523,13 +537,13 @@ Inline presentations • 540 ModelPickerSheet
 - [ ] PayPalKeyForm → Connections
 
 ### ui/screens/People.kt → More / People
-- [ ] PeopleScreen → More / People
-- [ ] PersonLine → More / People
-- [ ] AddPersonSheet → More / People
+- [x] PeopleScreen → More / People
+- [x] PersonLine → More / People
+- [x] AddPersonSheet → More / People
 Inline presentations • 82 AddPersonSheet, 116 AppSheet
 
 ### ui/screens/Person.kt → More / People
-- [ ] PersonScreen → More / People
+- [x] PersonScreen → More / People
 - [ ] SectionRow → More / People
 - [ ] LogButton → More / People
 - [ ] DateLine → More / People
@@ -549,36 +563,36 @@ Inline presentations • 77 HelperSheet
 
 ### ui/screens/ProfileProjects.kt → Chats
 - [ ] rememberProfileProjects → Chats
-- [ ] ProjectsSection → Chats
+- [x] ProjectsSection → Chats
 - [ ] NewChatChoice → Chats
 Inline presentations • 75 NewProjectSheet, 145 ChoiceSheet
 
 ### ui/screens/Profiles.kt → Connections
-- [ ] ProfilesSection → Connections
-- [ ] ProfileLine → Connections
+- [x] ProfilesSection → Connections
+- [x] ProfileLine → Connections
 - [ ] profileTones → Connections
-- [ ] ProfileBadge → Connections
+- [x] ProfileBadge → Connections
 - [ ] ColorSwatches → Connections
 - [ ] LogoStack → Connections
 - [ ] ProfileSheet → Connections
 - [ ] RuleRow → Connections
 - [ ] ProfileChips → Connections
-- [ ] AccountSheet → Connections
+- [x] AccountSheet → Connections
 - [ ] AccountHeader → Connections
 - [ ] AddToProfileSheet → Connections
 - [ ] ProfileTags → Connections
 Inline presentations • 170 AppSheet, 271 AppSheet, 306 AppSheet
 
 ### ui/screens/ProjectChat.kt → Chats
-- [ ] ProjectChatScreen → Chats
+- [x] ProjectChatScreen → Chats
 - [ ] RowPictures → Chats
 - [ ] ProjectRowView → Chats
 Inline presentations • 201 ConfirmSheet
 
 ### ui/screens/Recordings.kt → More / Recordings
 - [ ] stateLine → More / Recordings
-- [ ] RecordingsScreen → More / Recordings
-- [ ] RecordingRow → More / Recordings
+- [x] RecordingsScreen → More / Recordings
+- [x] RecordingRow → More / Recordings
 - [ ] RecordingSheet → More / Recordings
 Inline presentations • 113 RecordingSheet, 144 AgentSheet
 
@@ -593,11 +607,11 @@ Inline presentations • 47 AppSheet
 ### ui/screens/Routines.kt → More / Routines
 - [ ] whenLabel → More / Routines
 - [ ] inLabel → More / Routines
-- [ ] RoutinesScreen → More / Routines
+- [x] RoutinesScreen → More / Routines
 - [ ] clockLabel → More / Routines
 - [ ] NextUp → More / Routines
-- [ ] RoutineRow → More / Routines
-- [ ] RoutineEditor → More / Routines
+- [x] RoutineRow → More / Routines
+- [x] RoutineEditor → More / Routines
 Inline presentations • 187 AppSheet
 
 ### ui/screens/ScreenLearnedUi.kt → Shortcuts and node automation
@@ -640,19 +654,19 @@ Inline presentations • 119 VoiceSheet, 172 AssistantSheet, 175 WatchPairSheet,
 - [ ] SubSetupScreen → Settings
 
 ### ui/screens/Tasks.kt → Tasks
-- [ ] TasksScreen → Tasks
+- [x] TasksScreen → Tasks
 - [ ] GoalCard → Tasks
-- [ ] TaskLine → Tasks
-- [ ] TaskSheet → Tasks
-- [ ] AddTaskSheet → Tasks
+- [x] TaskLine → Tasks
+- [x] TaskSheet → Tasks
+- [x] AddTaskSheet → Tasks
 Inline presentations • 95 TaskSheet, 96 AddTaskSheet, 147 AppSheet, 181 AppSheet
 
 ### ui/screens/Voice.kt → More / Voice
 - [ ] VoiceSheet → More / Voice
 - [ ] routeLabel → More / Voice
-- [ ] CallScreen → More / Voice
+- [x] CallScreen → More / Voice
 - [ ] CallStatus → More / Voice
-- [ ] CallControl → More / Voice
+- [x] CallControl → More / Voice
 - [ ] CallCaptions → More / Voice
 - [ ] CallApprovalCard → More / Voice
 - [ ] CallLogRow → More / Voice
@@ -666,7 +680,7 @@ Inline presentations • 52 AgentSheet
 Inline presentations • 194 AppSheet
 
 ### ui/screens/WakeupsSheet.kt → Settings / Notifications
-- [ ] WakeupsSheet → Settings / Notifications
+- [x] WakeupsSheet → Settings / Notifications
 - [ ] CheckRow → Settings / Notifications
 Inline presentations • 38 AppSheet
 
@@ -679,7 +693,7 @@ Inline presentations • 38 AppSheet
 Inline presentations • 176 AppSheet
 
 ### ui/theme/Theme.kt → Settings
-- [ ] AppTheme → Settings
+- [x] AppTheme → Settings
 
 ### vaultgate/VaultGateActivity.kt → More / Vault
 - [ ] Sheet → More / Vault
@@ -688,7 +702,7 @@ Inline presentations • 66 Sheet, 149 AppSheet
 
 ## Additional destinations
 - [ ] Workers → More / Workers
-- [ ] Search → Home / Search
-- [ ] Files → More / Files
-- [ ] Goals → Tasks / Goals
-- [ ] Helpers → More / Helpers
+- [x] Search → Home / Search
+- [x] Files → More / Files
+- [x] Goals → Tasks / Goals
+- [x] Helpers → More / Helpers

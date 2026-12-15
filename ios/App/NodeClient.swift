@@ -193,7 +193,7 @@ final class NodeClient {
             Task {
                 do {
                     try await send(["type": "call", "id": id, "method": method, "args": arguments], on: socket)
-                    try await Task.sleep(for: .seconds(30))
+                    try await Task.sleep(for: .seconds(method == "apps.catalog" || method == "apps.connectLink" ? 65 : 30))
                     pending.removeValue(forKey: id)?.resume(throwing: WireError.disconnected)
                 } catch {
                     pending.removeValue(forKey: id)?.resume(throwing: error)
