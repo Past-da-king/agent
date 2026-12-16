@@ -70,12 +70,17 @@ final class NodeClient {
         return fingerprint
     }
 
+    enum ProbeResult: Sendable {
+        case reachable(URL)
+        case failed([RouteFailure])
+    }
+
     /// Probes all candidate addresses in parallel with a short timeout and strict certificate pinning.
     /// Returns the first reachable address, or all failures ordered with the first real error ahead of timeouts.
-    nonisolated static func probeReachable(_ addresses: [URL], fingerprint: String, timeout: TimeInterval = 5) async -> Result<URL, [RouteFailure]> {
-        guard !addresses.isEmpty else { return .failure([]) }
+    nonisolated static func probeReachable(_ addresses: [URL], fingerprint: String, timeout: TimeInterval = 5) async -> ProbeResult {
+        guard !addresses.isEmpty else { return .failed([]) }
         guard !fingerprint.isEmpty else {
-            return .failure([RouteFailure(index: 0, address: addresses[0], message: "Missing certificate fingerprint.", code: 0, isTimeout: false)])
+            return .failed([RouteFailure(index: 0, address: addresses[0], message: "Missing certificate fingerprint.", code: 0, isTimeout: false)])
         }
         enum Outcome: Sendable {
             case ok(URL)
@@ -107,12 +112,12 @@ final class NodeClient {
                 switch outcome {
                 case .ok(let winner):
                     group.cancelAll()
-                    return .success(winner)
+                    return .reachable(winner)
                 case .failed(let failure):
                     failures.append(failure)
                 }
             }
-            return .failure(RouteFailure.prioritized(failures))
+            return .failed(RouteFailure.prioritized(failures))
         }
     }
 
@@ -128,10 +133,10 @@ final class NodeClient {
         } else {
             progress("Connecting to " + offer.addresses[0].absoluteString + "…")
             switch await probeReachable(offer.addresses, fingerprint: fingerprint, timeout: 5) {
-            case .success(let winner):
+            case .reachable(let winner):
                 target = winner
                 progress("Pairing with " + winner.absoluteString + "…")
-            case .failure(let failures):
+            case .failed(let failures):
                 throw WireError.rejected(RouteFailure.summary(failures))
             }
         }

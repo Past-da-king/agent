@@ -742,7 +742,7 @@ final class ChatModel: ObservableObject {
             let urls = brain.orderedAddresses
             if urls.count > 1 {
                 switch await NodeClient.probeReachable(urls, fingerprint: brain.fingerprint, timeout: 4) {
-                case .success(let reachable):
+                case .reachable(let reachable):
                     guard cycle == generation else { return }
                     let ready = Link(
                         id: brain.id, address: reachable, fingerprint: brain.fingerprint,
@@ -752,7 +752,7 @@ final class ChatModel: ObservableObject {
                     )
                     if await attempt(ready) { return }
                     if firstError == nil { firstError = self.error }
-                case .failure(let failures):
+                case .failed(let failures):
                     if firstError == nil { firstError = RouteFailure.summary(failures) }
                 }
             } else {
@@ -809,7 +809,7 @@ final class ChatModel: ObservableObject {
            best.isImpetix, !hasDraft, !recording, !thinking, !busy {
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                guard case .success(let reachable) = await NodeClient.probeReachable(best.orderedAddresses, fingerprint: best.fingerprint, timeout: 4) else {
+                guard case .reachable(let reachable) = await NodeClient.probeReachable(best.orderedAddresses, fingerprint: best.fingerprint, timeout: 4) else {
                     return
                 }
                 guard !self.hasDraft, !self.recording, !self.thinking, !self.busy,
