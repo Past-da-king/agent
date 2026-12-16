@@ -44,6 +44,15 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         NSLocalNetworkUsageDescription: Connect to your paired Agent node.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Shared Item
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.item
+              - public.image
+              - com.adobe.pdf
+              - public.plain-text
+              - public.data
         CFBundleURLTypes:
           - CFBundleURLName: com.past9.agent.ios.pair
             CFBundleURLSchemes: [agent]
@@ -85,6 +94,8 @@ targets:
     type: app-extension
     platform: iOS
     sources: [Share, Shared]
+    dependencies:
+      - package: AgentProtocol
     entitlements:
       path: Share/AgentShare.entitlements
       properties:
@@ -100,8 +111,11 @@ targets:
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareController
           NSExtensionAttributes:
             NSExtensionActivationRule:
-              NSExtensionActivationSupportsFileWithMaxCount: 1
-              NSExtensionActivationSupportsImageWithMaxCount: 1
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsWebPageWithMaxCount: 1
+              NSExtensionActivationSupportsFileWithMaxCount: 10
+              NSExtensionActivationSupportsImageWithMaxCount: 10
               NSExtensionActivationSupportsMovieWithMaxCount: 1
     settings:
       base:

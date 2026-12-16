@@ -185,6 +185,21 @@ final class AgentUITests: XCTestCase {
         group.tap()
     }
 
+    @MainActor
+    func testShareHandoff() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-fixture", "--build5", "--preview-share"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Remove Venue-Brief.pdf"].waitForExistence(timeout: 12))
+        let input = app.textViews["chat-input"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        let text = input.value as? String ?? ""
+        XCTAssertTrue(text.contains("https://example.com/venue"))
+        screenshot("17-share-handoff")
+        app.buttons["Send message"].tap()
+        XCTAssertTrue(app.buttons["attachment-Venue-Brief.pdf"].waitForExistence(timeout: 8))
+    }
+
     private func screenshot(_ name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name

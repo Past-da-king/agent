@@ -53,7 +53,7 @@ for theme in light dark; do
     sleep 4
     xcrun simctl io "$simulator" screenshot "artifacts/$theme-$view.png"
   done
-  for proof in settings colours mascots node switch playing offline attach-menu attachments projects helpers openui-money openui-steps openui-chart openui-table openui-list openui-pie; do
+  for proof in settings colours mascots node switch playing offline attach-menu attachments share projects helpers openui-money openui-steps openui-chart openui-table openui-list openui-pie; do
     args=(--ui-fixture --build5 "--preview-$proof")
     case "$proof" in
       settings|colours|mascots) args+=(--area-settings) ;;

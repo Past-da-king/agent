@@ -213,7 +213,9 @@ struct ProjectThread:View {
     let name:String
     @EnvironmentObject var model:ChatModel
     @Environment(\.colorScheme) var scheme
+    @AppStorage("accent", store: Look.store) private var accent = "iris"
     @State var rows:[ChatRow]=[]
+    private var palette: Palette { Palette(dark: scheme == .dark, colors: Accent.named(accent)) }
     @State var draft=""
     @State var busy=false
     @State var errorText:String?
@@ -230,9 +232,9 @@ struct ProjectThread:View {
                         if row.kind == "approval" || row.kind == "question" {
                             RequestCard(model:model, row:row)
                         } else if row.voiceSource != nil || row.kind == "voice_note" {
-                            VoiceBubble(model:model, audio:model.library, row:row, palette:Palette(dark:scheme == .dark))
+                            VoiceBubble(model:model, audio:model.library, row:row, palette:palette)
                         } else {
-                            MessageContent(message:row.text,palette:Palette(dark:scheme == .dark)){draft=$0}
+                            MessageContent(message:row.text,palette:palette){draft=$0}
                         }
                     }.id(row.id)
                 }

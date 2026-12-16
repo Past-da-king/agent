@@ -19,7 +19,10 @@ struct AgentApp: App {
                 .task(id: model.thinking) { await WorkingActivity.update(model.thinking) }
                 #endif
                 .onChange(of: phase) { _, value in
-                    if value == .active { model.consumeDraft() }
+                    if value == .active {
+                        model.consumeDraft()
+                        model.consumeShared()
+                    }
                     if value == .active && !model.busy { Task { await model.resume() } }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .init("openUpdate"))) { _ in Task { await model.resume() } }
@@ -83,6 +86,7 @@ struct RootView: View {
         .foregroundStyle(palette.ink)
         .accentColor(palette.accent)
         .tint(palette.accent)
+        .onOpenURL { model.handleIncomingURL($0) }
     }
 }
 
@@ -156,19 +160,21 @@ struct PairView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .onAppear {
-            if switching && model.link?.name == "DESKTOP-MSHPVRG" {
+            if let incoming = model.pendingPairLink {
+                useCode = false
+                link = incoming
+                model.pendingPairLink = nil
+            } else if host.isEmpty && !model.fixture {
                 host = ServerHint.address
-                useCode = true
             }
         }
-        .onChange(of: model.link?.deviceID) { _,_ in if switching { dismiss() } }
-        .onOpenURL { url in
-            guard url.scheme == "agent", url.host == "pair" else { return }
+        .onChange(of: model.pendingPairLink) { _, incoming in
+            guard let incoming else { return }
             useCode = false
-            link = url.absoluteString
-            model.error = nil
-            model.pairingStatus = "Pairing link ready. Tap Link device to connect."
+            link = incoming
+            model.pendingPairLink = nil
         }
+        .onChange(of: model.link?.fingerprint) { _, _ in if switching { dismiss() } }
         .sheet(isPresented: $scanning) {
             NavigationStack {
                 PairScanner { result in
@@ -226,7 +232,22 @@ struct PairView: View {
                 }
             }
         } else {
-            Welcome(title: "Meet Agent", subtitle: "Link an always-on server or computer. Open Devices and choose Add a device.")
+            VStack(alignment: .leading, spacing: 14) {
+                Welcome(title: "Meet Agent", subtitle: "Link the impetix server or a paired computer. Open Devices and choose Add a device.")
+                if !model.fixture {
+                    Button {
+                        useCode = true
+                        host = ServerHint.address
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Label("impetix server (default)", systemImage: "server.rack").font(.headline)
+                            Text(ServerHint.address)
+                            Text(ServerHint.words).font(.footnote.monospaced())
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding()
+                            .background(palette.surface, in: RoundedRectangle(cornerRadius: 16))
+                    }.buttonStyle(.plain).accessibilityHint("Fill the server address")
+                }
+            }
         }
     }
 
@@ -372,8 +393,11 @@ struct ChatView: View {
                 }
             }
         }
-        .onOpenURL { url in
-            if url.scheme == "agent", url.host == "compose" { writing = true }
+        .onChange(of: model.openComposer) { _, open in
+            if open {
+                writing = true
+                model.openComposer = false
+            }
         }
         .sheet(isPresented: $importing) { AttachmentMenu(model: model) }
         #if DEBUG
@@ -387,7 +411,7 @@ struct ChatView: View {
                 PairView(model: model, palette: palette, switching: true)
                     .background(palette.canvas)
                     .toolbar { Button("Cancel") { switching = false } }
-                    .onChange(of: model.link?.deviceID) { _,_ in switching = false }
+                    .onChange(of: model.link?.fingerprint) { _, _ in switching = false }
             }
         }
         .sheet(isPresented: $showLibrary) { LibraryView(model: model, audio: model.library) }

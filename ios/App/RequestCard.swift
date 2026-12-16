@@ -5,10 +5,11 @@ struct RequestCard: View {
     @ObservedObject var model: ChatModel
     let row: ChatRow
     @Environment(\.colorScheme) private var scheme
+    @AppStorage("accent", store: Look.store) private var accent = "iris"
     @State private var review = false
     @State private var reply = ""
     @State private var submitted = false
-    private var palette: Palette { Palette(dark: scheme == .dark) }
+    private var palette: Palette { Palette(dark: scheme == .dark, colors: Accent.named(accent)) }
     private var approval: Bool { row.kind == "approval" }
     private var prompt: String { row.metadata["summary"] as? String ?? row.text }
 

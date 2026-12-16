@@ -19,6 +19,7 @@ final class ChatModel: ObservableObject {
     @Published private(set) var busy = false
     @Published var error: String?
     @Published var pairingStatus: String?
+    @Published var pendingPairLink: String?
     @Published var openComposer = false
     @Published var revision = 0
     @Published private(set) var helperSnapshot: Fields?
@@ -186,11 +187,157 @@ final class ChatModel: ObservableObject {
     let fixture = false
     #endif
 
+    init() {
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        if fixture && args.contains("--build5") {
+            agentName = "Iris"
+            Look.store.set("forest", forKey: "accent")
+            Look.store.set("ghost", forKey: "mascot")
+            let server = Link(address: URL(string: "https://server.example")!, fingerprint: "server-fixture", pass: "", name: "impetix")
+            let pc = Link(address: URL(string: "https://pc.example")!, fingerprint: "pc-fixture", pass: "", name: "DESKTOP-MSHPVRG")
+            let switching = args.contains("--preview-switch")
+            link = switching ? pc : server
+            answerOrder = switching ? [pc] : [server, pc]
+            connection = switching || args.contains("--offline") ? .offline : .online
+        }
+        #endif
+    }
+
     func consumeDraft() {
         guard link != nil, draft.isEmpty, let text = UserDefaults.standard.string(forKey: "shortcutDraft") else { return }
         draft = text
         openComposer = true
         UserDefaults.standard.removeObject(forKey: "shortcutDraft")
+    }
+
+    func handleIncomingURL(_ url: URL) {
+        if url.isFileURL {
+            receiveFileURL(url)
+            return
+        }
+        guard url.scheme?.lowercased() == "agent" else { return }
+        switch url.host?.lowercased() {
+        case "pair":
+            pendingPairLink = url.absoluteString
+            error = nil
+            pairingStatus = "Pairing link ready. Tap Link device to connect."
+        case "compose":
+            openComposer = true
+        case "share":
+            receiveShareURL(url)
+        default:
+            break
+        }
+    }
+
+    func receiveShareURL(_ url: URL) {
+        guard let payload = SharePayload(shareURL: url) else { return }
+        var imported = false
+        if let id = payload.id, importSharedFolder(id: id) {
+            imported = true
+        }
+        let sharedText = payload.combinedText
+        if !sharedText.isEmpty {
+            appendToDraft(sharedText)
+            imported = true
+        }
+        if let data = payload.inlineData, let name = payload.inlineName {
+            do {
+                let staged = try AttachmentStore.stage(data, name: name)
+                attach(staged)
+                imported = true
+            } catch { self.error = error.localizedDescription }
+        } else if payload.usesPasteboard {
+            if let mime = payload.pasteMime, mime.hasPrefix("image/"), let image = UIPasteboard.general.image {
+                attach(image)
+                imported = true
+            } else if let mime = payload.pasteMime,
+                      let typeID = UTType(mimeType: mime)?.identifier,
+                      let data = UIPasteboard.general.data(forPasteboardType: typeID),
+                      !data.isEmpty {
+                do {
+                    let staged = try AttachmentStore.stage(data, name: payload.pasteName ?? "SharedFile")
+                    attach(staged)
+                    imported = true
+                } catch { self.error = error.localizedDescription }
+            } else if let image = UIPasteboard.general.image {
+                attach(image)
+                imported = true
+            } else if let data = UIPasteboard.general.data(forPasteboardType: UTType.data.identifier), !data.isEmpty {
+                do {
+                    let staged = try AttachmentStore.stage(data, name: payload.pasteName ?? "SharedFile")
+                    attach(staged)
+                    imported = true
+                } catch { self.error = error.localizedDescription }
+            }
+        }
+        if imported { openComposer = true }
+    }
+
+    func receiveFileURL(_ url: URL) {
+        do {
+            let data = try AttachmentStore.read(url)
+            let name = SharePayload.safeFilename(url.lastPathComponent)
+            let staged: URL
+            let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+            if mime.hasPrefix("image/") {
+                staged = try AttachmentStore.photo(data)
+            } else {
+                staged = try AttachmentStore.stage(data, name: name)
+            }
+            attach(staged)
+            openComposer = true
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func consumeShared() {
+        guard link != nil, let root = SharedInbox.directory else { return }
+        let incoming = root.appending(path: "incoming", directoryHint: .isDirectory)
+        let fm = FileManager.default
+        guard let folders = try? fm.contentsOfDirectory(at: incoming, includingPropertiesForKeys: [.creationDateKey], options: [.skipsHiddenFiles]) else { return }
+        var imported = false
+        for folder in folders.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+            if importSharedFolder(id: folder.lastPathComponent) { imported = true }
+        }
+        if imported { openComposer = true }
+    }
+
+    @discardableResult
+    private func importSharedFolder(id: String) -> Bool {
+        guard let root = SharedInbox.directory else { return false }
+        let folder = root.appending(path: "incoming", directoryHint: .isDirectory)
+            .appending(path: id, directoryHint: .isDirectory)
+        let fm = FileManager.default
+        let manifestURL = folder.appendingPathComponent("manifest.json")
+        guard let raw = try? Data(contentsOf: manifestURL),
+              let manifest = try? JSONDecoder().decode(SharedManifest.self, from: raw) else { return false }
+        var imported = false
+        let combined = manifest.combinedText
+        if !combined.isEmpty {
+            appendToDraft(combined)
+            imported = true
+        }
+        for item in manifest.files {
+            let source = folder.appendingPathComponent(item.filename)
+            if let data = try? Data(contentsOf: source), !data.isEmpty,
+               let staged = try? AttachmentStore.stage(data, name: item.filename) {
+                attach(staged)
+                imported = true
+            }
+        }
+        try? fm.removeItem(at: folder)
+        return imported
+    }
+
+    private func appendToDraft(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            draft = trimmed
+        } else if !draft.contains(trimmed) {
+            draft += "\n\n" + trimmed
+        }
     }
 
     func start() async {
@@ -211,6 +358,26 @@ final class ChatModel: ObservableObject {
                 return
             }
             if args.contains("--clipboard-fixture") { UIPasteboard.general.image = UIImage(named:"AgentMark") }
+            if args.contains("--preview-share") {
+                let pdf = UIGraphicsPDFRenderer(bounds:CGRect(x:0,y:0,width:400,height:600)).pdfData { context in
+                    context.beginPage()
+                    ("Shared brief" as NSString).draw(at:CGPoint(x:24,y:24),withAttributes:nil)
+                }
+                let payload = SharePayload(
+                    text: "Studio launch venue notes",
+                    url: "https://example.com/venue",
+                    note: "Summarise this and check availability",
+                    inlineName: "Venue-Brief.pdf",
+                    inlineMime: "application/pdf",
+                    inlineData: pdf
+                )
+                if let url = payload.shareURL { handleIncomingURL(url) }
+                openComposer = false
+                rows = [
+                    ChatRow(id: "intro", kind: "agent", text: "Share anything from Safari, Photos or Files and it lands right here.", createdAt: 1)
+                ]
+                return
+            }
             if args.contains("--preview-attachments") {
                 if let bytes = UIImage(named:"AgentMark")?.pngData(), let image = try? AttachmentStore.stage(bytes,name:"Agent.png") {
                     let pdf = UIGraphicsPDFRenderer(bounds:CGRect(x:0,y:0,width:400,height:600)).pdfData { context in
@@ -294,6 +461,7 @@ final class ChatModel: ObservableObject {
         answerOrder = saved
         link = saved.first
         consumeDraft()
+        consumeShared()
         await connect()
     }
 
@@ -510,6 +678,7 @@ final class ChatModel: ObservableObject {
     }
 
     private func handle(_ name: String, _ payload: [String: Any]) {
+        if !connecting && client?.open == true && connection != .online { connection.receivedReply(current: true) }
         if name.hasSuffix("helpers.cards") { updateHelpers(payload); return }
         if name.hasSuffix("apps.changed") || name.hasSuffix("profiles.changed") || (name.hasSuffix("data.changed") && payload["entity"] as? String != "chat_item") { revision += 1 }
         if name == "wakeups.changed" { applyWakes(payload) }

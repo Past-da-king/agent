@@ -72,6 +72,7 @@ struct Workspace: View {
     @StateObject private var data = WorkspaceData()
     @State private var tab = Area.home
     @State private var chat = false
+    @State private var pairIncoming = false
     @AppStorage("appearance") var appearance = "System"
     private var preview:Area? {
         #if DEBUG
@@ -104,7 +105,14 @@ struct Workspace: View {
                             }
                     }
                 }
-                .onOpenURL { url in if url.scheme=="agent" && url.host=="compose" { chat=true } }
+                .sheet(isPresented:$pairIncoming) {
+                    NavigationStack {
+                        PairView(model:model,palette:palette,switching:true)
+                            .background(palette.canvas)
+                            .toolbar { Button("Cancel") { pairIncoming=false } }
+                    }
+                }
+                .onChange(of:model.pendingPairLink) { _,incoming in if incoming != nil { pairIncoming=true } }
                 .onChange(of:model.vaultRef){_,ref in if ref != nil { chat=true }}
                 .onChange(of:model.openComposer,initial:true) { _,open in if open { chat=true; model.openComposer=false } }
             }

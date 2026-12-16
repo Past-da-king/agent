@@ -54,6 +54,7 @@ public struct PairOffer {
     }
 
     private static func priority(_ url: URL) -> Int {
+        if url.absoluteString == ServerHint.address { return -1 }
         let host = (url.host ?? "").lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
         let octets = host.split(separator: ".").compactMap { Int($0) }
         if host.hasPrefix("fd7a:115c:") { return 2 }
