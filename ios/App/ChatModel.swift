@@ -150,9 +150,9 @@ final class ChatModel: ObservableObject {
     }
 
     func registerPush() async {
-        guard online, !fixture, let client, let token = UserDefaults.standard.string(forKey: "pushToken") else { return }
-        do { _ = try await client.call("push.register", [token]) }
-        catch { self.error = "Push registration failed. Check node support and reconnect." }
+        guard Alerts.apnsEnabled, online, !fixture, let client,
+              let token = UserDefaults.standard.string(forKey: "pushToken"), !token.isEmpty else { return }
+        _ = try? await client.call("push.register", [token])
     }
 
     func answer(_ row: ChatRow, _ option: String) async {
@@ -205,6 +205,8 @@ final class ChatModel: ObservableObject {
         return (min(1, pow(10, Double(recorder.averagePower(forChannel: 0)) / 35)), Int(recorder.currentTime))
     }
     private var recorder: AVAudioRecorder?
+    private var lastRecordedDuration: Double = 0
+    private var backgroundedAt: Date?
     private var client: NodeClient?
     private var changedIDs: Set<String> = []
     private var snapshotInProgress = false
@@ -744,32 +746,51 @@ final class ChatModel: ObservableObject {
     }
 
     private var connecting = false
-    func resume() async {
-        guard !fixture, !connecting, link != nil else { return }
-        if online, let client {
+
+    func enteredBackground() {
+        guard !fixture else { return }
+        backgroundedAt = Date()
+        BackgroundCursor.markSeen(rows)
+        BackgroundRefresh.shared.scheduleNext()
+    }
+
+    func resume(forceCatchUp: Bool = false) async {
+        guard !fixture, link != nil else { return }
+        let wasBackgrounded = backgroundedAt != nil
+        backgroundedAt = nil
+        guard !connecting else { return }
+
+        if online, let client, client.open {
             if link?.fingerprint != answerOrder.first?.fingerprint && !hasDraft && !thinking && !recording {
-                await connect()
+                await connect(silent: true)
                 return
             }
+            // Fetch missed messages FIRST with a tight timeout so iOS-suspended sockets never stall for 30s.
+            let fastTimeout = (wasBackgrounded || forceCatchUp) ? 3 : 8
             do {
-                try await refresh(client)
-                await syncLiveState(client)
-                if let snapshot = try? await client.call("wakeups.list", []) as? [String: Any], self.client === client { applyWakes(snapshot) }
-                await syncMeshBrains(client)
+                try await refresh(client, timeoutSeconds: fastTimeout)
+                if let state = try? await client.call("chat.state", ["main"], timeoutSeconds: 4) as? [String: Any],
+                   self.client === client {
+                    thinking = state["running"] as? Bool ?? false
+                }
+                Task { @MainActor [weak self, weak client] in
+                    guard let self, let client, self.client === client else { return }
+                    await self.syncLiveState(client)
+                    if let snapshot = try? await client.call("wakeups.list", []) as? [String: Any], self.client === client {
+                        self.applyWakes(snapshot)
+                    }
+                    await self.syncMeshBrains(client)
+                }
                 return
             } catch {
                 guard self.client === client else { return }
-                if client.open, (try? await client.call("chat.state", ["main"])) != nil {
-                    self.error = "Chat history could not be refreshed."
-                    return
-                }
-                guard self.client === client else { return }
             }
         }
-        await connect()
+        // Reconnect silently in place (keeps existing messages on screen, no 'Updating' or offline flicker).
+        await connect(silent: !rows.isEmpty)
     }
 
-    func connect() async {
+    func connect(silent: Bool = false) async {
         guard !connecting, !fixture else { return }
         reconnect?.cancel()
         reconnect = nil
@@ -779,9 +800,11 @@ final class ChatModel: ObservableObject {
         heartbeat?.cancel()
         client?.close()
         snapshotInProgress = false
-        connection = .connecting
-        thinking = false
-        error = nil
+        if !silent {
+            connection = .connecting
+            thinking = false
+            error = nil
+        }
         // Never move pending or uncertain content to a different node.
         let candidates = hasDraft || recording ? [link].compactMap { $0 } : answerOrder
         var firstError: String?
@@ -890,7 +913,11 @@ final class ChatModel: ObservableObject {
         }
         do {
             try await node.connect(link)
-            let state = try await node.call("chat.state", ["main"]) as? [String: Any]
+            // Fetch missed messages FIRST immediately on reconnect (before secondary syncs) so catch-up is instant.
+            async let stateFetch: Any = node.call("chat.state", ["main"], timeoutSeconds: 6)
+            async let rowsFetch: Any = node.call("data.list", ["chat_item", ["v": 2, "limit": 100]], timeoutSeconds: 8)
+            let state = try await stateFetch as? [String: Any]
+            let initialPage = try? await rowsFetch
             guard client === node, state != nil else { throw WireError.invalidResponse }
             if self.link?.fingerprint != link.fingerprint && (hasDraft || recording) { throw WireError.disconnected }
             activate(link)
@@ -899,22 +926,30 @@ final class ChatModel: ObservableObject {
             monitor(node)
             error = nil
             thinking = state?["running"] as? Bool ?? false
-            do { try await refresh(node) }
-            catch { if client === node && node.open { self.error = "Chat history could not be refreshed." } }
+            if let snapshot = initialPage as? [[String: Any]] {
+                applySnapshot(snapshot)
+            } else {
+                do { try await refresh(node, timeoutSeconds: 8) }
+                catch { if client === node && node.open { self.error = "Chat history could not be refreshed." } }
+            }
             guard client === node, node.open else { return false }
-            await syncLiveState(node)
-            if let snapshot = try? await node.call("wakeups.list", []) as? [String: Any], client === node { applyWakes(snapshot) }
-            Task {
+            resumeFailedOutgoing()
+            Task { @MainActor [weak self, weak node] in
+                guard let self, let node, self.client === node else { return }
+                await self.syncLiveState(node)
+                if let snapshot = try? await node.call("wakeups.list", []) as? [String: Any], self.client === node {
+                    self.applyWakes(snapshot)
+                }
                 if let settings = try? await node.call("settings.get", []) as? [String: Any],
                    let name = (settings["agentName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                   !name.isEmpty, client === node {
-                    agentName = name
+                   !name.isEmpty, self.client === node {
+                    self.agentName = name
                     UserDefaults.standard.set(name, forKey: "assistantName")
                 }
-                await syncMeshBrains(node)
+                await self.syncMeshBrains(node)
+                await self.registerPush()
+                await Alerts.requestIfUndetermined()
             }
-            await registerPush()
-            resumeFailedOutgoing()
             return online && node.open && client === node
         } catch {
             if client === node {
@@ -925,16 +960,21 @@ final class ChatModel: ObservableObject {
         }
     }
 
-    private func refresh(_ node: NodeClient) async throws {
+    private func applySnapshot(_ snapshot: [[String: Any]]) {
+        let merged = snapshot.compactMap(decode).filter { !changedIDs.contains($0.id) && visible($0) }
+        rows = (merged + rows.filter { changedIDs.contains($0.id) }).sorted(by: chronological)
+        BackgroundCursor.markSeen(rows)
+        reconcileOutbox()
+    }
+
+    private func refresh(_ node: NodeClient, timeoutSeconds: Int? = nil) async throws {
         guard !snapshotInProgress else { return }
         snapshotInProgress = true
         changedIDs.removeAll()
         defer { if client === node { snapshotInProgress = false } }
-        let page = try await node.call("data.list", ["chat_item", ["v": 2, "limit": 100]])
+        let page = try await node.call("data.list", ["chat_item", ["v": 2, "limit": 100]], timeoutSeconds: timeoutSeconds)
         guard let snapshot = page as? [[String: Any]], client === node else { throw WireError.invalidResponse }
-        let merged = snapshot.compactMap(decode).filter { !changedIDs.contains($0.id) && visible($0) }
-        rows = (merged + rows.filter { changedIDs.contains($0.id) }).sorted(by: chronological)
-        reconcileOutbox()
+        applySnapshot(snapshot)
     }
 
     private func visible(_ row: ChatRow) -> Bool {
@@ -1010,6 +1050,7 @@ final class ChatModel: ObservableObject {
             if payload["deleted"] as? Bool != true, let row, visible(row) {
                 rows.append(row)
                 rows.sort(by: chronological)
+                BackgroundCursor.markSeen([row])
                 reconcileOutbox(against: row)
             }
         }
@@ -1052,10 +1093,8 @@ final class ChatModel: ObservableObject {
             let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
             return OutgoingAttachment(localURL: url, name: url.lastPathComponent, mime: mime, size: size)
         }
-        let voiceDuration: Double? = clip.flatMap { url in
-            guard let file = try? AVAudioFile(forReading: url), file.processingFormat.sampleRate > 0 else { return nil }
-            return Double(file.length) / file.processingFormat.sampleRate
-        }
+        let voiceDuration: Double? = clip == nil ? nil : max(1.0, lastRecordedDuration)
+        lastRecordedDuration = 0
         let takeID = clip?.deletingPathExtension().lastPathComponent
         let outgoing = OutgoingMessage(
             chat: "main",
@@ -1334,10 +1373,13 @@ final class ChatModel: ObservableObject {
 
     func toggleRecording() async {
         if recording {
+            lastRecordedDuration = recorder?.currentTime ?? 0
             recorder?.stop()
             recording = false
             recorder = nil
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            Task.detached(priority: .utility) {
+                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            }
             if let audio { caption.begin(audio) }
             return
         }
@@ -1388,8 +1430,15 @@ final class ChatModel: ObservableObject {
 
     func sendRecordingNow() async {
         if recording {
-            await toggleRecording()
-            try? await Task.sleep(for: .milliseconds(80))
+            lastRecordedDuration = recorder?.currentTime ?? 0
+            recorder?.stop()
+            recording = false
+            recorder = nil
+            let clipToCaption = audio
+            Task.detached(priority: .utility) {
+                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            }
+            if let clipToCaption { caption.begin(clipToCaption) }
         }
         await send()
     }

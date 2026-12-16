@@ -2,28 +2,54 @@ import { connect } from 'node:http2'
 import { randomUUID, sign } from 'node:crypto'
 
 export function payload(kind, id = randomUUID()) {
-  const aps = { alert: { title: 'Agent', body: 'Open Agent for an update.' }, sound: 'default' }
-  if (kind === 'wake') aps['interruption-level'] = 'time-sensitive'
-  return { aps, event: id }
+  if (kind === 'silent') {
+    return { aps: { 'content-available': 1 }, event: id, kind: 'silent' }
+  }
+  const titles = {
+    approval: { title: 'Approval needed', body: 'Open Agent to review a pending approval.' },
+    question: { title: 'Agent has a question', body: 'Open Agent to answer.' },
+    reply: { title: 'Agent', body: 'You have a new reply.' },
+    wake: { title: 'Agent', body: 'Open Agent for an update.' }
+  }
+  const alert = titles[kind] ?? titles.wake
+  const aps = { alert, sound: 'default', 'mutable-content': 1 }
+  if (kind === 'wake' || kind === 'approval') aps['interruption-level'] = 'time-sensitive'
+  return { aps, event: id, kind: kind ?? 'wake' }
 }
 
 // host.addRpc supplies the authenticated peer ID. The store is private to this node.
 // resolveTarget must check the current screen role, account, event audience and revocation.
-export function installPush({ host, store, resolveTarget, send }) {
+export function installPush({ host, store, resolveTarget, send, configured = () => Boolean(send) }) {
   host.addRpc('push.register', async (peer, [token]) => {
     if (!await resolveTarget(peer, null) || typeof token !== 'string' || !/^(?:[a-f0-9]{2}){16,256}$/.test(token))
       throw Error('Invalid registration')
     await store.bindExclusive(peer, token)
     return true
   })
+  host.addRpc('push.status', async peer => {
+    if (!await resolveTarget(peer, null)) throw Error('Unauthorized')
+    const token = await store.get(peer)
+    return { configured: Boolean(configured()), registered: Boolean(token) }
+  })
   return async (peer, event) => {
     const token = await store.get(peer)
     if (!token || !event || !await resolveTarget(peer, event)) return false
-    const response = await send(token, payload(event.kind))
+    const body = payload(event.kind)
+    const response = await send(token, body)
     if (response === 410) await store.forgetIfCurrent(peer, token)
     if (response !== 200) throw Error('APNs status ' + response)
     return true
   }
+}
+
+export function apnsFromEnv(env = process.env) {
+  const key = (env.APNS_KEY ?? '').trim()
+  const keyId = (env.APNS_KEY_ID ?? '').trim()
+  const teamId = (env.APNS_TEAM_ID ?? '').trim()
+  const topic = (env.APNS_TOPIC ?? 'com.past9.agent.ios').trim()
+  const sandbox = env.APNS_SANDBOX === '1' || env.APNS_SANDBOX === 'true'
+  if (!key || !keyId || !teamId || !topic) return null
+  return apns({ key, keyId, teamId, topic, sandbox })
 }
 
 export function apns({ key, keyId, teamId, topic, sandbox = false }) {
@@ -37,13 +63,21 @@ export function apns({ key, keyId, teamId, topic, sandbox = false }) {
       bearer = raw + '.' + sign('sha256', Buffer.from(raw), { key, dsaEncoding: 'ieee-p1363' }).toString('base64url')
       expires = now + 2400
     }
+    const isSilent = body?.kind === 'silent' || body?.aps?.['content-available'] === 1
     const session = connect(endpoint)
     const fail = err => { session.destroy(); reject(err) }
     session.on('error', fail)
     session.setTimeout(15000, () => fail(Error('APNs timeout')))
-    const stream = session.request({ ':method': 'POST', ':path': '/3/device/' + token,
-      authorization: 'bearer ' + bearer, 'apns-topic': topic, 'apns-push-type': 'alert',
-      'apns-expiration': '0', 'apns-id': body.event })
+    const stream = session.request({
+      ':method': 'POST',
+      ':path': '/3/device/' + token,
+      authorization: 'bearer ' + bearer,
+      'apns-topic': topic,
+      'apns-push-type': isSilent ? 'background' : 'alert',
+      'apns-priority': isSilent ? '5' : '10',
+      'apns-expiration': '0',
+      'apns-id': body.event
+    })
     stream.on('error', fail)
     stream.on('response', headers => { resolve(headers[':status']); session.close() })
     stream.resume()

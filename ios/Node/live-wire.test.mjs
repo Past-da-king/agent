@@ -34,3 +34,18 @@ test("MessageContent renders Apple-style monospaced code blocks with Copy button
   assert.match(msgSwift, /copy-code-block/);
   assert.match(msgSwift, /copy-draft-card/);
 });
+
+test("BackgroundRefresh, APNs gate, and zero-lag voice send are wired for Build 10", () => {
+  const bgSwift = readFileSync(join(here, "../App/BackgroundRefresh.swift"), "utf8");
+  const alertsSwift = readFileSync(join(here, "../App/Alerts.swift"), "utf8");
+  const projectYml = readFileSync(join(here, "../project.yml"), "utf8");
+  const deviceSh = readFileSync(join(here, "../ci/device.sh"), "utf8");
+  assert.match(bgSwift, /BGAppRefreshTask/);
+  assert.match(bgSwift, /com\.past9\.agent\.ios\.refresh/);
+  assert.match(alertsSwift, /PushCapabilityGate\.isEnabled/);
+  assert.match(alertsSwift, /didReceiveRemoteNotification/);
+  assert.match(projectYml, /BGTaskSchedulerPermittedIdentifiers/);
+  assert.match(projectYml, /AgentAPNsEnabled:\s*true/);
+  assert.match(deviceSh, /"UIBackgroundModes"\]\s*=\s*\["audio",\s*"fetch"\]/);
+  assert.match(deviceSh, /"AgentAPNsEnabled"\]\s*=\s*false/);
+});

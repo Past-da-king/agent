@@ -251,7 +251,7 @@ final class NodeClient {
         try await task.send(.string(String(decoding: bytes, as: UTF8.self)))
     }
 
-    func call(_ method: String, _ arguments: [Any]) async throws -> Any {
+    func call(_ method: String, _ arguments: [Any], timeoutSeconds: Int? = nil) async throws -> Any {
         guard let socket else { throw WireError.disconnected }
         let id = UUID().uuidString
         return try await withCheckedThrowingContinuation { continuation in
@@ -260,12 +260,16 @@ final class NodeClient {
                 do {
                     try await send(["type": "call", "id": id, "method": method, "args": arguments], on: socket)
                     let timeout: Int
-                    switch method {
-                    case "files.savePasted": timeout = 120
-                    case "voice.noteAudio": timeout = 180
-                    case "voice.takeChunk": timeout = 60
-                    case "apps.catalog", "apps.connectLink": timeout = 65
-                    default: timeout = 30
+                    if let timeoutSeconds {
+                        timeout = timeoutSeconds
+                    } else {
+                        switch method {
+                        case "files.savePasted": timeout = 120
+                        case "voice.noteAudio": timeout = 180
+                        case "voice.takeChunk": timeout = 60
+                        case "apps.catalog", "apps.connectLink": timeout = 65
+                        default: timeout = 30
+                        }
                     }
                     try await Task.sleep(for: .seconds(timeout))
                     pending.removeValue(forKey: id)?.resume(throwing: WireError.disconnected)

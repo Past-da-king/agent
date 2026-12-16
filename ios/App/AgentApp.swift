@@ -19,13 +19,17 @@ struct AgentApp: App {
                 .task(id: model.thinking) { await WorkingActivity.update(model.thinking) }
                 #endif
                 .onChange(of: phase) { _, value in
-                    if value == .active {
+                    if value == .background {
+                        model.enteredBackground()
+                    } else if value == .active {
                         model.consumeDraft()
                         model.consumeShared()
+                        Task { await model.resume(forceCatchUp: true) }
                     }
-                    if value == .active && !model.busy { Task { await model.resume() } }
                 }
-                .onReceive(NotificationCenter.default.publisher(for: .init("openUpdate"))) { _ in Task { await model.resume() } }
+                .onReceive(NotificationCenter.default.publisher(for: .init("openUpdate"))) { _ in
+                    Task { await model.resume(forceCatchUp: true) }
+                }
                 .onReceive(NotificationCenter.default.publisher(for: .init("archiveError"))) { _ in model.error = "Unable to keep call audio. Check free space." }
                 .onReceive(NotificationCenter.default.publisher(for: .init("pushReady"))) { _ in Task { await model.registerPush() } }
                 .onReceive(NotificationCenter.default.publisher(for: .init("pushError"))) { model.error = $0.object as? String }

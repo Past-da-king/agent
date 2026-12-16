@@ -8,7 +8,10 @@ ruby -ryaml -e '
   app = targets.fetch("Agent")
   app.delete("entitlements")
   app.fetch("dependencies").select! { |item| item.key?("package") || item["target"] == "AgentShare" }
-  app.fetch("info").fetch("properties").delete("NSSupportsLiveActivities")
+  props = app.fetch("info").fetch("properties")
+  props.delete("NSSupportsLiveActivities")
+  props["UIBackgroundModes"] = ["audio", "fetch"]
+  props["AgentAPNsEnabled"] = false
   app.fetch("settings").fetch("base")["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] = "SIDELOAD"
   share = targets.fetch("AgentShare")
   share.delete("entitlements")

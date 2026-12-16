@@ -34,7 +34,9 @@ targets:
           UIColorName: Canvas
           UIImageName: AgentMark
         NSSupportsLiveActivities: true
-        UIBackgroundModes: [audio]
+        UIBackgroundModes: [audio, fetch, remote-notification]
+        BGTaskSchedulerPermittedIdentifiers: [com.past9.agent.ios.refresh]
+        AgentAPNsEnabled: true
         NSCameraUsageDescription: Scan a pairing code or take a photo to attach to a message.
         NSFaceIDUsageDescription: Verify your identity to choose a Vault item.
         UIFileSharingEnabled: true
@@ -64,7 +66,7 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         SWIFT_VERSION: "5.0"
         MARKETING_VERSION: "0.2.0"
-        CURRENT_PROJECT_VERSION: "9"
+        CURRENT_PROJECT_VERSION: "10"
         TARGETED_DEVICE_FAMILY: "1"
   AgentWidget:
     type: app-extension
@@ -87,7 +89,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.past9.agent.ios.widget
         SWIFT_VERSION: "5.0"
         MARKETING_VERSION: "0.2.0"
-        CURRENT_PROJECT_VERSION: "9"
+        CURRENT_PROJECT_VERSION: "10"
         TARGETED_DEVICE_FAMILY: "1"
         SKIP_INSTALL: YES
   AgentShare:
@@ -122,7 +124,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.past9.agent.ios.share
         SWIFT_VERSION: "5.0"
         MARKETING_VERSION: "0.2.0"
-        CURRENT_PROJECT_VERSION: "9"
+        CURRENT_PROJECT_VERSION: "10"
         TARGETED_DEVICE_FAMILY: "1"
         SKIP_INSTALL: YES
   AgentUITests:
