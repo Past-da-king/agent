@@ -40,14 +40,35 @@ extension ChatRow {
         entries += images.map { ["path": $0, "mime": "image/*"] }
         var seen = Set<String>()
         let voice = voiceSource
+        let dictationID = ((m["dictation"] as? [String: Any])?["id"] as? String)?.lowercased() ?? ""
+        let isVoiceNote = voice != nil || kind == "voice_note" || (m["voice"] as? [String: Any]) != nil || !dictationID.isEmpty
+        let audioExtensions = [".wav", ".m4a", ".mp3", ".aac", ".ogg", ".opus", ".caf", ".webm"]
         return entries.compactMap { item in
             guard let path = item["path"] as? String, !path.isEmpty, seen.insert(path).inserted else { return nil }
             let name = (item["name"] as? String ?? path).replacingOccurrences(of: "\\", with: "/")
                 .split(separator: "/").last.map(String.init) ?? "Attachment"
             if voice == .attachment(path) { return nil }
-            let mime = item["mime"] as? String ?? "application/octet-stream"
-            if case .note(let file) = voice, file == name || (mime.hasPrefix("audio/") && path.hasSuffix(file)) { return nil }
-            return ChatAttachment(path:path, name:name, mime:mime, size:item["size"] as? Int)
+            let mime = (item["mime"] as? String ?? "application/octet-stream").lowercased()
+            let lowerName = name.lowercased()
+            let lowerPath = path.replacingOccurrences(of: "\\", with: "/").lowercased()
+            if isVoiceNote {
+                if mime.hasPrefix("audio/") || audioExtensions.contains(where: { lowerName.hasSuffix($0) || lowerPath.hasSuffix($0) }) {
+                    return nil
+                }
+                if lowerPath.contains("/voice-notes/") || lowerPath.contains("/pending-takes/") {
+                    return nil
+                }
+                if !dictationID.isEmpty && (lowerName.contains(dictationID) || lowerPath.contains(dictationID)) {
+                    return nil
+                }
+            }
+            if case .note(let file) = voice {
+                let bare = file.hasPrefix("take-") ? String(file.dropFirst(5)) : file
+                if lowerName == file.lowercased() || lowerName == bare.lowercased() || lowerPath.hasSuffix(file.lowercased()) || lowerPath.hasSuffix(bare.lowercased()) {
+                    return nil
+                }
+            }
+            return ChatAttachment(path:path, name:name, mime:item["mime"] as? String ?? "application/octet-stream", size:item["size"] as? Int)
         }
     }
 }

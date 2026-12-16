@@ -224,6 +224,9 @@ final class AgentUITests: XCTestCase {
         let header = app.buttons["chat-header-badge"].firstMatch
         XCTAssertTrue(header.waitForExistence(timeout: 12))
         XCTAssertTrue(header.label.contains("3"))
+        XCTAssertTrue(app.buttons["Call"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["attachment-Recording example.wav"].exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Duration ")).firstMatch.exists)
         let bubble = app.buttons["running-bubble-p"].firstMatch
         XCTAssertTrue(bubble.waitForExistence(timeout: 8))
         bubble.tap()

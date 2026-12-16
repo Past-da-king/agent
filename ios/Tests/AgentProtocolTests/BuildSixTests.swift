@@ -168,4 +168,25 @@ final class BuildSixTests: XCTestCase {
             // Expected TLS cancellation
         }
     }
+
+    func testVoiceNoteHidesRawWavAttachmentAndKeepsOtherFiles() {
+        let meta = """
+        {"attachments":[{"path":"/home/impetix/.local/share/agent-node/voice-notes/pending-takes/032e92d5-1570-4502-aad1-9c67a9f5a97a.wav","name":"Recording 032e92d5-1570-4502-aad1-9c67a9f5a97a.wav","mime":"audio/wav","size":709536,"durationMs":22171.625}],"dictation":{"id":"032e92d5-1570-4502-aad1-9c67a9f5a97a","pending":false,"final":true},"voice":{"file":"take-032e92d5-1570-4502-aad1-9c67a9f5a97a.wav"}}
+        """
+        let sent = ChatRow(id: "v1", kind: "user", text: "Hello from iPhone", createdAt: 1, meta: meta)
+        XCTAssertEqual(sent.voiceSource, .note("take-032e92d5-1570-4502-aad1-9c67a9f5a97a.wav"))
+        XCTAssertTrue(sent.attachments.isEmpty)
+
+        let withPDF = """
+        {"attachments":[{"path":"/tmp/pending-takes/abc.wav","name":"Recording abc.wav","mime":"audio/wav","size":1000},{"path":"/tmp/Brief.pdf","name":"Brief.pdf","mime":"application/pdf","size":2048}],"voice":{"file":"take-abc.wav"}}
+        """
+        let mixed = ChatRow(id: "v2", kind: "user", text: "Check this PDF", createdAt: 2, meta: withPDF)
+        XCTAssertEqual(mixed.attachments.map(\.name), ["Brief.pdf"])
+
+        let echoed = ChatRow(id: "v3", kind: "voice_note", text: "Done", createdAt: 3, meta: """
+        {"file":"reply-1.wav","attachments":[{"path":"/tmp/voice-notes/reply-1.wav","name":"reply-1.wav","mime":"audio/wav"}]}
+        """)
+        XCTAssertEqual(echoed.voiceSource, .note("reply-1.wav"))
+        XCTAssertTrue(echoed.attachments.isEmpty)
+    }
 }

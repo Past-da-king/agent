@@ -64,8 +64,11 @@ struct VoiceBubble: View {
                     }.buttonStyle(.plain)
                         .accessibilityLabel(playing ? "Pause voice note" : "Play voice note")
                     waveform(wave)
-                    Text(time(playing || position > 0 ? position : wave.duration))
-                        .monospacedDigit().font(.footnote.weight(.medium))
+                    Text(timeLabel(for: wave))
+                        .monospacedDigit()
+                        .font(.footnote.weight(.medium))
+                        .lineLimit(1)
+                        .fixedSize()
                 }.disabled(model.recording || call.active)
                 .task(id: playing) {
                     while playing && !Task.isCancelled && !demonstration {
@@ -76,7 +79,6 @@ struct VoiceBubble: View {
                 .onChange(of: audio.playing) { old, next in
                     if old == url && next != url { position = 0 }
                 }
-                if position > 0 { Text("Duration " + time(wave.duration)).font(.caption) }
             } else if let failure {
                 Button { attempt += 1 } label: { Label(failure + " Retry", systemImage: "arrow.clockwise") }
                     .buttonStyle(.plain).frame(minHeight: 44)
@@ -150,7 +152,19 @@ struct VoiceBubble: View {
     }
 
     private func time(_ seconds: Double) -> String {
-        String(format: "%d:%02d", Int(seconds) / 60, Int(seconds) % 60)
+        let total = max(0, Int(seconds))
+        return String(format: "%d:%02d", total / 60, total % 60)
+    }
+
+    private func timeLabel(for wave: Waveform) -> String {
+        let totalSeconds = wave.duration > 0 ? max(1, Int(wave.duration.rounded())) : 0
+        let totalText = String(format: "%d:%02d", totalSeconds / 60, totalSeconds % 60)
+        if playing || position > 0 {
+            let elapsed = min(totalSeconds, max(0, Int(position.rounded(.down))))
+            let elapsedText = String(format: "%d:%02d", elapsed / 60, elapsed % 60)
+            return "\(elapsedText) / \(totalText)"
+        }
+        return totalText
     }
 
     private func seek(_ seconds: Double, in wave: Waveform) {

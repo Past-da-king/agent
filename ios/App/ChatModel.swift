@@ -437,7 +437,7 @@ final class ChatModel: ObservableObject {
                         meta: #"{"details":"Share a read-only PDF link in #launch on Slack."}"#),
                 ChatRow(id: "intro", kind: "agent", text: "Everything is synced with impetix. Two helpers are finishing up on Studio launch.", createdAt: 2),
                 ChatRow(id: "voice-ready", kind: "user", text: "Can you walk me through the updates?", createdAt: 3,
-                        meta: #"{"voice":{"file":"take-example.wav"},"dictation":{"pending":false}}"#),
+                        meta: #"{"attachments":[{"path":"/home/impetix/.local/share/agent-node/voice-notes/pending-takes/example.wav","name":"Recording example.wav","mime":"audio/wav","size":608000}],"voice":{"file":"take-example.wav"},"dictation":{"id":"example","pending":false}}"#),
                 ChatRow(id: "reply", kind: "voice_note", text: "We moved the design review to 10am.", createdAt: 4,
                         meta: #"{"file":"reply.wav"}"#)
             ]

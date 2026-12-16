@@ -378,6 +378,24 @@ struct ChatView: View {
     var body: some View {
         VStack(spacing: 0) {
             if !model.wakes.isEmpty { WakeStrip(model: model) }
+            if model.connection == .offline && !model.fixture {
+                Button {
+                    Task { await model.connect() }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "wifi.exclamationmark")
+                        Text("Offline · Tap to reconnect")
+                        Spacer()
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(palette.muted)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .background(palette.surface)
+                }
+                .buttonStyle(.plain)
+            }
             if model.rows.isEmpty && !model.thinking {
                 ScrollView {
                     VStack(spacing: 12) {
@@ -475,13 +493,10 @@ struct ChatView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Return to live call")
-                } else if model.online {
-                    Button("Call", systemImage: "phone.fill") { Task { await call.begin(model) } }
-                        .disabled(model.recording)
-                } else if model.connection == .connecting {
-                    ProgressView()
                 } else {
-                    Button("Reconnect", systemImage: "arrow.clockwise") { Task { await model.connect() } }
+                    Button("Call", systemImage: "phone.fill") { Task { await call.begin(model) } }
+                        .disabled(!model.online || model.recording)
+                        .opacity(model.online && !model.recording ? 1 : 0.4)
                 }
             }
         }
@@ -533,7 +548,11 @@ struct ChatView: View {
             Text(model.agentName)
                 .font(.headline)
                 .lineLimit(1)
-            if model.runningCount > 0 {
+            if model.connection == .connecting {
+                ProgressView()
+                    .controlSize(.mini)
+                    .accessibilityLabel("Connecting")
+            } else if model.runningCount > 0 {
                 HStack(spacing: 4) {
                     Circle().fill(palette.onAccent).frame(width: 6, height: 6)
                     Text("\(model.runningCount)")
@@ -545,7 +564,7 @@ struct ChatView: View {
                 .background(palette.accent, in: Capsule())
             } else {
                 Circle()
-                    .fill(model.online ? Color.green : model.connection == .connecting ? Color.orange : Color.red)
+                    .fill(model.online ? Color.green : Color.red)
                     .frame(width: 8, height: 8)
             }
         }
