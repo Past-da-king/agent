@@ -26,3 +26,11 @@ test("LiveCall exposes Connecting, Listening, and speaking status text", () => {
   assert.match(liveProtocolSwift, /realtimeInputConfig/);
   assert.match(liveProtocolSwift, /audioStreamEnd/);
 });
+
+test("MessageContent renders Apple-style monospaced code blocks with Copy buttons", () => {
+  const msgSwift = readFileSync(join(here, "../App/MessageContent.swift"), "utf8");
+  assert.match(msgSwift, /design:\s*\.monospaced/);
+  assert.match(msgSwift, /ScrollView\(\.horizontal/);
+  assert.match(msgSwift, /copy-code-block/);
+  assert.match(msgSwift, /copy-draft-card/);
+});

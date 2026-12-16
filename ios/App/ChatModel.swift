@@ -489,6 +489,27 @@ final class ChatModel: ObservableObject {
                     ]
                 }
             }
+            if args.contains("--preview-markdown-b9") {
+                rows = [
+                    ChatRow(id: "md-1", kind: "agent", text: """
+                    ## Build 9 Ready
+
+                    - **Live Call** audio pipeline fixed for Bluetooth and wired earphones
+                    - Inline code like `AVAudioSession` renders in SF Mono
+
+                    ```swift
+                    let session = AVAudioSession.sharedInstance()
+                    try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetooth, .allowBluetoothA2DP, .defaultToSpeaker])
+                    ```
+
+                    ```openui-lang
+                    root = Card([title, draft])
+                    title = CardHeader("Draft reply", "Ready to copy")
+                    draft = MarkDownRenderer("Hey team, Build 9 is ready with fixed live calls, instant optimistic sends, and clean code blocks.", "clear")
+                    ```
+                    """, createdAt: 10)
+                ]
+            }
             return
         }
         if fixture && args.contains("--build5") {

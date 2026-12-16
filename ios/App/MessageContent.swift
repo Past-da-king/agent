@@ -11,7 +11,7 @@ struct MessageContent: View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(OpenUI.sections(message).enumerated()), id: \.offset) { _, section in
                 switch section {
-                case .text(let text): MarkdownText(text: text)
+                case .text(let text): MarkdownText(text: text, palette: palette)
                 case .card(let value): Component(value: value, palette: palette, send: send)
                 }
             }
@@ -22,13 +22,212 @@ struct MessageContent: View {
 
 private struct MarkdownText: View {
     let text: String
+    let palette: Palette
     @Environment(\.accessibilityReduceMotion) var reduceMotion
+
     var body: some View {
+        let blocks = MarkdownBlocks.parse(text)
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                switch block {
+                case .heading(let level, let heading):
+                    InlineMarkdownText(text: heading, palette: palette)
+                        .font(headingFont(for: level))
+                        .foregroundStyle(palette.ink)
+                        .padding(.top, level == 1 ? 4 : 2)
+                case .paragraph(let body):
+                    InlineMarkdownText(text: body, palette: palette)
+                        .lineSpacing(4)
+                case .codeBlock(let language, let code):
+                    CodeBlockCard(language: language, code: code, palette: palette)
+                case .bulletList(let items):
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text("•")
+                                    .font(.body.bold())
+                                    .foregroundStyle(palette.accent)
+                                InlineMarkdownText(text: item, palette: palette)
+                                    .lineSpacing(3)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                    }
+                case .numberedList(let items):
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text(item.number)
+                                    .font(.body.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(palette.accent)
+                                    .frame(minWidth: 22, alignment: .trailing)
+                                InlineMarkdownText(text: item.text, palette: palette)
+                                    .lineSpacing(3)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                    }
+                case .quote(let body):
+                    HStack(alignment: .top, spacing: 10) {
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(palette.accent.opacity(0.6))
+                            .frame(width: 3)
+                        InlineMarkdownText(text: body, palette: palette)
+                            .foregroundStyle(palette.muted)
+                            .lineSpacing(3)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(.vertical, 2)
+                case .table(let data):
+                    MarkdownTableView(table: data, palette: palette)
+                case .divider:
+                    Divider().opacity(0.6).padding(.vertical, 2)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentTransition(.opacity)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: text)
+    }
+
+    private func headingFont(for level: Int) -> Font {
+        switch level {
+        case 1: return .title3.bold()
+        case 2: return .headline
+        default: return .subheadline.bold()
+        }
+    }
+}
+
+private struct InlineMarkdownText: View {
+    let text: String
+    let palette: Palette
+
+    var body: some View {
+        Text(styled(text))
+            .textSelection(.enabled)
+    }
+
+    private func styled(_ raw: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        Text((try? AttributedString(markdown: text, options: options)) ?? AttributedString(text))
-            .textSelection(.enabled).lineSpacing(4)
-            .contentTransition(.opacity)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: text)
+        guard var attributed = try? AttributedString(markdown: raw, options: options) else {
+            return AttributedString(raw)
+        }
+        for run in attributed.runs {
+            if let intent = run.inlinePresentationIntent, intent.contains(.code) {
+                attributed[run.range].font = .system(.callout, design: .monospaced)
+                attributed[run.range].backgroundColor = palette.inset
+            }
+            if run.link != nil {
+                attributed[run.range].foregroundColor = palette.accent
+            }
+        }
+        return attributed
+    }
+}
+
+private struct CodeBlockCard: View {
+    let language: String
+    let code: String
+    let palette: Palette
+    @State private var copied = false
+
+    private var label: String {
+        let trimmed = language.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "Code" : trimmed
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text(label)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(palette.muted)
+                    .lineLimit(1)
+                Spacer()
+                Button {
+                    UIPasteboard.general.string = code
+                    copied = true
+                    Task {
+                        try? await Task.sleep(for: .seconds(2))
+                        copied = false
+                    }
+                } label: {
+                    Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(copied ? palette.positive : palette.accent)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(palette.surface.opacity(0.8), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("copy-code-block")
+                .accessibilityLabel(copied ? "Copied code" : "Copy code")
+                .sensoryFeedback(.success, trigger: copied)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+
+            Divider().opacity(0.45)
+
+            ScrollView(.horizontal, showsIndicators: true) {
+                Text(code)
+                    .font(.system(.footnote, design: .monospaced))
+                    .foregroundStyle(palette.ink)
+                    .lineSpacing(4)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(14)
+                    .frame(minWidth: 220, alignment: .leading)
+            }
+        }
+        .background(palette.inset, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(palette.line.opacity(0.45), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+private struct MarkdownTableView: View {
+    let table: MarkdownTableData
+    let palette: Palette
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: true) {
+            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+                GridRow {
+                    ForEach(table.headers.indices, id: \.self) { i in
+                        InlineMarkdownText(text: table.headers[i], palette: palette)
+                            .font(.subheadline.bold())
+                            .foregroundStyle(palette.muted)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                    }
+                }
+                Divider()
+                ForEach(table.rows.indices, id: \.self) { rowIdx in
+                    if rowIdx > 0 { Divider().opacity(0.45) }
+                    GridRow {
+                        ForEach(table.rows[rowIdx].indices, id: \.self) { colIdx in
+                            InlineMarkdownText(text: table.rows[rowIdx][colIdx], palette: palette)
+                                .font(.subheadline)
+                                .foregroundStyle(palette.ink)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 9)
+                        }
+                    }
+                }
+            }
+            .fixedSize(horizontal: true, vertical: false)
+        }
+        .background(palette.inset, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(palette.line.opacity(0.4), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
     }
 }
 
@@ -66,17 +265,28 @@ private struct Component: View {
                 }
             case "TextContent":
                 let size = argument(arguments, 1).string
-                MarkdownText(text: argument(arguments, 0).string)
+                MarkdownText(text: argument(arguments, 0).string, palette: palette)
                     .font(size.hasPrefix("small") ? .footnote : size.hasPrefix("large") ? .title3 : .body)
                     .fontWeight(size.hasSuffix("heavy") ? .semibold : nil)
             case "MarkDownRenderer":
                 let text = argument(arguments, 0).string
-                VStack(alignment: .leading, spacing: 5) {
-                    MarkdownText(text: text)
-                    Button(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") {
+                VStack(alignment: .leading, spacing: 8) {
+                    MarkdownText(text: text, palette: palette)
+                    Button {
                         UIPasteboard.general.string = text
                         copied = true
-                    }.font(.footnote.weight(.semibold)).frame(minHeight: 44).sensoryFeedback(.success, trigger: copied)
+                    } label: {
+                        Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(copied ? palette.positive : palette.accent)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(palette.inset, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .frame(minHeight: 40)
+                    .accessibilityIdentifier("copy-draft-card")
+                    .sensoryFeedback(.success, trigger: copied)
                 }
                 .padding(argument(arguments, 1).string == "clear" ? 0 : 10)
             case "Callout", "TextCallout":
@@ -145,7 +355,7 @@ private struct Component: View {
     }
 
     @ViewBuilder private func secondary(_ text: String) -> some View {
-        if !text.isEmpty { MarkdownText(text: text).font(.subheadline).foregroundStyle(palette.muted) }
+        if !text.isEmpty { MarkdownText(text: text, palette: palette).font(.subheadline).foregroundStyle(palette.muted) }
     }
 
     private func card(_ card: OpenValue) -> some View {
@@ -153,6 +363,18 @@ private struct Component: View {
         let header = kids.first { $0.kind == "CardHeader" }
         let hero = CardStyle.amount(header?.field(0).string ?? "")?.0
         let lead = kids.first.map { ["Image","ImageBlock"].contains($0.kind) } ?? false
+        let hasMarkdownCopy = kids.contains { $0.kind == "MarkDownRenderer" }
+        let draftCopyText: String? = {
+            guard !hasMarkdownCopy else { return nil }
+            let blocks = kids.compactMap { child -> String? in
+                guard child.kind == "TextContent" else { return nil }
+                let body = child.field(0).string.trimmingCharacters(in: .whitespacesAndNewlines)
+                return body.isEmpty ? nil : body
+            }
+            guard !blocks.isEmpty else { return nil }
+            let combined = blocks.joined(separator: "\n\n")
+            return combined.count >= 40 ? combined : nil
+        }()
         return VStack(alignment:.leading,spacing:0) {
             if lead, let image = kids.first {
                 Component(value:image,palette:palette,send:send)
@@ -167,6 +389,23 @@ private struct Component: View {
                     } else if !lead || i != 0 {
                         Component(value:child,palette:palette,send:send)
                     }
+                }
+                if let draftCopyText {
+                    Button {
+                        UIPasteboard.general.string = draftCopyText
+                        copied = true
+                    } label: {
+                        Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(copied ? palette.positive : palette.accent)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(palette.inset, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .frame(minHeight: 40)
+                    .accessibilityIdentifier("copy-draft-card")
+                    .sensoryFeedback(.success, trigger: copied)
                 }
                 sources(card.field(1).items)
             }.padding(18).frame(maxWidth:.infinity,alignment:.leading)

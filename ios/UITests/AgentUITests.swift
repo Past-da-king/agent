@@ -334,6 +334,24 @@ final class AgentUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Next message straight away"].waitForExistence(timeout: 8))
     }
 
+    @MainActor
+    func testBuild9MarkdownCodeBlocksAndCopy() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-fixture", "--build6", "--preview-chat-b6", "--preview-markdown-b9"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Build 9 Ready"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["swift"].waitForExistence(timeout: 5))
+        let copyCode = app.buttons["copy-code-block"].firstMatch
+        XCTAssertTrue(copyCode.waitForExistence(timeout: 6))
+        screenshot("26-build9-markdown-code")
+        copyCode.tap()
+        XCTAssertTrue(app.buttons["Copied code"].waitForExistence(timeout: 5))
+        let copyDraft = app.buttons["copy-draft-card"].firstMatch
+        XCTAssertTrue(copyDraft.waitForExistence(timeout: 5))
+        copyDraft.tap()
+        XCTAssertTrue(app.buttons["Copied"].waitForExistence(timeout: 5))
+    }
+
     private func screenshot(_ name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name

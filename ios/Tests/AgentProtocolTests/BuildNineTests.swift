@@ -173,4 +173,49 @@ struct BuildNineTests {
                                meta: #"{"dictation":{"id":"take1","pending":true},"voice":{"file":"take-take1.wav"}}"#)
         #expect(voiceMsg.matchesServerRow(voiceRow))
     }
+
+    @Test func markdownBlocksParsesCodeFencesListsTablesAndHeadings() {
+        let md = """
+        ## Summary
+
+        Check `LiveCall.swift` first:
+
+        - Mic route respects earphones
+        - Uploads stay in background
+
+        1. First step
+        2. Second step
+
+        > Quote line one
+        > Quote line two
+
+        | Item | Status |
+        | --- | --- |
+        | Live Call | Fixed |
+        | Code Blocks | Styled |
+
+        ```swift
+        let rate = 16_000
+        print("Ready \\(rate)")
+        ```
+        """
+        let blocks = MarkdownBlocks.parse(md)
+        #expect(blocks.contains(.heading(level: 2, text: "Summary")))
+        #expect(blocks.contains(.paragraph("Check `LiveCall.swift` first:")))
+        #expect(blocks.contains(.bulletList(["Mic route respects earphones", "Uploads stay in background"])))
+        #expect(blocks.contains(.numberedList([
+            MarkdownNumberedItem(number: "1.", text: "First step"),
+            MarkdownNumberedItem(number: "2.", text: "Second step")
+        ])))
+        #expect(blocks.contains(.quote("Quote line one\nQuote line two")))
+        #expect(blocks.contains(.table(MarkdownTableData(
+            headers: ["Item", "Status"],
+            rows: [["Live Call", "Fixed"], ["Code Blocks", "Styled"]]
+        ))))
+        #expect(blocks.contains(.codeBlock(language: "swift", code: "let rate = 16_000\nprint(\"Ready \\(rate)\")")))
+
+        // Unclosed fence while streaming still parses cleanly.
+        let streaming = MarkdownBlocks.parse("```bash\necho hello")
+        #expect(streaming == [.codeBlock(language: "bash", code: "echo hello")])
+    }
 }

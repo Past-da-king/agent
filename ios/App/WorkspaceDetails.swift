@@ -249,7 +249,14 @@ struct ProjectThread:View {
                         } else {
                             MessageContent(message:row.text,palette:palette){draft=$0}
                         }
-                    }.id(row.id)
+                    }
+                    .contextMenu {
+                        if !row.text.isEmpty {
+                            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = row.text }
+                            ShareLink(item: row.text)
+                        }
+                    }
+                    .id(row.id)
                 }
                 ForEach(pending) { item in
                     OutgoingBubbleView(
