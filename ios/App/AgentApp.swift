@@ -13,8 +13,25 @@ struct AgentApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(model: model).environmentObject(model).environmentObject(call)
-                .task { await model.start() }
-                .onReceive(NotificationCenter.default.publisher(for: .init("composeIntent"))) { _ in model.consumeDraft() }
+                .task {
+                    await model.start()
+                    if UserDefaults.standard.bool(forKey: "shortcutStartCall") {
+                        UserDefaults.standard.removeObject(forKey: "shortcutStartCall")
+                        await call.begin(model)
+                    }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .init("composeIntent"))) { _ in
+                    model.consumeDraft()
+                    model.openComposer = true
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .init("startLiveCallIntent"))) { _ in
+                    UserDefaults.standard.removeObject(forKey: "shortcutStartCall")
+                    if call.active {
+                        call.presented = true
+                    } else {
+                        Task { await call.begin(model) }
+                    }
+                }
                 #if !SIDELOAD
                 .task(id: model.thinking) { await WorkingActivity.update(model.thinking) }
                 #endif

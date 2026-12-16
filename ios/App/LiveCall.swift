@@ -157,10 +157,10 @@ private final class LivePCMResampler: @unchecked Sendable {
 // Direct AVAudioSession + AVAudioEngine live voice call matching Android's LiveSession/CallController contract.
 @MainActor
 final class LiveCall: NSObject, ObservableObject {
-    @Published var active = false
+    @Published var active = false { didSet { syncLiveActivity() } }
     @Published var presented = false
-    @Published var phase: LiveCallPhase = .idle
-    @Published var muted = false
+    @Published var phase: LiveCallPhase = .idle { didSet { syncLiveActivity() } }
+    @Published var muted = false { didSet { syncLiveActivity() } }
     @Published var speakerOn = true
     @Published var route: LiveAudioRoute = .speaker
     @Published var elapsed = 0
@@ -185,6 +185,18 @@ final class LiveCall: NSObject, ObservableObject {
     private var pendingPlaybackBuffers = 0
     private var modelGenerating = false
     private var startTime: Int64 = 0
+    private var startedDate = Date()
+
+    private func syncLiveActivity() {
+        LiveCallActivityController.sync(
+            active: active,
+            agentName: model?.agentName ?? "Hina",
+            status: status,
+            muted: muted,
+            speaking: phase == .speaking,
+            started: startedDate
+        )
+    }
     private var clock: Task<Void, Never>?
     private var loopTask: Task<Void, Never>?
     private var senderTask: Task<Void, Never>?
@@ -232,6 +244,8 @@ final class LiveCall: NSObject, ObservableObject {
         id = UUID()
         let current = id
         startTime = now
+        startedDate = Date()
+        syncLiveActivity()
 
         #if DEBUG
         if model.fixture {
@@ -714,12 +728,15 @@ final class LiveCall: NSObject, ObservableObject {
         try? session.setActive(true)
         applyOutputRoute(on: session)
 
-        // Attach and connect playback graph BEFORE tapping input so iOS initializes full-duplex IO cleanly.
+        // Enable hardware echo cancellation (VP-IO) on built-in speaker/earpiece BEFORE connecting playback graph or tapping input.
+        // Skip on external headsets where VP-IO can mute Bluetooth HFP.
+        let input = engine.inputNode
+        _ = engine.outputNode
+        if !route.kind.isExternalHeadset {
+            try? input.setVoiceProcessingEnabled(true)
+        }
         engine.attach(speaker)
         engine.connect(speaker, to: engine.mainMixerNode, format: playerFormat)
-        _ = engine.outputNode
-
-        let input = engine.inputNode
         let resampler = self.resampler
         let continuation = self.audioContinuation
         let recording = self.archive

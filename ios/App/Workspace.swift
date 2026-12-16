@@ -374,7 +374,7 @@ extension Hub {
                 draftButton("Recent events", "Show recent worker events and failures.")
             }
         case .automation:
-            Text("In Shortcuts, choose Ask Agent to prepare a message. Assign that shortcut to your Action button or run it with Siri.")
+            Text("In Shortcuts, choose Talk to Hina or Ask Hina. Assign either shortcut to your Action button or run it with Siri.")
             SwiftUI.Link("Open Shortcuts", destination: URL(string: "shortcuts://")!)
             route(.trigger)
         case .notifications:

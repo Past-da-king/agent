@@ -49,3 +49,16 @@ test("BackgroundRefresh, APNs gate, and zero-lag voice send are wired for Build 
   assert.match(deviceSh, /"UIBackgroundModes"\]\s*=\s*\["audio",\s*"fetch"\]/);
   assert.match(deviceSh, /"AgentAPNsEnabled"\]\s*=\s*false/);
 });
+
+test("Voice processing AEC, Dynamic Island LiveCallActivity, and Talk/Ask Hina intents are wired", () => {
+  const shortcutsSwift = readFileSync(join(here, "../App/Shortcuts.swift"), "utf8");
+  const activitySwift = readFileSync(join(here, "../Shared/Activity.swift"), "utf8");
+  const widgetSwift = readFileSync(join(here, "../Widget/AgentWidget.swift"), "utf8");
+  assert.match(liveCallSwift, /setVoiceProcessingEnabled\(/);
+  assert.match(activitySwift, /struct LiveCallActivity:\s*ActivityAttributes/);
+  assert.match(widgetSwift, /struct LiveCallWidget:\s*Widget/);
+  assert.match(shortcutsSwift, /struct TalkToHinaIntent:\s*AppIntent/);
+  assert.match(shortcutsSwift, /struct AskHinaIntent:\s*AppIntent/);
+  assert.match(shortcutsSwift, /"Talk to Hina"/);
+  assert.match(shortcutsSwift, /"Ask Hina"/);
+});

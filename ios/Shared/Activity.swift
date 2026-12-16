@@ -5,6 +5,16 @@ struct AgentActivity: ActivityAttributes {
     struct ContentState: Codable, Hashable { var started: Date }
 }
 
+struct LiveCallActivity: ActivityAttributes {
+    var agentName: String
+    struct ContentState: Codable, Hashable {
+        var started: Date
+        var status: String
+        var muted: Bool
+        var speaking: Bool
+    }
+}
+
 enum SharedInbox {
     static var directory: URL? {
         #if SIDELOAD

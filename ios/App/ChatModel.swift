@@ -257,6 +257,8 @@ final class ChatModel: ObservableObject {
             pairingStatus = "Pairing link ready. Tap Link device to connect."
         case "compose":
             openComposer = true
+        case "call":
+            NotificationCenter.default.post(name: .init("startLiveCallIntent"), object: nil)
         case "share":
             receiveShareURL(url)
         default:
