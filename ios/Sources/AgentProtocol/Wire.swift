@@ -98,7 +98,7 @@ public struct ChatRow: Decodable, Identifiable {
     }
     public var belongsToMain: Bool { ["", "main"].contains(metadata["chat"] as? String ?? "") }
     public var isPendingApproval: Bool {
-        kind == "approval" && !["approve", "decline"].contains(metadata["decision"] as? String ?? "")
+        kind == "approval" && !closed && (metadata["decision"] as? String ?? "").isEmpty
     }
 
     public init(id: String, kind: String, text: String, createdAt: Int64, meta: String? = nil) {

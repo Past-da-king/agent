@@ -61,24 +61,6 @@ final class AudioLibrary: NSObject, ObservableObject, AVAudioPlayerDelegate {
     }
 }
 
-struct Question: View {
-    @ObservedObject var model: ChatModel
-    let row: ChatRow
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(row.text).font(.headline)
-            if let answer = row.metadata["answer"] as? String, !answer.isEmpty {
-                Label(answer, systemImage: "checkmark.circle")
-            } else {
-                ForEach(row.metadata["options"] as? [String] ?? [], id: \.self) { option in
-                    Button(option) { Task { await model.answer(row, option) } }
-                        .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large).disabled(!model.online || model.busy)
-                }
-            }
-        }
-    }
-}
-
 struct PlayClip: View {
     @ObservedObject var audio: AudioLibrary
     let url: URL
@@ -104,7 +86,7 @@ struct LibraryView: View {
                 if !shared.isEmpty {
                     Section("Shared with Agent") {
                         ForEach(shared, id: \.self) { url in
-                            Button(url.lastPathComponent, systemImage: "paperclip") { model.file = url; dismiss() }
+                            Button(url.lastPathComponent, systemImage: "paperclip") { model.attach(url); dismiss() }
                         }
                     }
                 }

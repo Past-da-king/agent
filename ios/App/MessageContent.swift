@@ -56,17 +56,13 @@ private struct Component: View {
                     children(argument(arguments, 0).items)
                 }
             case "Card":
-                VStack(alignment: .leading, spacing: 14) {
-                    children(argument(arguments, 0).items)
-                    sources(argument(arguments, 1).items)
-                }
-                .padding(19).frame(maxWidth: .infinity, alignment: .leading)
-                .background(palette.surface, in: RoundedRectangle(cornerRadius: 25))
-                .overlay { RoundedRectangle(cornerRadius: 25).strokeBorder(palette.line.opacity(0.38), lineWidth: 0.6) }
-            case "CardHeader", "InlineHeader":
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(argument(arguments, 0).string).font(.title2.bold()).tracking(-0.4).accessibilityAddTraits(.isHeader)
-                    secondary(argument(arguments, 1).string)
+                card(value)
+            case "CardHeader":
+                CardHeading(header:value, children:[], palette:palette)
+            case "InlineHeader":
+                VStack(alignment:.leading,spacing:4) {
+                    Text(value.field(0).string).font(.headline).accessibilityAddTraits(.isHeader)
+                    secondary(value.field(1).string)
                 }
             case "TextContent":
                 let size = argument(arguments, 1).string
@@ -84,53 +80,13 @@ private struct Component: View {
                 }
                 .padding(argument(arguments, 1).string == "clear" ? 0 : 10)
             case "Callout", "TextCallout":
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: icon(for: argument(arguments, 0).string))
-                        .foregroundStyle(palette.accent).accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(argument(arguments, 1).string).font(.subheadline.weight(.semibold))
-                        secondary(argument(arguments, 2).string)
-                    }
-                }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(palette.quiet, in: RoundedRectangle(cornerRadius: 12))
+                callout(value)
             case "EntityList":
-                let rows = [argument(arguments, 2)] + argument(arguments, 0).items + [argument(arguments, 3)]
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    let left = row["left"].string
-                    let right = row["right"].string
-                    if !left.isEmpty || !right.isEmpty {
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            Text(left).foregroundStyle(palette.muted)
-                            Spacer(minLength: 0)
-                            Text(right).multilineTextAlignment(.trailing).monospacedDigit()
-                        }.font(.subheadline).accessibilityElement(children: .combine)
-                    }
-                }
+                CardFacts(value:value,palette:palette,hero:nil,first:true)
             case "Steps", "ListBlock":
-                ForEach(Array(argument(arguments, 0).items.enumerated()), id: \.offset) { index, item in
-                    if case let .call(_, fields) = item {
-                        HStack(alignment: .top, spacing: 10) {
-                            if name == "Steps" || argument(arguments, 1).string == "number" {
-                                Text(String(index + 1)).font(.caption.weight(.bold)).monospacedDigit()
-                                    .frame(width: 26, height: 26)
-                                    .background(palette.accentSurface, in: Circle())
-                            }
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(argument(fields, 0).string).font(.subheadline.weight(.semibold))
-                                secondary(argument(fields, 1).string)
-                                if name == "ListBlock", canAct(argument(fields, 4)) {
-                                    let label = argument(fields, 3).string
-                                    Button(label.isEmpty ? "Open" : label) { act(argument(fields, 4)) }
-                                        .frame(minHeight: 44)
-                                }
-                            }
-                        }
-                    }
-                }
+                list(value)
             case "BarChart", "LineChart", "PieChart":
-                ChartCard(kind: name, arguments: arguments)
+                ChartCard(kind: name, arguments: arguments, palette:palette)
             case "Video", "Audio":
                 InlineMedia(source: argument(arguments, 0).string, caption: argument(arguments, 1).string, kind: name.lowercased())
             case "ImageBlock", "Image":
@@ -139,39 +95,34 @@ private struct Component: View {
             case "Product":
                 product(arguments)
             case "Icon":
-                Image(systemName: icon(for: argument(arguments, 0).string)).accessibilityLabel(argument(arguments, 0).string)
+                CardIcon(name: CardStyle.symbol(value.iconName) ?? "chart.bar.xaxis", palette:palette)
             case "TagBlock":
-                ScrollView(.horizontal) { HStack { ForEach(Array(argument(arguments, 0).items.enumerated()), id: \.offset) { _, tag in
-                    Component(value: tag, palette: palette, send: send)
-                } } }
+                ChipFlow {
+                    ForEach(Array(value.field(0).items.enumerated()), id: \.offset) { _, tag in
+                        CardTag(value:tag,palette:palette)
+                    }
+                }
             case "Tag":
-                Text(argument(arguments, 0).string).font(.caption.bold()).padding(8).background(palette.accentSurface, in: Capsule())
+                CardTag(value:value,palette:palette)
             case "FollowUpBlock":
-                children(argument(arguments, 0).items)
+                children(value.field(0).items)
             case "FollowUpItem":
-                Button(argument(arguments, 0).string) { send(argument(arguments, 0).string) }
-                    .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large)
+                Button { send(value.field(0).string) } label: {
+                    HStack {
+                        Text(value.field(0).string)
+                        Image(systemName:"arrow.right")
+                    }.font(.subheadline.weight(.medium)).padding(.horizontal,16).frame(minHeight:44)
+                        .background(palette.inset,in:Capsule()).foregroundStyle(palette.accent)
+                }.buttonStyle(.plain)
             case "Table":
                 table(argument(arguments, 0).items)
             case "Buttons":
-                if argument(arguments, 1).string == "column" {
-                    children(argument(arguments, 0).items)
-                } else {
-                    ViewThatFits(in: .horizontal) {
-                        HStack { children(argument(arguments, 0).items) }
-                        children(argument(arguments, 0).items)
-                    }
-                }
+                let buttons = value.field(0).items
+                if buttons.count == 2 && buttons.allSatisfy({ $0.field(0).string.count <= 10 }) && value.field(1).string != "column" {
+                    HStack(spacing:10) { actionButton(buttons[0]); actionButton(buttons[1]) }
+                } else { children(buttons) }
             case "Button":
-                let title = argument(arguments, 0).string
-                let action = argument(arguments, 1)
-                Button(title) {
-                    if canAct(action) { act(action) }
-                    else { send(title) }
-                }
-                .buttonStyle(.bordered).buttonBorderShape(.capsule)
-                .frame(minHeight: 44)
-                .disabled(arguments.count > 1 && !canAct(action) && !isEmpty(action))
+                actionButton(value)
             case "Separator":
                 Divider()
             default:
@@ -197,19 +148,126 @@ private struct Component: View {
         if !text.isEmpty { MarkdownText(text: text).font(.subheadline).foregroundStyle(palette.muted) }
     }
 
+    private func card(_ card: OpenValue) -> some View {
+        let kids = card.field(0).items
+        let header = kids.first { $0.kind == "CardHeader" }
+        let hero = CardStyle.amount(header?.field(0).string ?? "")?.0
+        let lead = kids.first.map { ["Image","ImageBlock"].contains($0.kind) } ?? false
+        return VStack(alignment:.leading,spacing:0) {
+            if lead, let image = kids.first {
+                Component(value:image,palette:palette,send:send)
+            }
+            VStack(alignment:.leading,spacing:16) {
+                ForEach(kids.indices,id:\.self) { i in
+                    let child = kids[i]
+                    if child.kind == "CardHeader" {
+                        CardHeading(header:child,children:kids,palette:palette)
+                    } else if child.kind == "EntityList" {
+                        CardFacts(value:child,palette:palette,hero:hero,first:kids.firstIndex { $0.kind == "EntityList" } == i)
+                    } else if !lead || i != 0 {
+                        Component(value:child,palette:palette,send:send)
+                    }
+                }
+                sources(card.field(1).items)
+            }.padding(18).frame(maxWidth:.infinity,alignment:.leading)
+        }.background(palette.surface).clipShape(RoundedRectangle(cornerRadius:24))
+    }
+
+    private func callout(_ node: OpenValue) -> some View {
+        let variant = node.field(0).string
+        let symbols = ["warning":"exclamationmark.triangle","error":"exclamationmark.circle","danger":"exclamationmark.circle","success":"checkmark.circle"]
+        return HStack(alignment:.top,spacing:12) {
+            CardIcon(name:symbols[variant] ?? "info.circle",palette:palette,variant:variant)
+            VStack(alignment:.leading,spacing:2) {
+                if !node.field(1).string.isEmpty { Text(node.field(1).string).font(.subheadline.bold()) }
+                secondary(node.field(2).string)
+            }
+        }.padding(14).frame(maxWidth:.infinity,alignment:.leading)
+            .background(palette.inset,in:RoundedRectangle(cornerRadius:16))
+    }
+
+    private func list(_ node: OpenValue) -> some View {
+        let items = node.field(0).items
+        let steps = node.kind == "Steps"
+        return VStack(alignment:.leading,spacing: steps ? 0 : 2) {
+            ForEach(items.indices,id:\.self) { index in
+                let item = items[index]
+                let connect = steps && index+1 < items.count
+                let image = item.field(2)
+                let address = image["src"].string.isEmpty ? (image.kind == "Image" ? image.field(1).string : image.string) : image["src"].string
+                let label = item.field(3).string
+                let action = item.field(4)
+                HStack(alignment:.top,spacing:14) {
+                    if !address.isEmpty {
+                        picture(address,alt:item.field(0).string).frame(width:56,height:56).clipShape(RoundedRectangle(cornerRadius:12))
+                    } else if steps || node.field(1).string != "image" {
+                        Text(String(index+1)).font(.subheadline.bold()).frame(width:36,height:36)
+                            .foregroundStyle(palette.onContainer).background(palette.accentSurface,in:Cookie())
+                    } else if let icon = CardStyle.symbol(item.field(0).string) {
+                        CardIcon(name:icon,palette:palette)
+                    }
+                    VStack(alignment:.leading,spacing:3) {
+                        Text(item.field(0).string).font(.subheadline.bold())
+                        secondary(item.field(1).string)
+                    }.frame(maxWidth:.infinity,alignment:.leading).padding(.bottom,connect ? 12 : 0)
+                    if canAct(action) {
+                        Button(label.isEmpty ? "Open" : label) { act(action) }
+                            .font(.subheadline.weight(.semibold)).frame(minHeight:44).buttonStyle(.borderless)
+                    } else if !label.isEmpty { Text(label).font(.footnote.bold()).foregroundStyle(palette.muted) }
+                }.padding(.vertical,6)
+                    .background(alignment:.leading) {
+                        if connect {
+                            Rectangle().fill(palette.line.opacity(0.65)).frame(width:2).padding(.leading,17).padding(.top,44)
+                        }
+                    }
+            }
+        }
+    }
+
+    private func actionButton(_ value: OpenValue) -> some View {
+        let title = value.field(0).string
+        let action = value.field(1)
+        let icon = CardStyle.action(title)
+        let variant = value.field(2).string
+        let style = variant.isEmpty && icon == "arrow.up.right" ? "secondary" : variant
+        return Button {
+            if canAct(action) { act(action) } else { send(title) }
+        } label: {
+            HStack(spacing:8) {
+                if let icon { Image(systemName:icon).accessibilityHidden(true) }
+                Text(title)
+            }
+        }.buttonStyle(CardActionStyle(variant:style,palette:palette))
+            .disabled(!canAct(action) && !isEmpty(action))
+    }
+
     @ViewBuilder private func sources(_ items: [OpenValue]) -> some View {
         if !items.isEmpty {
-            Divider()
-            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                if let url = webURL(item["url"].string), !item["title"].string.isEmpty {
-                    LinkLabel(title: item["title"].string, action: { openURL(url) })
+            ChipFlow {
+                ForEach(items.indices,id:\.self) { i in
+                    let item = items[i]
+                    if let url = webURL(item["url"].string) {
+                        let source = item["sourceName"].string
+                        let title = item["title"].string
+                        let name = source.isEmpty ? (title.isEmpty ? url.host ?? "Source" : title) : source
+                        Button { openURL(url) } label: {
+                            HStack(spacing:6) {
+                                Text(String(i+1)).fontWeight(.bold).foregroundStyle(palette.accent)
+                                Text(name).lineLimit(1)
+                                Image(systemName:"arrow.up.right").font(.caption2)
+                            }.font(.caption.weight(.medium)).padding(.horizontal,10).padding(.vertical,6)
+                                .background(palette.inset,in:Capsule()).frame(minHeight:44).contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityLabel("Source \(i+1), " + name)
+                    }
                 }
             }
         }
     }
 
     @ViewBuilder private func picture(_ address: String, alt: String) -> some View {
-        if address.hasPrefix("agent-media://") {
+        if address == "fixture://mark" && ProcessInfo.processInfo.arguments.contains("--ui-fixture") {
+            Image("AgentMark").resizable().scaledToFit().accessibilityLabel(alt)
+        } else if address.hasPrefix("agent-media://") {
             InlineMedia(source: address, caption: alt, kind: "image")
         } else if let url = webURL(address) {
             AsyncImage(url: url) { phase in
@@ -247,38 +305,38 @@ private struct Component: View {
         }
         let count = min(columns.map { argument($0, 1).items.count }.max() ?? 0, 100)
         return ScrollView(.horizontal) {
-            Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 10) {
+            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
                 GridRow {
                     ForEach(columns.indices, id: \.self) { i in
-                        Text(argument(columns[i], 0).string).font(.subheadline.bold()).accessibilityAddTraits(.isHeader)
+                        Text(argument(columns[i], 0).string).font(.subheadline.bold()).foregroundStyle(palette.muted)
+                            .padding(.horizontal,14).padding(.vertical,12).accessibilityAddTraits(.isHeader)
+                            .gridColumnAlignment(numeric(columns[i]) ? .trailing : .leading)
                     }
                 }
                 Divider()
                 ForEach(0..<count, id: \.self) { row in
+                    if row > 0 { Divider().opacity(0.5) }
                     GridRow {
                         ForEach(columns.indices, id: \.self) { column in
-                            Text(tableCell(columns[column], row: row, column: column))
-                                .font(.subheadline).monospacedDigit()
+                            let text = tableCell(columns[column], row: row, column: column)
+                            Text(text).font(.subheadline).monospacedDigit().foregroundStyle(palette.signed(text))
+                                .padding(.horizontal,14).padding(.vertical,11)
                         }
                     }
                 }
             }
             .fixedSize(horizontal: true, vertical: false)
-        }
+        }.background(palette.inset,in:RoundedRectangle(cornerRadius:16))
+    }
+
+    private func numeric(_ column: [OpenValue]) -> Bool {
+        argument(column,1).items.allSatisfy { Double($0.string) != nil }
     }
 
     private func tableCell(_ arguments: [OpenValue], row: Int, column: Int) -> String {
         let cell = argument(argument(arguments, 1).items, row)
         let values = cell["values"].items
         return values.isEmpty ? cell.string : argument(values, column).string
-    }
-
-    private func icon(for variant: String) -> String {
-        switch variant {
-        case "success": return "checkmark.circle"
-        case "warning", "error", "danger": return "exclamationmark.triangle"
-        default: return "info.circle"
-        }
     }
 
     private func isEmpty(_ value: OpenValue) -> Bool {
@@ -314,17 +372,6 @@ private struct Component: View {
         case "@ToAssistant": send(text)
         case "Action": act(argument(args, 0).items[0])
         default: break
-        }
-    }
-}
-
-private struct LinkLabel: View {
-    let title: String
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            Label(title, systemImage: "arrow.up.right")
-                .font(.footnote).frame(minHeight: 44)
         }
     }
 }

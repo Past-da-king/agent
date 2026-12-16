@@ -35,7 +35,7 @@ targets:
           UIImageName: AgentMark
         NSSupportsLiveActivities: true
         UIBackgroundModes: [audio]
-        NSCameraUsageDescription: Scan a pairing code from your Agent node.
+        NSCameraUsageDescription: Scan a pairing code or take a photo to attach to a message.
         NSFaceIDUsageDescription: Verify your identity to choose a Vault item.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true

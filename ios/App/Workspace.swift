@@ -17,12 +17,12 @@ enum Area: String, CaseIterable, Identifiable {
     var keys:[String] {
         switch self {
         case .home:return ["settings","task","helpers"]
-        case .chats:return ["project","helpers"]
+        case .chats,.helpers:return ["project","helpers"]
         case .task:return ["task","goal"]
         case .connections:return ["profiles","accounts","learned","devices"]
         case .search:return ["task","project","memory","goal","trigger","profiles"]
         case .accounts:return ["accounts","profiles"]
-        case .goal,.project,.memory,.people,.devices,.profiles,.learned,.trigger,.helpers,.miniapp,.profile,.models,.browser:return [key]
+        case .goal,.project,.memory,.people,.devices,.profiles,.learned,.trigger,.miniapp,.profile,.models,.browser:return [key]
         default:return []
         }
     }
@@ -109,6 +109,7 @@ struct Workspace: View {
                 .onChange(of:model.openComposer,initial:true) { _,open in if open { chat=true; model.openComposer=false } }
             }
         }.environmentObject(data)
+            .onReceive(model.$helperSnapshot) { data.receiveHelpers($0) }
             .preferredColorScheme(appearance == "System" ? nil : (appearance=="Dark" ? .dark : .light))
     }
 }
@@ -124,14 +125,13 @@ struct Hub: View {
     @State var edit:Area?
     @State var pair=false
     @State var newChat=false
-    @State var review:ChatRow?
     @State var selected:URL?
     @State var importing=false
     @State var showDone=false
     @AppStorage("accent", store: Look.store) private var accent = "iris"
     var palette:Palette { Palette(dark:scheme == .dark, colors: Accent.named(accent)) }
-    var pending:[ChatRow] { model.rows.filter { $0.isPendingApproval || ($0.kind=="question" && $0.metadata["answer"]==nil) } }
-    var active:[Entry] { data["helpers"].filter{$0["state"]=="working"} }
+    var pending:[ChatRow] { model.rows.filter { $0.isPendingApproval || $0.isPendingQuestion } }
+    var active:[Entry] { model.online ? data["helpers"].filter { HelperInfo($0.raw,projects:[]).running } : [] }
     var today:[Entry] { data["task"].filter { $0["status"] != "done" && ($0.due.map { Calendar.current.isDateInToday($0) } ?? false) } }
     var body:some View {
         content
@@ -142,7 +142,6 @@ struct Hub: View {
                 await data.load(area.keys,model)
             }
             .sheet(item:$edit) { target in EntryEditor(area:target,entry:nil) }
-            .sheet(item:$review) { row in ApprovalReview(row:row) }
             .onAppear {
                 if area == .home && model.link?.name == "DESKTOP-MSHPVRG" && model.answerOrder.count == 1 &&
                     !UserDefaults.standard.bool(forKey:"offeredServer") {
@@ -175,7 +174,7 @@ struct Hub: View {
             }
             .quickLookPreview($selected)
             .fileImporter(isPresented:$importing,allowedContentTypes:[.data]) { result in
-                do { model.file=try result.get(); chat=true } catch { data.issue=error.localizedDescription }
+                do { model.attach(try result.get()); chat=true } catch { data.issue=error.localizedDescription }
             }
     }
     @ViewBuilder var content:some View {
@@ -193,7 +192,8 @@ struct Hub: View {
     }
     var base:some View {
         List {
-            if !model.online {
+            if model.connection == .connecting { ProgressView("Connecting…") }
+            else if !model.online {
                 Button { Task {await model.resume()} } label: { Label(model.error ?? "Offline · Reconnect",systemImage:"wifi.exclamationmark") }
             }
             if let issue=data.issue {
@@ -211,7 +211,7 @@ struct Hub: View {
         .toolbar {
             if area == .home {
                 ToolbarItem(placement:.topBarTrailing) { NavigationLink(value:Area.search){Label("Search",systemImage:"magnifyingglass")} }
-                ToolbarItem(placement:.topBarLeading) { Button { pair=true } label: { Label(model.nodeStatus,systemImage:model.online ? "checkmark.circle.fill":"wifi.slash").labelStyle(.titleAndIcon).font(.subheadline) }.disabled(model.busy || model.recording || call.active) }
+                ToolbarItem(placement:.topBarLeading) { Button { pair=true } label: { Label(model.nodeStatus,systemImage:model.online ? "checkmark.circle.fill" : model.connection == .connecting ? "arrow.triangle.2.circlepath" : "wifi.slash").labelStyle(.titleAndIcon).font(.subheadline) }.accessibilityLabel(model.nodeStatus).disabled(model.busy || model.recording || call.active) }
             }
             if [.task,.goal,.project,.memory,.people,.trigger].contains(area) {
                 ToolbarItem(placement:.topBarTrailing){Button("Add",systemImage:"plus"){edit=area}}
@@ -244,17 +244,19 @@ extension Hub {
             Section("My tasks"){ entries(.task,filtered(.task).filter{$0["owner"] != "agent"}) }
             Section("Agent tasks"){ entries(.task,filtered(.task).filter{$0["owner"] == "agent"}) }
         case .helpers:
-            Section("Running"){ entries(.helpers,filtered(.helpers).filter{$0["state"] == "working"}) }
-            Section("Finished"){ entries(.helpers,filtered(.helpers).filter{$0["state"] != "working"}) }
+            if model.online {
+                let groups = HelperGroup.groups(filtered(.helpers).map(\.raw), projects:data["project"].map(\.raw))
+                if groups.isEmpty && data.pages["helpers"] != nil { empty("No helpers", .helpers) }
+                ForEach(groups) { group in
+                    HelperSection(group:group, chat:$chat, pin:model.link?.fingerprint ?? "")
+                }
+            }
         case .approvals:
             if pending.isEmpty { empty("All caught up",.approvals) }
-            ForEach(pending) { row in
-                if row.kind=="question" {Question(model:model,row:row)}
-                else { Button {review=row} label:{Label(row.metadata["summary"] as? String ?? row.text,systemImage:"checkmark.shield")} }
-            }
+            ForEach(pending) { row in RequestCard(model:model, row:row) }
             Section("Decisions") {
-                ForEach(model.rows.filter{$0.kind=="approval" && !$0.isPendingApproval}) { row in
-                    VStack(alignment:.leading){Text(row.text);Text(row.metadata["decision"] as? String ?? "").foregroundStyle(.secondary)}
+                ForEach(model.rows.filter { ($0.kind == "approval" || $0.kind == "question") && !$0.isPendingApproval && !$0.isPendingQuestion }) { row in
+                    RequestCard(model:model, row:row)
                 }
             }
         case .search:
@@ -369,7 +371,8 @@ extension Hub {
         data[target.key].filter { item in
             if target == .people && item["kind"] != "person" {return false}
             if target == .task && !showDone && area != .search && item["status"]=="done" {return false}
-            return matches(item.title+" "+item.subtitle+" "+item["body"])
+            let owner = (item.raw["owner"] as? Fields)?["name"] as? String ?? ""
+            return matches([item.title,item.subtitle,item["body"],owner].joined(separator:" "))
         }
     }
     func draftButton(_ title:String,_ text:String)->some View {
@@ -390,7 +393,11 @@ extension Hub {
     func entryLink(_ item:Entry,_ target:Area)->some View {
         NavigationLink { EntryDetail(area:target,item:item,chat:$chat) } label: {
             HStack(spacing:14) {
-                if target == .profiles {
+                if target == .project {
+                    ProjectTile(project:item.raw)
+                } else if target == .helpers, let owner = item.raw["owner"] as? Fields, owner["kind"] as? String == "project" {
+                    ProjectTile(project: owner)
+                } else if target == .profiles {
                     Text(String(item.title.prefix(1))).font(.headline).foregroundStyle(item.tint).frame(width:38,height:38).background(item.tint.opacity(0.14),in:Circle())
                 } else {
                     Image(systemName:item["status"]=="done" ? "checkmark.circle.fill":target.icon).foregroundStyle(palette.accent).frame(width:24)

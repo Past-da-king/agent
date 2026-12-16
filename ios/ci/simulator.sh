@@ -53,15 +53,20 @@ for theme in light dark; do
     sleep 4
     xcrun simctl io "$simulator" screenshot "artifacts/$theme-$view.png"
   done
-  for proof in settings colours mascots node switch playing; do
+  for proof in settings colours mascots node switch playing offline attach-menu attachments projects helpers openui-money openui-steps openui-chart openui-table openui-list openui-pie; do
     args=(--ui-fixture --build5 "--preview-$proof")
     case "$proof" in
       settings|colours|mascots) args+=(--area-settings) ;;
       node) args+=(--area-home) ;;
+      offline) args+=(--area-home --offline) ;;
+      projects) args+=(--area-project) ;;
+      helpers) args+=(--area-helpers) ;;
     esac
     xcrun simctl launch --terminate-running-process "$simulator" com.past9.agent.ios "${args[@]}"
     sleep 4
-    xcrun simctl io "$simulator" screenshot "artifacts/build5-iPhone${PHONE:-15}-$theme-$proof.png"
+    capture="build5-iPhone${PHONE:-15}-$theme-$proof.png"
+    xcrun simctl io "$simulator" screenshot "artifacts/$capture"
+    test -s "artifacts/$capture"
   done
   for area in home chats task connections more approvals helpers project goal memory people devices profiles accounts learned trigger workers wakes live miniapp files recordings settings search profile voice notifications automation models history browser connect vault; do
     xcrun simctl launch --terminate-running-process "$simulator" com.past9.agent.ios --ui-fixture --preview-review "--area-$area"

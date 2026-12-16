@@ -15,7 +15,9 @@ struct EntryDetail: View {
         List {
             if let problem {Text(problem).foregroundStyle(.red)}
             Section {
-                Label(current.title,systemImage:area.icon).font(.title2.bold()).foregroundStyle(current.tint)
+                if area == .project {
+                    HStack { ProjectTile(project:current.raw,size:48); Text(current.title).font(.title2.bold()) }
+                } else { Label(current.title,systemImage:area.icon).font(.title2.bold()).foregroundStyle(current.tint) }
                 ForEach(["description","appName","platform","status","state","line","kind","topics","body","why","blocker","spec","prompt","lastResult","brief","result","about","summary"],id:\.self){ key in
                     if !current[key].isEmpty {
                         VStack(alignment:.leading,spacing:4){
@@ -44,17 +46,20 @@ struct EntryDetail: View {
                 }
             }
             if area == .helpers {
-                if !current["projectChat"].isEmpty {
-                    NavigationLink("Open project chat"){ProjectThread(id:current["projectChat"],name:current.title)}
+                let info = HelperInfo(current.raw,projects:data["project"].map(\.raw))
+                if info.home == "main" {
+                    Button("Open main chat") { chat = true }
+                } else {
+                    NavigationLink("Open project chat") { ProjectThread(id:info.home,name:current.title) }
                 }
-                if current["state"]=="working" {
-                    Button("Stop",systemImage:"stop.circle",role:.destructive){
-                        perform {
-                            let thread=current["projectChat"]
-                            let value=try await model.request(thread.isEmpty ? "helpers.stop":"chat.stop",[thread.isEmpty ? current.id:thread])
-                            if value as? Bool == false {throw WireError.rejected("This run could not be stopped.")}
-                            await data.fetch("helpers",model)
-                        }
+                if info.running && data["helpers"].contains(where: { $0.id == current.id }) {
+                    Button("Stop",systemImage:"stop.circle",role:.destructive) {
+                        perform { try await data.stop(info,model) }
+                    }.disabled(!model.online)
+                }
+                if let steps = current.raw["steps"] as? [Fields], !steps.isEmpty {
+                    Section("Recent steps") {
+                        ForEach(steps.indices,id:\.self) { i in Text(steps[i]["text"] as? String ?? "") }
                     }
                 }
             }
@@ -221,7 +226,10 @@ struct ProjectThread:View {
                 ForEach(rows){row in
                     VStack(alignment:.leading,spacing:6){
                         Text(row.kind=="user" ? "You" : model.agentName).font(.caption.bold()).foregroundStyle(.secondary)
-                        if row.voiceSource != nil || row.kind == "voice_note" {
+                        ForEach(row.attachments) { item in AttachmentBubble(item:item, sent:row.kind == "user") }
+                        if row.kind == "approval" || row.kind == "question" {
+                            RequestCard(model:model, row:row)
+                        } else if row.voiceSource != nil || row.kind == "voice_note" {
                             VoiceBubble(model:model, audio:model.library, row:row, palette:Palette(dark:scheme == .dark))
                         } else {
                             MessageContent(message:row.text,palette:Palette(dark:scheme == .dark)){draft=$0}
@@ -243,7 +251,7 @@ struct ProjectThread:View {
     }
     func load() async {
         do {
-            let args:Fields=["chat":id,"limit":100,"newestFirst":true,"kinds":["user","agent","notice","voice_note"]]
+            let args:Fields=["chat":id,"limit":100,"newestFirst":true,"kinds":["user","agent","notice","voice_note","approval","question"]]
             let value=try await model.request("data.where",["chat_item",args])
             let bytes=try JSONSerialization.data(withJSONObject:value)
             rows=try JSONDecoder().decode([ChatRow].self,from:bytes).sorted{$0.createdAt<$1.createdAt}
@@ -357,30 +365,6 @@ struct Recordings:View {
             }
         }.onAppear{audio.reload()}
     }
-}
-
-struct ApprovalReview:View {
-    @EnvironmentObject var model:ChatModel
-    @Environment(\.dismiss) var dismiss
-    let row:ChatRow
-    var body:some View {
-        ScrollView{
-            VStack(alignment:.leading,spacing:18){
-                Label("Review request",systemImage:"checkmark.shield").font(.title2.bold())
-                Text(row.metadata["summary"] as? String ?? row.text).font(.headline)
-                if let detail=row.metadata["details"] as? String {Text(detail).textSelection(.enabled)}
-                if let error=model.error {Text(error).foregroundStyle(.red)}
-                if model.rows.contains(where:{$0.id==row.id && $0.isPendingApproval}) {
-                    HStack {
-                        Button("Decline",role:.destructive){decide(false)}.buttonStyle(.bordered)
-                        Spacer()
-                        Button("Approve"){decide(true)}.buttonStyle(.borderedProminent)
-                    }.controlSize(.large).disabled(!model.online || model.busy)
-                } else {Text("Already answered")}
-            }.padding(24)
-        }.presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
-    }
-    func decide(_ value:Bool){Task{if await model.decide(row,approve:value){dismiss()}}}
 }
 
 struct PageHistory:View {

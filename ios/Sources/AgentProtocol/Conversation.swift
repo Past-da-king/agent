@@ -1,0 +1,140 @@
+import Foundation
+
+public enum ConnectionStatus: String {
+    case connecting = "Connecting", online = "Online", offline = "Offline"
+
+    public func label(_ name: String) -> String { name + " · " + rawValue }
+
+    /// A reply on the pinned RPC socket establishes liveness independently of optional feature calls.
+    public mutating func receivedReply(current: Bool) { if current { self = .online } }
+    public mutating func closed(current: Bool, tryingNext: Bool) {
+        if current { self = tryingNext ? .connecting : .offline }
+    }
+}
+
+public struct ChatAttachment: Identifiable {
+    public let path: String
+    public let name: String
+    public let mime: String
+    public let size: Int?
+    public var id: String { path }
+    public var image: Bool { mime.hasPrefix("image/") }
+    public static let limit = 20
+
+    public static func upload(name: String, mime: String, bytes: Data) throws -> [Any] {
+        guard !bytes.isEmpty, bytes.count <= 20_000_000 else { throw WireError.rejected("Choose a nonempty file under 20 MB.") }
+        return [name, mime, ["$b64": bytes.base64EncodedString()]]
+    }
+}
+
+extension ChatRow {
+    public var closed: Bool { (metadata["closedAt"] as? NSNumber)?.doubleValue ?? 0 > 0 }
+    public var isPendingQuestion: Bool {
+        kind == "question" && !closed && (metadata["answer"] as? String ?? "").isEmpty
+    }
+    public var attachments: [ChatAttachment] {
+        let m = metadata
+        var entries = m["attachments"] as? [[String:Any]] ?? []
+        var images = m["images"] as? [String] ?? []
+        if let one = m["image"] as? String { images.append(one) }
+        entries += images.map { ["path": $0, "mime": "image/*"] }
+        var seen = Set<String>()
+        let voice = voiceSource
+        return entries.compactMap { item in
+            guard let path = item["path"] as? String, !path.isEmpty, seen.insert(path).inserted else { return nil }
+            let name = (item["name"] as? String ?? path).replacingOccurrences(of: "\\", with: "/")
+                .split(separator: "/").last.map(String.init) ?? "Attachment"
+            if voice == .attachment(path) { return nil }
+            let mime = item["mime"] as? String ?? "application/octet-stream"
+            if case .note(let file) = voice, file == name || (mime.hasPrefix("audio/") && path.hasSuffix(file)) { return nil }
+            return ChatAttachment(path:path, name:name, mime:mime, size:item["size"] as? Int)
+        }
+    }
+}
+
+public struct ProjectBadge {
+    public let glyph, color, image: String
+    public init(_ project: [String:Any]) {
+        let icon = project["icon"] as? [String:Any] ?? [:]
+        glyph = icon["glyph"] as? String ?? project["emoji"] as? String ?? project["icon"] as? String ?? ""
+        color = icon["color"] as? String ?? project["color"] as? String ?? "iris"
+        image = icon["image"] as? String ?? ""
+    }
+    public var symbol: String? {
+        ["folder":"folder.fill","building":"building.2.fill","code":"chevron.left.forwardslash.chevron.right",
+         "term":"terminal","globe":"globe","doc":"doc.text.fill","mail":"envelope.fill","cal":"calendar",
+         "chat":"bubble.left.fill","tasks":"checkmark.circle.fill","heart":"heart.fill","bolt":"bolt.fill",
+         "shield":"shield.fill","key":"key.fill","palette":"paintpalette.fill","monitor":"desktopcomputer",
+         "phone":"iphone","person":"person.fill","server":"server.rack","shot":"camera.viewfinder"][glyph]
+    }
+}
+
+public struct HelperInfo {
+    public let owner: [String:Any]
+    public let home, status, latest, group: String
+    public let running, waiting: Bool
+    public let stopMethod, stopID: String
+    public init(_ raw: [String:Any], projects: [[String:Any]]) {
+        func text(_ key: String) -> String { raw[key] as? String ?? "" }
+        let chat = text("projectChat")
+        home = [chat,text("parentChat"),text("chat")].first { !$0.isEmpty } ?? "main"
+        let declared = raw["owner"] as? [String:Any] ?? [:]
+        let ownerID = declared["id"] as? String ?? ""
+        let thread = home
+        let owned = declared["kind"] as? String == "project"
+        let byName = declared["name"] as? String ?? ""
+        var project = projects.first {
+            owned && (ownerID.isEmpty ? $0["name"] as? String == byName : $0["id"] as? String == ownerID)
+        } ?? projects.first {
+            thread != "main" && ($0["chats"] as? [String] ?? []).contains(thread)
+        } ?? [:]
+        if owned {
+            for (key,value) in declared where (value as? String) != "" && project[key] == nil { project[key] = value }
+        }
+        owner = project
+        group = [project["id"] as? String, project["name"] as? String].compactMap { $0 }.first { !$0.isEmpty }
+            ?? (home == "main" ? "main" : "other")
+        waiting = raw["waiting"] as? Bool == true
+        let queued = raw["queued"] as? Bool == true
+        let stall = (raw["stall"] as? [String:Any])?["label"] as? String
+        running = text("state") == "working" && !waiting && (raw["endedAt"] as? Int ?? 0) <= 0
+        status = waiting ? "Waiting for you" : queued ? "Queued" : stall ?? text("state").capitalized
+        let step = (raw["steps"] as? [[String:Any]])?.last?["text"] as? String ?? ""
+        let lines = running ? [text("line"),step,text("brief")] : [text("done"),step,text("result"),text("line")]
+        latest = lines.first { !$0.isEmpty } ?? ""
+        stopMethod = chat.isEmpty ? "helpers.stop" : "chat.stop"
+        stopID = chat.isEmpty ? text("id") : chat
+    }
+}
+
+public struct HelperGroup: Identifiable {
+    public let id: String
+    public let owner: [String:Any]
+    public var name: String { owner["name"] as? String ?? (id == "main" ? "Main chat" : "Other chats") }
+    public struct Member: Identifiable {
+        public let id: String
+        public let raw: [String:Any]
+        public let info: HelperInfo
+        public let child: Bool
+    }
+    public private(set) var members: [Member] = []
+    public var running: Int { members.filter { $0.info.running }.count }
+
+    public static func groups(_ cards: [[String:Any]], projects: [[String:Any]]) -> [HelperGroup] {
+        var groups: [HelperGroup] = []
+        var parents: [String:Int] = [:]
+        var last: Int?
+        for card in cards {
+            guard let id = card["id"] as? String, parents[id] == nil else { continue }
+            let info = HelperInfo(card, projects: projects)
+            let parent = card["parentHelper"] as? String ?? ""
+            let inherited = parent.isEmpty ? (card["depth"] as? Int == 1 ? last : nil) : parents[parent]
+            let index = inherited ?? groups.firstIndex { $0.id == info.group } ?? groups.count
+            if index == groups.count { groups.append(HelperGroup(id: info.group, owner: info.owner)) }
+            groups[index].members.append(Member(id:id, raw:card, info:info, child:inherited != nil))
+            parents[id] = index
+            last = index
+        }
+        return groups.filter { $0.id == "main" } + groups.filter { $0.id != "main" }
+    }
+}

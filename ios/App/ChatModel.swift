@@ -9,16 +9,24 @@ import Foundation
 final class ChatModel: ObservableObject {
     @Published private(set) var link: Link?
     @Published private(set) var answerOrder: [Link] = []
-    var nodeStatus: String { (link?.displayName ?? "Node") + (online ? " · Online" : " · Offline") }
+    var nodeStatus: String { connection.label(link?.displayName ?? "Node") }
     private var reconnect: Task<Void, Never>?
     @Published private(set) var rows: [ChatRow] = []
-    @Published private(set) var online = false
+    @Published private(set) var connection: ConnectionStatus = .offline
+    var online: Bool { connection == .online }
+    private var heartbeat: Task<Void, Never>?
     @Published private(set) var thinking = false
     @Published private(set) var busy = false
     @Published var error: String?
     @Published var pairingStatus: String?
     @Published var openComposer = false
     @Published var revision = 0
+    @Published private(set) var helperSnapshot: Fields?
+    func updateHelpers(_ snapshot: Fields) {
+        guard snapshot["cards"] is [Fields] else { return }
+        if let latest = helperSnapshot?["seq"] as? Int, let incoming = snapshot["seq"] as? Int, incoming <= latest { return }
+        helperSnapshot = snapshot
+    }
     @Published var threadRevision = 0
     @Published var draft = ""
     @Published private(set) var recording = false
@@ -36,7 +44,9 @@ final class ChatModel: ObservableObject {
         }
         #endif
         guard let client, online else { throw WireError.disconnected }
-        return try await client.call(name, args)
+        let result = try await client.call(name, args)
+        guard self.client === client else { throw WireError.disconnected }
+        return result
     }
 
     private func applyWakes(_ snapshot: [String: Any]) {
@@ -53,7 +63,60 @@ final class ChatModel: ObservableObject {
     }
 
     let library = AudioLibrary()
-    @Published var file: URL? { didSet { draftChanged() } }
+    @Published var files: [URL] = [] { didSet { draftChanged() } }
+
+    func attach(_ url: URL) {
+        guard !busy, !files.contains(url) else { return }
+        guard files.count < ChatAttachment.limit else { error = "Attach up to 20 files at once."; return }
+        files.append(url)
+    }
+
+    func attach(_ image: UIImage) {
+        do {
+            guard let data = image.pngData() else { throw WireError.rejected("Could not read the image.") }
+            if data.count > 20_000_000, let jpeg = image.jpegData(compressionQuality: 0.9) {
+                attach(try AttachmentStore.stage(jpeg, name: "Photo.jpg"))
+            } else {
+                attach(try AttachmentStore.stage(data, name: "Image.png"))
+            }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func download(_ item: ChatAttachment) async throws -> URL {
+        guard let link else { throw WireError.disconnected }
+        let url = try AttachmentStore.cache(pin: link.fingerprint, path: item.path, name: item.name)
+        if FileManager.default.fileExists(atPath: url.path) { return url }
+        guard let client, online else { throw WireError.disconnected }
+        let bytes = try await client.attachment(item.path, on: link)
+        guard self.client === client, !bytes.isEmpty else { throw WireError.invalidResponse }
+        try bytes.write(to: url, options: [.atomic, .completeFileProtection])
+        return url
+    }
+
+    private func upload(_ documents: [URL], to node: NodeClient?) async throws -> [Fields] {
+        guard let link else { throw WireError.disconnected }
+        var entries: [Fields] = []
+        for url in documents {
+            let bytes = try await Task.detached { try AttachmentStore.read(url) }.value
+            let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+            let args = try ChatAttachment.upload(name: url.lastPathComponent, mime: mime, bytes: bytes)
+            let saved: Fields
+            if fixture {
+                saved = ["name": url.lastPathComponent, "mime": mime, "path": UUID().uuidString, "size": bytes.count]
+            } else {
+                guard let node, client === node, let result = try await node.call("files.savePasted", args) as? Fields else {
+                    throw WireError.invalidResponse
+                }
+                saved = result
+            }
+            guard let path = saved["path"] as? String, !path.isEmpty else { throw WireError.invalidResponse }
+            if let local = try? AttachmentStore.cache(pin: link.fingerprint, path: path, name: saved["name"] as? String ?? url.lastPathComponent) {
+                try? bytes.write(to: local, options: [.atomic, .completeFileProtection])
+            }
+            entries.append(saved)
+        }
+        return entries
+    }
 
     func registerPush() async {
         guard online, !fixture, let client, let token = UserDefaults.standard.string(forKey: "pushToken") else { return }
@@ -62,15 +125,8 @@ final class ChatModel: ObservableObject {
     }
 
     func answer(_ row: ChatRow, _ option: String) async {
-        if fixture {
-            fixtureReply(row, key: "answer", value: option)
-            return
-        }
-        guard online, !busy, let client, (row.metadata["options"] as? [String])?.contains(option) == true else { return }
-        busy = true
-        defer { busy = false }
-        do { _ = try await client.call("chat.answer", [row.id, option]) }
-        catch { self.error = error.localizedDescription }
+        guard row.isPendingQuestion, !option.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        _ = await respondToCard(row, key: "answer", value: option)
     }
 
     private let caption = LocalCaption()
@@ -148,8 +204,27 @@ final class ChatModel: ObservableObject {
             let switching = ProcessInfo.processInfo.arguments.contains("--preview-switch")
             link = switching ? pc : server
             answerOrder = switching ? [pc] : [server, pc]
-            online = !switching
-            let frozen = ProcessInfo.processInfo.arguments.contains("--preview-playing")
+            connection = switching || ProcessInfo.processInfo.arguments.contains("--offline") ? .offline : .online
+            let args = ProcessInfo.processInfo.arguments
+            if let program = ProofCards.programs.first(where: { args.contains("--preview-" + $0.key) })?.value {
+                rows = [ChatRow(id:"proof", kind:"agent", text:"```openui-lang\n" + program + "\n```", createdAt:1)]
+                return
+            }
+            if args.contains("--clipboard-fixture") { UIPasteboard.general.image = UIImage(named:"AgentMark") }
+            if args.contains("--preview-attachments") {
+                if let bytes = UIImage(named:"AgentMark")?.pngData(), let image = try? AttachmentStore.stage(bytes,name:"Agent.png") {
+                    let pdf = UIGraphicsPDFRenderer(bounds:CGRect(x:0,y:0,width:400,height:600)).pdfData { context in
+                        context.beginPage()
+                        ("Studio brief" as NSString).draw(at:CGPoint(x:24,y:24),withAttributes:nil)
+                    }
+                    attach(image)
+                    if let file = try? AttachmentStore.stage(pdf,name:"Studio brief.pdf") { attach(file) }
+                    draft = "Please check the brief and artwork."
+                    await send()
+                }
+                return
+            }
+            let frozen = args.contains("--preview-playing")
             rows = [
                 ChatRow(id: "intro", kind: "agent", text: "The revised agenda is ready for tomorrow.", createdAt: 1),
                 ChatRow(id: frozen ? "voice-playing" : "voice-ready", kind: "user", text: "Can you walk me through the changes?", createdAt: 2,
@@ -162,7 +237,7 @@ final class ChatModel: ObservableObject {
         }
         if fixture && ProcessInfo.processInfo.arguments.contains("--preview-media") {
             link = Link(address: URL(string: "https://node.example")!, fingerprint: "", pass: "", name: "MacBook Air")
-            online = true
+            connection = .online
             let token = String(repeating: "a", count: 32)
             rows = [
                 ChatRow(id: "media-request", kind: "user", text: "Show me the new icon.", createdAt: 1),
@@ -182,12 +257,12 @@ final class ChatModel: ObservableObject {
         #endif
         if fixture && ProcessInfo.processInfo.arguments.contains("--preview-empty") {
             link = Link(address: URL(string: "https://node.example")!, fingerprint: "", pass: "", name: "MacBook Air")
-            online = true
+            connection = .online
             return
         }
         if fixture, ProcessInfo.processInfo.arguments.contains("--preview-review") {
             link = Link(address: URL(string: "https://node.example")!, fingerprint: "", pass: "", name: "Demo node")
-            online = true
+            connection = .online
             rows = [
                 ChatRow(id: "question", kind: "question", text: "Which week should I compare?", createdAt: 1,
                         meta: #"{"options":["Last week","This week"]}"#),
@@ -198,7 +273,7 @@ final class ChatModel: ObservableObject {
         }
         if fixture, ProcessInfo.processInfo.arguments.contains("--preview-chart") {
             link = Link(address: URL(string: "https://node.example")!, fingerprint: "", pass: "", name: "Demo node")
-            online = true
+            connection = .online
             rows = [ChatRow(id: "chart", kind: "agent", text: """
             ```openui-lang
             root = Card([title, chart, note])
@@ -230,7 +305,7 @@ final class ChatModel: ObservableObject {
         do {
             if fixture {
                 link = Link(address: offer.addresses[0], fingerprint: "", pass: "", name: "Demo node")
-                online = true
+                connection = .online
                 draft = ProcessInfo.processInfo.environment["FIXTURE_TEXT"] ?? ""
                 return
             }
@@ -255,7 +330,7 @@ final class ChatModel: ObservableObject {
         reconnect?.cancel()
         client?.close()
         client = nil
-        online = false
+        connection = .connecting
         generation += 1
         connecting = false
         snapshotInProgress = false
@@ -271,7 +346,7 @@ final class ChatModel: ObservableObject {
             vaultRef = nil
             draft = ""
             audio = nil
-            file = nil
+            files = []
             retryID = nil
             uncertainSend = false
             agentName = "Agent"
@@ -282,7 +357,7 @@ final class ChatModel: ObservableObject {
     }
 
     private var generation = 0
-    private var hasDraft: Bool { !draft.isEmpty || audio != nil || file != nil || vaultRef != nil || uncertainSend }
+    private var hasDraft: Bool { !draft.isEmpty || audio != nil || !files.isEmpty || vaultRef != nil || uncertainSend }
 
     private func retryLater() {
         reconnect?.cancel()
@@ -305,9 +380,16 @@ final class ChatModel: ObservableObject {
             }
             do {
                 try await refresh(client)
-                if let snapshot = try await client.call("wakeups.list", []) as? [String: Any] { applyWakes(snapshot) }
+                if let snapshot = try? await client.call("wakeups.list", []) as? [String: Any], self.client === client { applyWakes(snapshot) }
                 return
-            } catch { if self.client !== client { return } }
+            } catch {
+                guard self.client === client else { return }
+                if client.open, (try? await client.call("chat.state", ["main"])) != nil {
+                    self.error = "Chat history could not be refreshed."
+                    return
+                }
+                guard self.client === client else { return }
+            }
         }
         await connect()
     }
@@ -319,9 +401,10 @@ final class ChatModel: ObservableObject {
         connecting = true
         let cycle = generation
         defer { if cycle == generation { connecting = false } }
+        heartbeat?.cancel()
         client?.close()
         snapshotInProgress = false
-        online = false
+        connection = .connecting
         thinking = false
         error = nil
         // Never move pending or uncertain content to a different node.
@@ -330,19 +413,39 @@ final class ChatModel: ObservableObject {
             if await attempt(candidate) { return }
             guard cycle == generation else { return }
         }
+        connection = .offline
         retryLater()
+    }
+
+    private func monitor(_ node: NodeClient) {
+        heartbeat?.cancel()
+        heartbeat = Task { [weak self, weak node] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(25))
+                guard !Task.isCancelled, let node, self?.client === node else { return }
+                do { _ = try await node.call("chat.state", ["main"]) }
+                catch WireError.disconnected {
+                    guard !Task.isCancelled, self?.client === node else { return }
+                    node.close()
+                    node.onClose?()
+                    return
+                } catch { continue }
+            }
+        }
     }
 
     private func attempt(_ link: Link) async -> Bool {
         let node = NodeClient(link: link)
         client = node
+        helperSnapshot = nil
         node.onEvent = { [weak self, weak node] name, payload in
             guard let self, self.client === node, self.link?.fingerprint == link.fingerprint else { return }
             self.handle(name, payload)
         }
         node.onClose = { [weak self, weak node] in
             guard let self, self.client === node else { return }
-            self.online = false
+            self.connection.closed(current: true, tryingNext: self.connecting)
+            self.heartbeat?.cancel()
             self.thinking = false
             if !self.connecting { self.retryLater() }
         }
@@ -352,11 +455,14 @@ final class ChatModel: ObservableObject {
             guard client === node, state != nil else { throw WireError.invalidResponse }
             if self.link?.fingerprint != link.fingerprint && (hasDraft || recording) { throw WireError.disconnected }
             activate(link)
-            try await refresh(node)
-            guard client === node else { return false }
+            guard node.open else { throw WireError.disconnected }
+            connection.receivedReply(current: client === node)
+            monitor(node)
             error = nil
             thinking = state?["running"] as? Bool ?? false
-            online = true
+            do { try await refresh(node) }
+            catch { if client === node && node.open { self.error = "Chat history could not be refreshed." } }
+            guard client === node, node.open else { return false }
             if let snapshot = try? await node.call("wakeups.list", []) as? [String: Any], client === node { applyWakes(snapshot) }
             Task {
                 if let settings = try? await node.call("settings.get", []) as? [String: Any],
@@ -367,7 +473,7 @@ final class ChatModel: ObservableObject {
                 }
             }
             await registerPush()
-            return online
+            return online && node.open && client === node
         } catch {
             if client === node {
                 node.close()
@@ -390,7 +496,7 @@ final class ChatModel: ObservableObject {
 
     private func visible(_ row: ChatRow) -> Bool {
         guard ["user", "agent", "notice", "media", "question", "approval", "voice_note"].contains(row.kind) else { return false }
-        if row.isPendingApproval || (row.kind == "question" && (row.metadata["answer"] as? String ?? "").isEmpty) { return true }
+        if row.isPendingApproval || row.isPendingQuestion { return true }
         return row.belongsToMain && row.metadata["visibility"] as? String != "background"
     }
 
@@ -404,7 +510,8 @@ final class ChatModel: ObservableObject {
     }
 
     private func handle(_ name: String, _ payload: [String: Any]) {
-        if name.hasSuffix("helpers.cards") || name.hasSuffix("apps.changed") || name.hasSuffix("profiles.changed") || (name.hasSuffix("data.changed") && payload["entity"] as? String != "chat_item") { revision += 1 }
+        if name.hasSuffix("helpers.cards") { updateHelpers(payload); return }
+        if name.hasSuffix("apps.changed") || name.hasSuffix("profiles.changed") || (name.hasSuffix("data.changed") && payload["entity"] as? String != "chat_item") { revision += 1 }
         if name == "wakeups.changed" { applyWakes(payload) }
         if name == "device.command", payload["kind"] as? String == "tool", payload["tool"] as? String == "receive_file",
            let id = payload["id"] as? String, let args = payload["args"] as? [String: Any], let client {
@@ -444,14 +551,26 @@ final class ChatModel: ObservableObject {
     }
 
     var canSend: Bool {
-        online && !busy && !recording && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || audio != nil || file != nil)
+        online && !busy && !recording && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || audio != nil || !files.isEmpty)
     }
 
     func send(_ text: String? = nil) async {
         let words = (text ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
         let clip = text == nil ? audio : nil
-        let document = text == nil ? file : nil
-        guard online, !busy, !recording, !words.isEmpty || clip != nil || document != nil else { return }
+        let documents = text == nil ? files : []
+        guard online, !busy, !recording, !words.isEmpty || clip != nil || !documents.isEmpty else { return }
+        if fixture && !documents.isEmpty {
+            busy = true
+            defer { busy = false }
+            do {
+                let attachments = try await upload(documents, to: nil)
+                let meta = try JSONSerialization.data(withJSONObject: ["attachments":attachments])
+                rows.append(ChatRow(id: UUID().uuidString, kind:"user", text:words, createdAt: 8, meta:String(decoding:meta,as:UTF8.self)))
+                draft = ""
+                files = []
+            } catch { self.error = error.localizedDescription }
+            return
+        }
         if fixture {
             draft = ""
             let time = Int64(Date().timeIntervalSince1970 * 1000)
@@ -483,28 +602,16 @@ final class ChatModel: ObservableObject {
         error = nil
         defer { busy = false }
         do {
-            var attachments: [[String: Any]] = []
-            if let clip = document {
-                let scoped = clip.startAccessingSecurityScopedResource()
-                defer { if scoped { clip.stopAccessingSecurityScopedResource() } }
-                guard let size = try clip.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 20_000_000 else {
-                    throw WireError.rejected("Choose a file under 20 MB.")
-                }
-                let bytes = try Data(contentsOf: clip)
-                let saved = try await client.call("files.savePasted", [
-                    clip.lastPathComponent, UTType(filenameExtension: clip.pathExtension)?.preferredMIMEType ?? "application/octet-stream", ["$b64": bytes.base64EncodedString()]
-                ])
-                guard let attachment = saved as? [String: Any], attachment["path"] is String else { throw WireError.invalidResponse }
-                attachments.append(attachment)
-            }
-            let content = [words, clip?.path ?? "", document?.path ?? "", text == nil ? (vaultRef ?? "") : ""]
+            let attachments = try await upload(documents, to: client)
+            guard self.client === client, online else { throw WireError.disconnected }
+            let content = [words, clip?.path ?? "", text == nil ? (vaultRef ?? "") : ""] + documents.map(\.path)
             let id = (retryContent == content ? retryID : nil) ?? UUID().uuidString.lowercased()
             retryContent = content
             retryID = id
             let suffix = text == nil ? (vaultRef.map { " {{vault:" + $0 + "}}" } ?? "") : ""
             var body: [String: Any] = [
                 "sendId": id, "sentAt": Int64(Date().timeIntervalSince1970 * 1000),
-                "fresh": false, "text": (words.isEmpty ? "Review the attached file." : words) + suffix,
+                "fresh": false, "text": words + suffix,
                 "chat": "main", "attachments": attachments
             ]
             if let clip {
@@ -530,7 +637,7 @@ final class ChatModel: ObservableObject {
             retryID = nil
             if clip == nil, text == nil, words == draft.trimmingCharacters(in: .whitespacesAndNewlines) { draft = "" }
             if clip != nil { discardAudio() }
-            if document != nil { file = nil }
+            if !documents.isEmpty { files = [] }
             if clip == nil, text == nil { vaultRef = nil }
         } catch {
             self.error = uncertainSend
@@ -543,31 +650,49 @@ final class ChatModel: ObservableObject {
         if !busy { retryID = nil }
     }
 
-    private func fixtureReply(_ row: ChatRow, key: String, value: String) {
-        var meta = row.metadata
-        meta[key] = value
-        guard let data = try? JSONSerialization.data(withJSONObject: meta),
-              let index = rows.firstIndex(where: { $0.id == row.id }) else { return }
-        rows[index] = ChatRow(id: row.id, kind: row.kind, text: row.text, createdAt: row.createdAt,
-                              meta: String(decoding: data, as: UTF8.self))
+    func decide(_ row: ChatRow, approve: Bool) async -> Bool {
+        guard row.isPendingApproval else { return false }
+        return await respondToCard(row, key: "decision", value: approve ? "approve" : "decline")
     }
 
-    func decide(_ row: ChatRow, approve: Bool) async -> Bool {
-        if fixture {
-            fixtureReply(row, key: "decision", value: approve ? "approve" : "decline")
-            return true
+    private func respondToCard(_ row: ChatRow, key: String, value: String) async -> Bool {
+        guard online, !busy else { return false }
+        if let latest = rows.first(where: { $0.id == row.id }), !latest.isPendingQuestion && !latest.isPendingApproval {
+            error = "This request has already been answered."
+            return false
         }
-        guard online, let client, !busy, row.isPendingApproval else { return false }
         busy = true
         error = nil
         defer { busy = false }
-        do {
-            _ = try await client.call("chat.decide", [row.id, approve ? "approve" : "decline"])
-            return true
-        } catch {
-            self.error = error.localizedDescription
-            return false
+        if !fixture {
+            guard let client else { return false }
+            do {
+                _ = try await client.call(key == "decision" ? "chat.decide" : "chat.answer", [row.id, value])
+                guard self.client === client else { return false }
+            } catch {
+                if self.client === client {
+                    self.error = error.localizedDescription
+                    threadRevision += 1
+                    try? await refresh(client)
+                }
+                return false
+            }
         }
+        // A successful RPC can arrive before data.changed. Never overwrite another device's decision.
+        if let index = rows.firstIndex(where: { $0.id == row.id }) {
+            let current = rows[index]
+            if current.isPendingQuestion || current.isPendingApproval {
+                var meta = current.metadata
+                meta[key] = value
+                if let data = try? JSONSerialization.data(withJSONObject: meta) {
+                    if snapshotInProgress { changedIDs.insert(row.id) }
+                    rows[index] = ChatRow(id: row.id, kind: row.kind, text: current.text, createdAt: current.createdAt,
+                                          meta: String(decoding: data, as: UTF8.self))
+                }
+            }
+        }
+        threadRevision += 1
+        return true
     }
 
     func toggleRecording() async {

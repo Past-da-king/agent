@@ -246,7 +246,7 @@ struct PairView: View {
                             Text("\(index + 1).  " + saved.displayName)
                             Spacer()
                             if saved.fingerprint == model.link?.fingerprint {
-                                Text(model.online ? "Online" : "Offline").foregroundStyle(palette.muted)
+                                Text(model.connection.rawValue).foregroundStyle(palette.muted)
                             }
                         }.frame(minHeight: 44)
                     }.disabled(model.busy || model.recording)
@@ -298,8 +298,7 @@ struct ChatView: View {
     @State private var showLibrary = false
     @State private var switching = false
     @State private var importing = false
-    @FocusState private var writing: Bool
-    @State private var review: ChatRow?
+    @State private var writing = false
     @AppStorage("showTimes") private var showTimes = true
     @AppStorage("feedback") private var feedback = true
     @Environment(\.accessibilityReduceMotion) private var quiet
@@ -368,7 +367,7 @@ struct ChatView: View {
                     Button("End call", systemImage: "phone.down.fill", role: .destructive) { Task { await call.end() } }
                 } else if model.online {
                     Button("Call", systemImage: "phone.fill") { Task { await call.begin(model) } }.disabled(model.recording)
-                } else {
+                } else if model.connection == .connecting { ProgressView() } else {
                     Button("Reconnect", systemImage: "arrow.clockwise") { Task { await model.connect() } }
                 }
             }
@@ -376,12 +375,11 @@ struct ChatView: View {
         .onOpenURL { url in
             if url.scheme == "agent", url.host == "compose" { writing = true }
         }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { result in
-            do { model.file = try result.get() } catch { model.error = error.localizedDescription }
-        }
+        .sheet(isPresented: $importing) { AttachmentMenu(model: model) }
         #if DEBUG
         .onAppear {
             if model.fixture && ProcessInfo.processInfo.arguments.contains("--preview-switch") { switching = true }
+            if model.fixture && ProcessInfo.processInfo.arguments.contains("--preview-attach-menu") { importing = true }
         }
         #endif
         .sheet(isPresented: $switching) {
@@ -395,34 +393,6 @@ struct ChatView: View {
         .sheet(isPresented: $showLibrary) { LibraryView(model: model, audio: model.library) }
         .sensoryFeedback(.selection, trigger: model.recording) { _,_ in feedback }
         .sensoryFeedback(.impact(weight: .light), trigger: model.rows.last?.id) { _,_ in feedback && model.rows.last?.kind == "user" }
-        .sheet(item: $review) { row in
-            let current = model.rows.first { $0.id == row.id }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Image(systemName: "checkmark.shield.fill").font(.largeTitle).foregroundStyle(palette.accent)
-                    Text("Review approval").font(.title.bold())
-                    Text(row.metadata["summary"] as? String ?? row.text).font(.headline)
-                    if let detail = row.metadata["details"] as? String, !detail.isEmpty {
-                        Text(detail).textSelection(.enabled)
-                    }
-                    if let error = model.error { Text(error).foregroundStyle(palette.danger) }
-                    if current?.isPendingApproval == true {
-                        Button("Approve") { Task { if await model.decide(row, approve: true) { review = nil } } }
-                            .buttonStyle(FilledButton(palette: palette))
-                        Button("Decline", role: .destructive) {
-                            Task { if await model.decide(row, approve: false) { review = nil } }
-                        }.frame(maxWidth: .infinity, minHeight: 44)
-                    } else {
-                        Text("This request is closed.").foregroundStyle(palette.muted)
-                    }
-                }
-                .disabled(model.busy || !model.online)
-                .padding(24)
-            }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-            .presentationBackground(palette.canvas)
-        }
     }
 
     private var header: some View {
@@ -464,8 +434,11 @@ struct ChatView: View {
     }
 
     @ViewBuilder private func message(_ row: ChatRow) -> some View {
+        ForEach(row.attachments) { item in AttachmentBubble(item:item, sent:row.kind == "user") }
         if row.voiceSource != nil || row.kind == "voice_note" {
             VoiceBubble(model: model, audio: model.library, row: row, palette: palette)
+        } else if row.kind == "user" && !row.attachments.isEmpty && (row.text.isEmpty || row.text == "Review the attached file.") {
+            EmptyView()
         } else if row.kind == "user" {
             Text(row.text)
                 .textSelection(.enabled)
@@ -476,22 +449,8 @@ struct ChatView: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
         } else if row.kind == "media" {
             MediaCard(model: model, row: row)
-        } else if row.kind == "question" {
-            Question(model: model, row: row)
-        } else if row.kind == "approval" {
-            VStack(alignment: .leading, spacing: 8) {
-                Label("Approval", systemImage: "checkmark.shield.fill").font(.subheadline.weight(.semibold)).foregroundStyle(palette.colorForReview)
-                Text(row.metadata["summary"] as? String ?? row.text)
-                if row.isPendingApproval {
-                    Button("Review request") { model.error = nil; review = row }.buttonStyle(FilledButton(palette: palette))
-                } else {
-                    Text(row.metadata["decision"] as? String == "approve" ? "Approved" : "Declined")
-                        .foregroundStyle(palette.muted).font(.footnote)
-                }
-            }
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(palette.surface, in: RoundedRectangle(cornerRadius: 26))
+        } else if row.kind == "question" || row.kind == "approval" {
+            RequestCard(model: model, row: row)
         } else {
             MessageContent(message: row.text, palette: palette) { text in
                 Task { await model.send(text) }
@@ -506,13 +465,7 @@ struct ChatView: View {
                 Button(ref, systemImage: "key.fill") { model.vaultRef = nil }
                     .buttonStyle(.bordered).accessibilityHint("Remove this Vault reference")
             }
-            if let file = model.file {
-                HStack {
-                    Label(file.lastPathComponent, systemImage: "doc").lineLimit(1)
-                    Spacer()
-                    Button("Remove") { model.file = nil }.frame(minHeight: 44)
-                }.disabled(model.busy)
-            }
+            if !model.files.isEmpty { PendingAttachments(model:model) }
             if model.audio != nil && !call.active && !model.recording {
                 HStack {
                     Label(model.recording ? "Recording…" : "Voice note ready", systemImage: "waveform")
@@ -524,20 +477,23 @@ struct ChatView: View {
                 }.font(.subheadline)
             }
             HStack(alignment: .bottom, spacing: 8) {
-                Button("Attach file", systemImage: "plus") { importing = true }
-                    .labelStyle(.iconOnly).frame(width: 44, height: 44).disabled(model.busy || model.recording)
+                Button { writing = false; importing = true } label: {
+                    Image(systemName: "plus").frame(width: 44, height: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel("Attach file").disabled(model.busy || model.recording)
                 if model.recording {
                     SoundMeter(model: model)
                 } else if model.audio != nil {
                     Text(model.busy ? "Sending recording…" : "Send recording")
                         .foregroundStyle(palette.muted).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 } else {
-                TextField("Message", text: $model.draft, prompt: Text("Message " + model.agentName).foregroundStyle(palette.muted), axis: .vertical)
-                    .lineLimit(1...5)
-                    .padding(11).frame(minHeight: 44)
-                    .focused($writing).accessibilityIdentifier("chat-input")
-                    .disabled(model.busy)
-                    .onChange(of: model.draft) { _, _ in model.draftChanged() }
+                    ComposerText(text: $model.draft, focused: $writing, enabled: !model.busy, pasted: model.attach)
+                        .overlay(alignment: .leading) {
+                            if model.draft.isEmpty {
+                                Text("Message " + model.agentName).foregroundStyle(palette.muted).padding(.leading,11)
+                                    .lineLimit(1).allowsHitTesting(false)
+                            }
+                        }
+                        .onChange(of: model.draft) { _, _ in model.draftChanged() }
                 }
                 if (model.draft.isEmpty && model.audio == nil && model.vaultRef == nil) || model.recording {
                 Button {
@@ -549,7 +505,7 @@ struct ChatView: View {
                 .accessibilityLabel(model.recording ? "Stop recording" : "Record voice note")
                 .disabled(call.active || model.busy || (model.audio != nil && !model.recording))
                 }
-                if !model.recording && (!model.draft.isEmpty || model.audio != nil || model.file != nil) {
+                if !model.recording && (!model.draft.isEmpty || model.audio != nil || !model.files.isEmpty) {
                 Button {
                     writing = false
                     Task { await model.send() }

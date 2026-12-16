@@ -22,8 +22,8 @@ final class AgentUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Check the link"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "The node is reachable.")).firstMatch.waitForExistence(timeout: 5))
         screenshot("02-chat-reply")
-        XCTAssertTrue(app.staticTexts["Link check"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Transport"].exists)
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Link check")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Transport")).firstMatch.exists)
         screenshot("03-openui-card")
         app.buttons["switch-node"].tap()
         XCTAssertTrue(app.staticTexts["Switch to server"].waitForExistence(timeout: 10))
@@ -67,7 +67,7 @@ final class AgentUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["--ui-fixture", "--preview-chart"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["Tasks completed"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Tasks completed")).firstMatch.waitForExistence(timeout: 8))
         screenshot("07-chart")
         app.buttons["Copy"].tap()
         XCTAssertTrue(app.buttons["Copied"].waitForExistence(timeout: 5))
@@ -121,6 +121,68 @@ final class AgentUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: pause)], timeout: 5), .completed)
         app.buttons["Transcript"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Can you walk me through the changes?"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testNodeStatus() {
+        let app = XCUIApplication()
+        for offline in [false, true] {
+            app.launchArguments = ["--ui-fixture", "--build5", "--area-home"] + (offline ? ["--offline"] : [])
+            app.launch()
+            let status = "impetix · " + (offline ? "Offline" : "Online")
+            XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", status))
+                .firstMatch.waitForExistence(timeout: 12))
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func testClipboardAttachment() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-fixture", "--build5", "--clipboard-fixture"]
+        app.launch()
+        let plus = app.buttons["Attach file"]
+        XCTAssertTrue(plus.waitForExistence(timeout: 12))
+        plus.tap()
+        for choice in ["Photos", "Camera", "Files and documents", "Paste image"] {
+            XCTAssertTrue(app.buttons[choice].firstMatch.waitForExistence(timeout: 5))
+        }
+        app.buttons["Paste image"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Remove Image.png"].waitForExistence(timeout: 5))
+        app.buttons["Send message"].tap()
+        XCTAssertTrue(app.buttons["attachment-Image.png"].waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    func testApprove() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-fixture", "--preview-review"]
+        app.launch()
+        let review = app.buttons["Review request"]
+        XCTAssertTrue(review.waitForExistence(timeout: 12))
+        review.tap()
+        XCTAssertTrue(app.buttons["Approve"].waitForExistence(timeout: 5))
+        app.buttons["Approve"].tap()
+        XCTAssertTrue(app.staticTexts["Approved"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testHelperGroupAndStop() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-fixture", "--build5", "--area-helpers"]
+        app.launch()
+        let group = app.buttons["helper-group-p"]
+        XCTAssertTrue(group.waitForExistence(timeout: 12))
+        XCTAssertEqual(group.label, "Studio launch, 2 running")
+        if group.value as? String == "Expanded" { group.tap() }
+        XCTAssertFalse(app.buttons["stop-a"].exists)
+        group.tap()
+        let stop = app.buttons["stop-a"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 5))
+        stop.tap()
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Studio launch, 1 running"), object: group)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+        group.tap()
     }
 
     private func screenshot(_ name: String) {

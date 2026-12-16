@@ -89,6 +89,7 @@ private final class NodeTrust: NSObject, URLSessionTaskDelegate {
 final class NodeClient {
     private let session: URLSession
     private var socket: URLSessionWebSocketTask?
+    var open: Bool { socket != nil }
     private var pending: [String: CheckedContinuation<Any, Error>] = [:]
     var onEvent: ((String, [String: Any]) -> Void)?
     var onClose: (() -> Void)?
@@ -204,6 +205,7 @@ final class NodeClient {
                     try await send(["type": "call", "id": id, "method": method, "args": arguments], on: socket)
                     let timeout: Int
                     switch method {
+                    case "files.savePasted": timeout = 120
                     case "voice.noteAudio": timeout = 180
                     case "voice.takeChunk": timeout = 60
                     case "apps.catalog", "apps.connectLink": timeout = 65
