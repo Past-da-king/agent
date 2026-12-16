@@ -229,16 +229,15 @@ struct ProjectThread:View {
     @Environment(\.colorScheme) var scheme
     @AppStorage("accent", store: Look.store) private var accent = "iris"
     @State var rows:[ChatRow]=[]
+    @State var pending:[OutgoingMessage]=[]
     private var palette: Palette { Palette(dark: scheme == .dark, colors: Accent.named(accent)) }
     @State var draft=""
-    @State var busy=false
     @State var errorText:String?
-    @State var nonce=UUID()
     var body:some View {
         ScrollViewReader { reader in
             List {
                 if let errorText {Text(errorText).foregroundStyle(.red)}
-                if rows.isEmpty && errorText == nil {ContentUnavailableView("Start the conversation",systemImage:"bubble.left")}
+                if rows.isEmpty && pending.isEmpty && errorText == nil {ContentUnavailableView("Start the conversation",systemImage:"bubble.left")}
                 ForEach(rows){row in
                     VStack(alignment:.leading,spacing:6){
                         Text(row.kind=="user" ? "You" : model.agentName).font(.caption.bold()).foregroundStyle(.secondary)
@@ -252,14 +251,25 @@ struct ProjectThread:View {
                         }
                     }.id(row.id)
                 }
-            }.onChange(of:rows.last?.id){_,id in if let id {reader.scrollTo(id,anchor:.bottom)}}
+                ForEach(pending) { item in
+                    OutgoingBubbleView(
+                        item: item,
+                        palette: palette,
+                        onRetry: { retry(item.id) },
+                        onDelete: { pending.removeAll { $0.id == item.id } }
+                    )
+                    .listRowSeparator(.hidden)
+                    .id(item.id)
+                }
+            }
+            .onChange(of:rows.last?.id){_,id in if let id {reader.scrollTo(id,anchor:.bottom)}}
+            .onChange(of:pending.count){_,_ in if let last = pending.last {reader.scrollTo(last.id,anchor:.bottom)}}
         }.navigationTitle(name).navigationBarTitleDisplayMode(.inline)
-        .onChange(of:draft){_,_ in nonce=UUID()}
         .safeAreaInset(edge:.bottom){
             HStack {
                 TextField("Message project",text:$draft,axis:.vertical).lineLimit(1...5)
-                Button("Send",systemImage:"arrow.up.circle.fill"){Task{await send()}}
-                    .labelStyle(.iconOnly).font(.title).disabled(busy || draft.isEmpty || !model.online)
+                Button("Send",systemImage:"arrow.up.circle.fill"){ send() }
+                    .labelStyle(.iconOnly).font(.title).disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }.padding().background(.regularMaterial)
         }
         .task(id:model.threadRevision){await load()}
@@ -271,19 +281,40 @@ struct ProjectThread:View {
             let value=try await model.request("data.where",["chat_item",args])
             let bytes=try JSONSerialization.data(withJSONObject:value)
             rows=try JSONDecoder().decode([ChatRow].self,from:bytes).sorted{$0.createdAt<$1.createdAt}
+            pending.removeAll { item in rows.contains { item.matchesServerRow($0) } }
             errorText=nil
         } catch {errorText=error.localizedDescription}
     }
-    func send() async {
-        busy=true;defer{busy=false}
-        let message=draft
-        do {
-            let body:Fields=["chat":id,"text":message,"sendId":nonce.uuidString.lowercased(),"sentAt":Int64(Date().timeIntervalSince1970*1000),"fresh":false,"attachments":[String]()]
-            guard let reply=try await model.request("chat.sendOnce",[body]) as? Fields,reply["accepted"] as? Bool == true else{throw WireError.invalidResponse}
-            nonce=UUID()
-            if draft==message {draft=""}
-            await load()
-        }catch{errorText=error.localizedDescription}
+    func send() {
+        let message = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !message.isEmpty else { return }
+        draft = ""
+        let item = OutgoingMessage(chat: id, text: message, state: .sending(progress: 0.25))
+        pending.append(item)
+        deliver(item.id)
+    }
+    func retry(_ outID: String) {
+        guard let idx = pending.firstIndex(where: { $0.id == outID }) else { return }
+        pending[idx].state = .sending(progress: 0.25)
+        deliver(outID)
+    }
+    func deliver(_ outID: String) {
+        Task {
+            guard let item = pending.first(where: { $0.id == outID }) else { return }
+            do {
+                let body:Fields=["chat":id,"text":item.text,"sendId":item.id,"sentAt":item.createdAt,"fresh":false,"attachments":[String]()]
+                guard let reply=try await model.request("chat.sendOnce",[body]) as? Fields,reply["accepted"] as? Bool == true else{throw WireError.invalidResponse}
+                if let idx = pending.firstIndex(where: { $0.id == outID }) {
+                    pending[idx].confirmed = true
+                    pending[idx].state = .sending(progress: 1.0)
+                }
+                await load()
+            } catch {
+                if let idx = pending.firstIndex(where: { $0.id == outID }) {
+                    pending[idx].state = .failed(error.localizedDescription)
+                }
+            }
+        }
     }
 }
 

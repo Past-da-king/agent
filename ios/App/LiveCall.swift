@@ -9,31 +9,194 @@ struct CallCaption: Identifiable, Equatable {
     let at: Int64
 }
 
-// Direct AVAudioSession + AVAudioEngine live voice call (no CallKit dependency, reliable on sideloaded builds).
+/// Captures exact WebSocket close code and reason from URLSessionWebSocketTask.
+private final class LiveSocketDelegate: NSObject, URLSessionWebSocketDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _closeCode: Int = 0
+    private var _closeReason: String = ""
+
+    var closeInfo: (code: Int, reason: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (_closeCode, _closeReason)
+    }
+
+    func reset() {
+        lock.lock()
+        _closeCode = 0
+        _closeReason = ""
+        lock.unlock()
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        webSocketTask: URLSessionWebSocketTask,
+        didCloseWith closeCode: URLSessionWebSocketTask.CloseCode,
+        reason: Data?
+    ) {
+        let text = reason.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        lock.lock()
+        _closeCode = closeCode.rawValue
+        _closeReason = text
+        lock.unlock()
+    }
+}
+
+/// Thread-safe audio tap resampler that converts any iOS hardware input format
+/// (48 kHz built-in/wired, 16 kHz or 8 kHz Bluetooth HFP, 1ch or multi-channel)
+/// into 100 ms (3,200-byte) chunks of 16 kHz mono signed 16-bit little-endian PCM.
+private final class LivePCMResampler: @unchecked Sendable {
+    private let lock = NSLock()
+    private let targetFloat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(LiveCallWire.inputSampleRate), channels: 1, interleaved: false)!
+    private var converter: AVAudioConverter?
+    private var inputRate: Double = 0
+    private var inputChannels: AVAudioChannelCount = 0
+    private var inputCommonFormat: AVAudioCommonFormat = .otherFormat
+    private var inputInterleaved: Bool = false
+    private var pending = Data()
+
+    func reset() {
+        lock.lock()
+        converter = nil
+        inputRate = 0
+        inputChannels = 0
+        pending.removeAll(keepingCapacity: true)
+        lock.unlock()
+    }
+
+    func process(_ buffer: AVAudioPCMBuffer) -> [Data] {
+        guard buffer.frameLength > 0 else { return [] }
+        lock.lock()
+        defer { lock.unlock() }
+
+        let fmt = buffer.format
+        guard fmt.sampleRate > 0, fmt.channelCount > 0 else { return [] }
+
+        // Fast path: already 16 kHz mono Int16.
+        if abs(fmt.sampleRate - Double(LiveCallWire.inputSampleRate)) < 1,
+           fmt.channelCount == 1,
+           fmt.commonFormat == .pcmFormatInt16,
+           let ch = buffer.int16ChannelData?[0] {
+            pending.append(UnsafeBufferPointer(start: ch, count: Int(buffer.frameLength)))
+            return drainChunksLocked()
+        }
+
+        // Fast path: already 16 kHz mono Float32.
+        if abs(fmt.sampleRate - Double(LiveCallWire.inputSampleRate)) < 1,
+           fmt.channelCount == 1,
+           fmt.commonFormat == .pcmFormatFloat32,
+           let ch = buffer.floatChannelData?[0] {
+            appendQuantizedFloatLocked(ch, count: Int(buffer.frameLength))
+            return drainChunksLocked()
+        }
+
+        // General path: resample any hardware/Bluetooth format to 16 kHz mono Float32, then quantize to Int16 LE.
+        if converter == nil ||
+            abs(inputRate - fmt.sampleRate) > 0.5 ||
+            inputChannels != fmt.channelCount ||
+            inputCommonFormat != fmt.commonFormat ||
+            inputInterleaved != fmt.isInterleaved {
+            converter = AVAudioConverter(from: fmt, to: targetFloat)
+            converter?.primeMethod = .none
+            inputRate = fmt.sampleRate
+            inputChannels = fmt.channelCount
+            inputCommonFormat = fmt.commonFormat
+            inputInterleaved = fmt.isInterleaved
+        }
+
+        guard let conv = converter else { return [] }
+        let ratio = Double(LiveCallWire.inputSampleRate) / fmt.sampleRate
+        let expected = UInt32(ceil(Double(buffer.frameLength) * ratio)) + 64
+        guard let outBuf = AVAudioPCMBuffer(pcmFormat: targetFloat, frameCapacity: max(256, expected)) else { return [] }
+
+        var consumed = false
+        var convError: NSError?
+        _ = conv.convert(to: outBuf, error: &convError) { _, outStatus in
+            if consumed {
+                outStatus.pointee = .noDataNow
+                return nil
+            }
+            consumed = true
+            outStatus.pointee = .haveData
+            return buffer
+        }
+
+        if convError != nil {
+            // Reset converter on transient format/route error so the next buffer recovers cleanly.
+            converter = nil
+            return []
+        }
+
+        guard outBuf.frameLength > 0, let samples = outBuf.floatChannelData?[0] else { return [] }
+        appendQuantizedFloatLocked(samples, count: Int(outBuf.frameLength))
+        return drainChunksLocked()
+    }
+
+    private func appendQuantizedFloatLocked(_ samples: UnsafePointer<Float>, count: Int) {
+        var ints = [Int16](repeating: 0, count: count)
+        for i in 0..<count {
+            let clamped = max(-1.0, min(1.0, samples[i]))
+            ints[i] = Int16(clamped * 32767.0)
+        }
+        ints.withUnsafeBytes { raw in
+            pending.append(contentsOf: raw)
+        }
+    }
+
+    private func drainChunksLocked() -> [Data] {
+        var chunks: [Data] = []
+        let chunkSize = LiveCallWire.inputChunkBytes
+        while pending.count >= chunkSize {
+            chunks.append(Data(pending.prefix(chunkSize)))
+            pending.removeFirst(chunkSize)
+        }
+        return chunks
+    }
+}
+
+// Direct AVAudioSession + AVAudioEngine live voice call matching Android's LiveSession/CallController contract.
 @MainActor
 final class LiveCall: NSObject, ObservableObject {
     @Published var active = false
     @Published var presented = false
-    @Published var status = ""
+    @Published var phase: LiveCallPhase = .idle
     @Published var muted = false
     @Published var speakerOn = true
+    @Published var route: LiveAudioRoute = .speaker
     @Published var elapsed = 0
     @Published var captions: [CallCaption] = []
     @Published var errorMessage: String?
 
+    var status: String {
+        phase.statusText(agentName: model?.agentName ?? "Hina")
+    }
+
     private var id = UUID()
     private var socket: URLSessionWebSocketTask?
     private var urlSession: URLSession?
+    private var socketDelegate = LiveSocketDelegate()
     private var archive: CallArchive?
     private var engine = AVAudioEngine()
     private var speaker = AVAudioPlayerNode()
+    private let resampler = LivePCMResampler()
     private var tapped = false
+    private var audioStarted = false
+    private var userForcedSpeaker: Bool?
+    private var pendingPlaybackBuffers = 0
+    private var modelGenerating = false
     private var startTime: Int64 = 0
     private var clock: Task<Void, Never>?
     private var loopTask: Task<Void, Never>?
+    private var senderTask: Task<Void, Never>?
+    private var audioContinuation: AsyncStream<Data>.Continuation?
+    private var observers: [NSObjectProtocol] = []
+    private var resumeHandle: String?
+    private var includeRealtimeConfig = true
+    private var includeResumption = true
     private weak var model: ChatModel?
     private var now: Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
-    private var playerFormat: AVAudioFormat { AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1)! }
+    private var playerFormat: AVAudioFormat { AVAudioFormat(standardFormatWithSampleRate: Double(LiveCallWire.outputSampleRate), channels: 1)! }
+    private var archiveInputFormat: AVAudioFormat { AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: Double(LiveCallWire.inputSampleRate), channels: 1, interleaved: false)! }
 
     func begin(_ model: ChatModel) async {
         if active {
@@ -52,11 +215,19 @@ final class LiveCall: NSObject, ObservableObject {
         active = true
         presented = true
         muted = false
+        userForcedSpeaker = nil
+        route = .speaker
         speakerOn = true
         elapsed = 0
         captions = []
         errorMessage = nil
-        status = "Connecting…"
+        phase = .connecting
+        audioStarted = false
+        pendingPlaybackBuffers = 0
+        modelGenerating = false
+        resumeHandle = nil
+        includeRealtimeConfig = true
+        includeResumption = true
         model.library.stop()
         id = UUID()
         let current = id
@@ -64,7 +235,8 @@ final class LiveCall: NSObject, ObservableObject {
 
         #if DEBUG
         if model.fixture {
-            status = "Live"
+            let speakingPreview = ProcessInfo.processInfo.arguments.contains("--preview-call-speaking")
+            phase = speakingPreview ? .speaking : .listening
             elapsed = 42
             captions = [
                 CallCaption(id: UUID(), who: "agent", text: "Hi Ayanda, I'm here. What would you like me to handle?", at: now - 35_000),
@@ -81,21 +253,14 @@ final class LiveCall: NSObject, ObservableObject {
             }
             guard active, current == id else { return }
 
-            let audioSession = AVAudioSession.sharedInstance()
-            try audioSession.setCategory(
-                .playAndRecord,
-                mode: .voiceChat,
-                options: [.allowBluetooth, .allowBluetoothA2DP, .defaultToSpeaker]
-            )
-            try audioSession.setPreferredSampleRate(16_000)
-            try audioSession.setActive(true)
-            try? audioSession.overrideOutputAudioPort(.speaker)
+            try configureAudioSession()
+            installAudioObservers(for: current)
 
             loopTask?.cancel()
             loopTask = Task { [weak self] in
                 guard let self else { return }
                 do {
-                    try await self.open(current)
+                    try await self.runSessionLoop(current)
                 } catch {
                     if !Task.isCancelled, self.active, self.id == current {
                         self.failure(error)
@@ -115,15 +280,134 @@ final class LiveCall: NSObject, ObservableObject {
 
     func toggleMute() {
         muted.toggle()
+        if muted {
+            // Match Android LiveSession.setMuted: tell Gemini the mic stream paused so VAD answers cleanly.
+            Task { [weak self] in
+                try? await self?.send(LiveCallWire.audioStreamEndFrame())
+            }
+        }
     }
 
     func toggleSpeaker() {
-        speakerOn.toggle()
         #if DEBUG
-        if model?.fixture == true { return }
+        if model?.fixture == true {
+            speakerOn.toggle()
+            route = speakerOn ? .speaker : .earpiece
+            return
+        }
         #endif
         let session = AVAudioSession.sharedInstance()
-        try? session.overrideOutputAudioPort(speakerOn ? .speaker : .none)
+        let currentKind = detectRoute(from: session).kind
+        if currentKind == .speaker {
+            userForcedSpeaker = false
+        } else {
+            userForcedSpeaker = true
+        }
+        applyOutputRoute(on: session)
+    }
+
+    private func configureAudioSession() throws {
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(
+            .playAndRecord,
+            mode: .voiceChat,
+            options: [.allowBluetooth, .allowBluetoothA2DP, .defaultToSpeaker]
+        )
+        try? session.setPreferredSampleRate(Double(LiveCallWire.inputSampleRate))
+        try? session.setPreferredIOBufferDuration(0.02)
+        try session.setActive(true)
+        applyOutputRoute(on: session)
+    }
+
+    private func detectRoute(from session: AVAudioSession) -> LiveAudioRoute {
+        guard let output = session.currentRoute.outputs.first else { return .speaker }
+        switch output.portType {
+        case .bluetoothHFP, .bluetoothLE, .bluetoothA2DP:
+            let name = output.portName.trimmingCharacters(in: .whitespacesAndNewlines)
+            return LiveAudioRoute(kind: .bluetooth, name: name.isEmpty ? "Bluetooth" : name)
+        case .headphones, .usbAudio, .lineOut:
+            let name = output.portName.trimmingCharacters(in: .whitespacesAndNewlines)
+            return LiveAudioRoute(kind: .wired, name: name.isEmpty ? "Earphones" : name)
+        case .builtInSpeaker:
+            return .speaker
+        case .builtInReceiver:
+            return .earpiece
+        default:
+            return .speaker
+        }
+    }
+
+    private func applyOutputRoute(on session: AVAudioSession) {
+        let detected = detectRoute(from: session)
+        let forceSpeaker = LiveAudioRoute.shouldForceSpeaker(
+            currentOutputKind: detected.kind,
+            userForcedSpeaker: userForcedSpeaker
+        )
+        try? session.overrideOutputAudioPort(forceSpeaker ? .speaker : .none)
+        let updated = detectRoute(from: session)
+        route = updated
+        speakerOn = updated.kind == .speaker
+    }
+
+    private func installAudioObservers(for current: UUID) {
+        removeAudioObservers()
+        let center = NotificationCenter.default
+
+        observers.append(center.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            Task { @MainActor [weak self] in
+                guard let self, self.active, self.id == current else { return }
+                let reasonRaw = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt ?? 0
+                let reason = AVAudioSession.RouteChangeReason(rawValue: reasonRaw)
+                if reason == .newDeviceAvailable {
+                    // Plugging in earphones or connecting Bluetooth hands back control from forced speaker.
+                    self.userForcedSpeaker = nil
+                }
+                let session = AVAudioSession.sharedInstance()
+                self.applyOutputRoute(on: session)
+                if self.audioStarted && !self.engine.isRunning {
+                    try? self.restartAudioEngine(current)
+                }
+            }
+        })
+
+        observers.append(center.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            Task { @MainActor [weak self] in
+                guard let self, self.active, self.id == current else { return }
+                let typeRaw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt ?? 0
+                if AVAudioSession.InterruptionType(rawValue: typeRaw) == .ended {
+                    try? self.configureAudioSession()
+                    if self.audioStarted {
+                        try? self.restartAudioEngine(current)
+                    }
+                }
+            }
+        })
+
+        observers.append(center.addObserver(
+            forName: .AVAudioEngineConfigurationChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.active, self.id == current, self.audioStarted else { return }
+                // iOS stops AVAudioEngine automatically when Bluetooth HFP negotiates or route changes; rebuild cleanly.
+                try? self.restartAudioEngine(current)
+            }
+        })
+    }
+
+    private func removeAudioObservers() {
+        let center = NotificationCenter.default
+        for token in observers { center.removeObserver(token) }
+        observers.removeAll()
     }
 
     private func failure(_ error: Error) {
@@ -139,26 +423,31 @@ final class LiveCall: NSObject, ObservableObject {
     private func finish(keepError: Bool = false) {
         guard active else { return }
         active = false
-        status = keepError ? "Call ended" : ""
+        phase = keepError ? .ended : .idle
         clock?.cancel()
         clock = nil
         loopTask?.cancel()
         loopTask = nil
+        audioContinuation?.finish()
+        audioContinuation = nil
+        senderTask?.cancel()
+        senderTask = nil
+        removeAudioObservers()
 
-        if tapped { engine.inputNode.removeTap(onBus: 0) }
-        tapped = false
-        engine.stop()
-        speaker.stop()
+        teardownAudioEngine()
         archive = nil
-        engine = AVAudioEngine()
-        speaker = AVAudioPlayerNode()
+        audioStarted = false
+        pendingPlaybackBuffers = 0
+        modelGenerating = false
 
         socket?.cancel(with: .normalClosure, reason: nil)
         socket = nil
         urlSession?.invalidateAndCancel()
         urlSession = nil
 
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        let session = AVAudioSession.sharedInstance()
+        try? session.overrideOutputAudioPort(.none)
+        try? session.setActive(false, options: .notifyOthersOnDeactivation)
 
         let rawLines: [[String: Any]] = captions.map { ["who": $0.who, "text": $0.text, "at": $0.at] }
         let record: [String: Any] = [
@@ -176,147 +465,155 @@ final class LiveCall: NSObject, ObservableObject {
         }
     }
 
-    private func open(_ current: UUID) async throws {
+    private func runSessionLoop(_ current: UUID) async throws {
+        var attempts = 0
+        while active && current == id {
+            attempts += 1
+            do {
+                let outcome = try await openOnce(current)
+                guard active && current == id else { return }
+                switch outcome {
+                case .retrySetupFallback:
+                    if attempts >= 3 {
+                        throw WireError.rejected("Live model refused call setup after fallback.")
+                    }
+                    phase = .connecting
+                    continue
+                case .reconnect:
+                    if attempts >= 4 {
+                        throw WireError.rejected("Live call lost connection.")
+                    }
+                    phase = .reconnecting
+                    try? await Task.sleep(for: .milliseconds(450))
+                    continue
+                case .closedCleanly:
+                    finish()
+                    return
+                }
+            } catch {
+                throw error
+            }
+        }
+    }
+
+    private enum SessionOutcome {
+        case retrySetupFallback
+        case reconnect
+        case closedCleanly
+    }
+
+    private func openOnce(_ current: UUID) async throws -> SessionOutcome {
         guard let model else { throw WireError.disconnected }
-        guard let response = try await model.request("voice.liveToken", []) as? [String: Any] else {
+        guard let rawResponse = try await model.request("voice.liveToken", []) as? [String: Any] else {
             throw WireError.rejected("No response from node for voice.liveToken.")
         }
-        guard active && current == id else { return }
-        guard response["ok"] as? Bool == true,
-              let base = response["url"] as? String,
-              var url = URLComponents(string: base),
-              url.scheme == "wss",
-              url.host == "generativelanguage.googleapis.com",
-              url.port == nil,
-              url.user == nil,
-              url.password == nil,
-              url.path.hasSuffix("BidiGenerateContentConstrained"),
-              let token = response["token"] as? String, !token.isEmpty,
-              let name = response["model"] as? String,
-              let voice = response["voice"] as? String
-        else {
-            throw WireError.rejected(response["error"] as? String ?? "The node could not mint a live call token.")
-        }
+        guard active && current == id else { return .closedCleanly }
+        let token = try LiveTokenResponse.parse(rawResponse)
 
-        // Best-effort context so the live voice model knows user name and active projects/helpers.
-        let targets = (try? await model.request("voice.callTargets", [])) as? [String: Any]
+        // voice.callTargets returns an array on the node (matching Android CallController.fetchTargets).
+        let targets = (try? await model.request("voice.callTargets", [])) as? [[String: Any]]
         let settings = (try? await model.request("settings.get", [])) as? [String: Any]
-        guard active && current == id else { return }
+        guard active && current == id else { return .closedCleanly }
 
-        url.queryItems = [URLQueryItem(name: "access_token", value: token)]
-        guard let endpoint = url.url else { throw WireError.invalidResponse }
+        let userName = (settings?["userName"] as? String) ?? ""
+
+        socket?.cancel(with: .normalClosure, reason: nil)
+        urlSession?.invalidateAndCancel()
+        socketDelegate.reset()
 
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 20
-        let wsSession = URLSession(configuration: config)
+        let wsSession = URLSession(configuration: config, delegate: socketDelegate, delegateQueue: nil)
         urlSession = wsSession
-        let ws = wsSession.webSocketTask(with: endpoint)
+        let ws = wsSession.webSocketTask(with: token.endpoint)
         ws.maximumMessageSize = 16 * 1024 * 1024
         socket = ws
         ws.resume()
 
-        let setup = buildSetup(modelName: name, voice: voice, agentName: model.agentName, settings: settings, targets: targets)
-        try await send(["setup": setup], on: ws)
+        let setup = LiveCallWire.setupMessage(
+            modelName: token.model,
+            voice: token.voice,
+            agentName: model.agentName,
+            userName: userName,
+            targets: targets,
+            includeRealtimeConfig: includeRealtimeConfig,
+            includeResumption: includeResumption,
+            resumeHandle: resumeHandle
+        )
+        try await send(setup, on: ws)
 
-        while socket === ws && active {
-            let frame = try await ws.receive()
-            guard socket === ws && active else { return }
+        var setupCompleteOnSocket = false
+        while socket === ws && active && current == id {
+            let frame: URLSessionWebSocketTask.Message
+            do {
+                frame = try await ws.receive()
+            } catch {
+                guard socket === ws && active && current == id else { return .closedCleanly }
+                let info = socketDelegate.closeInfo
+                // Match Android LiveSession.kt: on 1007 before setupComplete, strip optional setup fields and retry.
+                if info.code == 1007 && !setupCompleteOnSocket && (includeResumption || includeRealtimeConfig) {
+                    if includeResumption {
+                        includeResumption = false
+                        resumeHandle = nil
+                    } else {
+                        includeRealtimeConfig = false
+                    }
+                    return .retrySetupFallback
+                }
+                if info.code == 1000 && setupCompleteOnSocket {
+                    return .closedCleanly
+                }
+                if info.code != 0 {
+                    throw WireError.rejected(LiveCallWire.describeClose(code: info.code, reason: info.reason))
+                }
+                throw error
+            }
+
+            guard socket === ws && active && current == id else { return .closedCleanly }
             let data: Data
             switch frame {
             case let .string(text): data = Data(text.utf8)
             case let .data(raw): data = raw
             @unknown default: continue
             }
-            guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
-            if obj["setupComplete"] != nil {
-                try startAudio(current)
-            }
-            if let content = obj["serverContent"] as? [String: Any] {
-                render(content)
-            }
-            if let calls = (obj["toolCall"] as? [String: Any])?["functionCalls"] as? [[String: Any]] {
-                for call in calls {
-                    guard let toolName = call["name"] as? String,
-                          let ref = call["id"] as? String else { continue }
-                    let args = call["args"] as? [String: Any] ?? [:]
-                    let result = await runCallTool(name: toolName, args: args, sessionID: current.uuidString, model: model)
-                    guard socket === ws && active else { return }
-                    try await send([
-                        "toolResponse": [
-                            "functionResponses": [[
-                                "name": toolName,
-                                "id": ref,
-                                "response": result
-                            ]]
-                        ]
-                    ], on: ws)
+
+            for event in LiveCallWire.parseServerFrame(data) {
+                switch event {
+                case .setupComplete:
+                    setupCompleteOnSocket = true
+                    try startAudioIfNeeded(current)
+                    if pendingPlaybackBuffers == 0 {
+                        phase = .listening
+                    }
+                case .sessionResumption(let handle):
+                    resumeHandle = handle
+                case .goAway:
+                    if resumeHandle != nil {
+                        return .reconnect
+                    }
+                case .toolCalls(let calls):
+                    for call in calls {
+                        guard let toolName = call["name"] as? String,
+                              let ref = call["id"] as? String else { continue }
+                        let args = call["args"] as? [String: Any] ?? [:]
+                        let result = await runCallTool(name: toolName, args: args, sessionID: current.uuidString, model: model)
+                        guard socket === ws && active && current == id else { return .closedCleanly }
+                        try await send([
+                            "toolResponse": [
+                                "functionResponses": [[
+                                    "name": toolName,
+                                    "id": ref,
+                                    "response": result
+                                ]]
+                            ]
+                        ], on: ws)
+                    }
+                case .serverContent(let content):
+                    render(content, current: current)
                 }
             }
         }
-    }
-
-    private func buildSetup(modelName: String, voice: String, agentName: String, settings: [String: Any]?, targets: [String: Any]?) -> [String: Any] {
-        let userName = (settings?["userName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        var promptParts: [String] = [
-            "You are \(agentName), a voice assistant on a live phone call" + (userName.isEmpty ? "." : " with \(userName)."),
-            "Be concise, natural, and conversational. Spoken replies should be short and easy to follow.",
-            "When the user asks you to run a task, inspect something, or send work to the assistant, call start_work.",
-            "When answering an open approval or question, call answer_question. To check running work, call work_status."
-        ]
-        if let projects = targets?["projects"] as? [[String: Any]], !projects.isEmpty {
-            let names = projects.compactMap { $0["name"] as? String }.prefix(12).joined(separator: ", ")
-            if !names.isEmpty { promptParts.append("Active projects: \(names).") }
-        }
-        if let running = targets?["running"] as? [[String: Any]], !running.isEmpty {
-            let labels = running.compactMap { $0["label"] as? String }.prefix(8).joined(separator: ", ")
-            if !labels.isEmpty { promptParts.append("Currently running helpers: \(labels).") }
-        }
-
-        let startWork: [String: Any] = [
-            "name": "start_work",
-            "description": "Pass a task or request to the user's Agent (main chat or a specific project).",
-            "parameters": [
-                "type": "OBJECT",
-                "properties": [
-                    "message": ["type": "STRING", "description": "Clear instruction for the Agent."],
-                    "target": ["type": "STRING", "description": "Optional target chat or project name. Omit for main chat."]
-                ],
-                "required": ["message"]
-            ]
-        ]
-        let answerQuestion: [String: Any] = [
-            "name": "answer_question",
-            "description": "Reply to a pending question or approval card.",
-            "parameters": [
-                "type": "OBJECT",
-                "properties": [
-                    "answer": ["type": "STRING", "description": "The user's spoken answer or decision."],
-                    "target": ["type": "STRING", "description": "Optional target id or project name."]
-                ],
-                "required": ["answer"]
-            ]
-        ]
-        let workStatus: [String: Any] = [
-            "name": "work_status",
-            "description": "Check running helpers, projects, and pending items on the node.",
-            "parameters": ["type": "OBJECT", "properties": [String: Any]()]
-        ]
-
-        return [
-            "model": modelName.hasPrefix("models/") ? modelName : "models/" + modelName,
-            "systemInstruction": ["parts": [["text": promptParts.joined(separator: " ")]]],
-            "generationConfig": [
-                "responseModalities": ["AUDIO"],
-                "speechConfig": [
-                    "voiceConfig": [
-                        "prebuiltVoiceConfig": ["voiceName": voice]
-                    ]
-                ]
-            ],
-            "inputAudioTranscription": [String: String](),
-            "outputAudioTranscription": [String: String](),
-            "tools": [["functionDeclarations": [startWork, answerQuestion, workStatus]]]
-        ]
+        return .closedCleanly
     }
 
     private func runCallTool(name: String, args: [String: Any], sessionID: String, model: ChatModel) async -> [String: Any] {
@@ -324,29 +621,21 @@ final class LiveCall: NSObject, ObservableObject {
             switch name {
             case "work_status":
                 let value = try await model.request("voice.callTargets", [])
+                if let list = value as? [[String: Any]] {
+                    return ["ok": true, "targets": list, "summary": LiveCallWire.roster(from: list)]
+                }
                 return (value as? [String: Any]) ?? ["ok": true, "result": String(describing: value)]
             case "answer_question":
                 let answer = (args["answer"] as? String) ?? ""
                 let target = (args["target"] as? String) ?? "main"
-                let req: [String: Any] = [
-                    "kind": "answer",
-                    "target": target.isEmpty ? "main" : target,
-                    "message": answer,
-                    "origin": "live_voice",
-                    "session": sessionID
-                ]
+                let req = LiveCallWire.handoffPayload(task: "Answer from voice call: \(answer)", target: target)
                 let value = try await model.request("voice.callHandoff", [req])
                 return (value as? [String: Any]) ?? ["ok": true]
             default:
-                let message = (args["message"] as? String) ?? ""
+                let taskText = (args["task"] as? String) ?? (args["message"] as? String) ?? ""
                 let target = (args["target"] as? String) ?? "main"
-                let req: [String: Any] = [
-                    "kind": target == "main" || target.isEmpty ? "main" : "project",
-                    "target": target.isEmpty ? "main" : target,
-                    "message": message,
-                    "origin": "live_voice",
-                    "session": sessionID
-                ]
+                let newChat = (args["new_chat"] as? Bool) ?? false
+                let req = LiveCallWire.handoffPayload(task: taskText, target: target, newChat: newChat)
                 let value = try await model.request("voice.callHandoff", [req])
                 return (value as? [String: Any]) ?? ["ok": true]
             }
@@ -361,69 +650,39 @@ final class LiveCall: NSObject, ObservableObject {
         try await ws.send(.string(String(decoding: bytes, as: UTF8.self)))
     }
 
-    private func startAudio(_ current: UUID) throws {
-        guard active, current == id, !engine.isRunning else { return }
-        if tapped {
-            try engine.start()
-            speaker.play()
-            return
+    private func startAudioIfNeeded(_ current: UUID) throws {
+        guard active, current == id else { return }
+        if !audioStarted {
+            archive = try? CallArchive(id: id, input: archiveInputFormat, playback: playerFormat)
+            startOrderedSender(for: current)
+            audioStarted = true
+            startClock(for: current)
         }
-
-        let input = engine.inputNode
-        // Voice processing improves echo cancellation, but some Bluetooth routes reject it; fall back safely.
-        do { try input.setVoiceProcessingEnabled(true) } catch { }
-
-        let hwOut = input.outputFormat(forBus: 0)
-        let source = (hwOut.sampleRate > 0 && hwOut.channelCount > 0) ? hwOut : input.inputFormat(forBus: 0)
-        guard source.sampleRate > 0, source.channelCount > 0 else {
-            throw WireError.rejected("Microphone audio format is unavailable on this route.")
+        if !engine.isRunning {
+            try restartAudioEngine(current)
         }
-        guard let target = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: false),
-              let convert = AVAudioConverter(from: source, to: target) else {
-            throw WireError.rejected("Could not configure call audio converter.")
+    }
+
+    private func startOrderedSender(for current: UUID) {
+        audioContinuation?.finish()
+        senderTask?.cancel()
+        let stream = AsyncStream<Data>(bufferingPolicy: .bufferingNewest(64)) { continuation in
+            self.audioContinuation = continuation
         }
-
-        archive = try? CallArchive(id: id, input: target, playback: playerFormat)
-        let recording = archive
-        engine.attach(speaker)
-        engine.connect(speaker, to: engine.mainMixerNode, format: playerFormat)
-
-        input.installTap(onBus: 0, bufferSize: 2048, format: source) { [weak self] buffer, _ in
-            guard let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: 8192) else { return }
-            var consumed = false
-            var error: NSError?
-            _ = convert.convert(to: output, error: &error) { _, flag in
-                if consumed { flag.pointee = .noDataNow; return nil }
-                consumed = true
-                flag.pointee = .haveData
-                return buffer
-            }
-            guard error == nil, let samples = output.int16ChannelData?[0], output.frameLength > 0 else { return }
-            recording?.write(output, microphone: true)
-            let pcm = Data(bytes: samples, count: Int(output.frameLength) * 2)
-            Task { @MainActor in
-                guard let self, self.active, self.id == current, !self.muted else { return }
+        senderTask = Task { [weak self] in
+            for await pcm in stream {
+                guard let self, self.active, self.id == current else { break }
+                if self.muted { continue }
                 do {
-                    try await self.send([
-                        "realtimeInput": [
-                            "audio": [
-                                "data": pcm.base64EncodedString(),
-                                "mimeType": "audio/pcm;rate=16000"
-                            ]
-                        ]
-                    ])
+                    try await self.send(LiveCallWire.audioFrame(pcm: pcm))
                 } catch {
-                    if self.active && self.id == current { self.failure(error) }
+                    // Socket errors are surfaced by the receive loop with full close codes.
                 }
             }
         }
+    }
 
-        tapped = true
-        engine.prepare()
-        try engine.start()
-        speaker.play()
-        status = "Live"
-
+    private func startClock(for current: UUID) {
         clock?.cancel()
         clock = Task { [weak self] in
             while !Task.isCancelled {
@@ -434,36 +693,132 @@ final class LiveCall: NSObject, ObservableObject {
         }
     }
 
-    private func render(_ content: [String: Any]) {
-        if content["interrupted"] as? Bool == true, engine.isRunning {
-            speaker.stop()
-            speaker.play()
+    private func teardownAudioEngine() {
+        if tapped {
+            engine.inputNode.removeTap(onBus: 0)
+            tapped = false
         }
-        for (field, role) in [("inputTranscription", "you"), ("outputTranscription", "agent")] {
-            if let text = (content[field] as? [String: Any])?["text"] as? String, !text.isEmpty {
-                if let last = captions.last, last.who == role {
-                    captions[captions.count - 1].text += text
-                } else {
-                    captions.append(CallCaption(id: UUID(), who: role, text: text, at: now))
+        speaker.stop()
+        engine.stop()
+        engine.reset()
+        resampler.reset()
+        engine = AVAudioEngine()
+        speaker = AVAudioPlayerNode()
+    }
+
+    private func restartAudioEngine(_ current: UUID) throws {
+        guard active, current == id else { return }
+        teardownAudioEngine()
+
+        let session = AVAudioSession.sharedInstance()
+        try? session.setActive(true)
+        applyOutputRoute(on: session)
+
+        // Attach and connect playback graph BEFORE tapping input so iOS initializes full-duplex IO cleanly.
+        engine.attach(speaker)
+        engine.connect(speaker, to: engine.mainMixerNode, format: playerFormat)
+        _ = engine.outputNode
+
+        let input = engine.inputNode
+        let resampler = self.resampler
+        let continuation = self.audioContinuation
+        let recording = self.archive
+        let archiveFormat = self.archiveInputFormat
+
+        // format: nil adapts automatically to built-in 48 kHz, wired earphones, and Bluetooth HFP 16/8 kHz.
+        input.installTap(onBus: 0, bufferSize: 1600, format: nil) { buffer, _ in
+            let chunks = resampler.process(buffer)
+            for pcm in chunks {
+                if let recording, let pcmBuf = Self.makeInt16Buffer(from: pcm, format: archiveFormat) {
+                    recording.write(pcmBuf, microphone: true)
+                }
+                continuation?.yield(pcm)
+            }
+        }
+        tapped = true
+
+        engine.prepare()
+        try engine.start()
+        speaker.play()
+        pendingPlaybackBuffers = 0
+    }
+
+    private nonisolated static func makeInt16Buffer(from pcm: Data, format: AVAudioFormat) -> AVAudioPCMBuffer? {
+        let frames = UInt32(pcm.count / 2)
+        guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames),
+              let dst = buffer.int16ChannelData?[0] else { return nil }
+        buffer.frameLength = frames
+        pcm.withUnsafeBytes { raw in
+            guard let src = raw.baseAddress else { return }
+            memcpy(dst, src, Int(frames) * 2)
+        }
+        return buffer
+    }
+
+    private func render(_ content: LiveServerContent, current: UUID) {
+        if content.interrupted {
+            modelGenerating = false
+            pendingPlaybackBuffers = 0
+            if engine.isRunning {
+                speaker.stop()
+                speaker.reset()
+                speaker.play()
+            }
+            phase = .listening
+        }
+
+        if let inputText = content.inputTranscript {
+            appendCaption(who: "you", text: inputText)
+        }
+        if let outputText = content.outputTranscript {
+            appendCaption(who: "agent", text: outputText)
+        }
+
+        if !content.audioChunks.isEmpty {
+            modelGenerating = true
+            phase = .speaking
+            if !engine.isRunning {
+                try? restartAudioEngine(current)
+            }
+            if engine.isRunning && !speaker.isPlaying {
+                speaker.play()
+            }
+            for bytes in content.audioChunks {
+                guard let buffer = AVAudioPCMBuffer(pcmFormat: playerFormat, frameCapacity: UInt32(bytes.count / 2)),
+                      let dst = buffer.floatChannelData?[0] else { continue }
+                buffer.frameLength = buffer.frameCapacity
+                bytes.withUnsafeBytes { (src: UnsafeRawBufferPointer) in
+                    for i in 0..<Int(buffer.frameLength) {
+                        dst[i] = Float(src.loadUnaligned(fromByteOffset: 2 * i, as: Int16.self)) / 32768.0
+                    }
+                }
+                archive?.write(buffer, microphone: false)
+                pendingPlaybackBuffers += 1
+                speaker.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.active, self.id == current else { return }
+                        self.pendingPlaybackBuffers = max(0, self.pendingPlaybackBuffers - 1)
+                        if self.pendingPlaybackBuffers == 0 && !self.modelGenerating {
+                            self.phase = .listening
+                        }
+                    }
                 }
             }
         }
-        guard engine.isRunning,
-              let turn = content["modelTurn"] as? [String: Any],
-              let parts = turn["parts"] as? [[String: Any]] else { return }
-        for part in parts {
-            guard let raw = (part["inlineData"] as? [String: Any])?["data"] as? String,
-                  let bytes = Data(base64Encoded: raw), bytes.count >= 2,
-                  let buffer = AVAudioPCMBuffer(pcmFormat: playerFormat, frameCapacity: UInt32(bytes.count / 2)),
-                  let dst = buffer.floatChannelData?[0] else { continue }
-            buffer.frameLength = buffer.frameCapacity
-            bytes.withUnsafeBytes { (src: UnsafeRawBufferPointer) in
-                for i in 0..<Int(buffer.frameLength) {
-                    dst[i] = Float(src.loadUnaligned(fromByteOffset: 2 * i, as: Int16.self)) / 32768
-                }
+
+        if content.turnComplete || content.generationComplete {
+            modelGenerating = false
+            if pendingPlaybackBuffers == 0 && active && id == current {
+                phase = .listening
             }
-            archive?.write(buffer, microphone: false)
-            speaker.scheduleBuffer(buffer)
+        }
+    }
+
+    private func appendCaption(who: String, text: String) {
+        if let last = captions.last, last.who == who {
+            captions[captions.count - 1].text += text
+        } else {
+            captions.append(CallCaption(id: UUID(), who: who, text: text, at: now))
         }
     }
 }
@@ -478,22 +833,42 @@ struct LiveCallSheet: View {
         String(format: "%d:%02d", call.elapsed / 60, call.elapsed % 60)
     }
 
+    private var statusLine: String {
+        let base = call.status
+        if base.isEmpty { return "Ready to call" }
+        if call.active && (call.phase == .listening || call.phase == .speaking) {
+            return "\(base) · \(timerText)"
+        }
+        return base
+    }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 24) {
                 Spacer(minLength: 8)
                 ZStack {
                     if call.active {
-                        Circle().stroke(palette.accent.opacity(0.18), lineWidth: 1.5).frame(width: 176, height: 176)
-                        Circle().stroke(palette.accent.opacity(0.10), lineWidth: 1).frame(width: 220, height: 220)
+                        Circle().stroke(palette.accent.opacity(call.phase == .speaking ? 0.34 : 0.18), lineWidth: call.phase == .speaking ? 2.5 : 1.5)
+                            .frame(width: 176, height: 176)
+                        Circle().stroke(palette.accent.opacity(call.phase == .speaking ? 0.20 : 0.10), lineWidth: 1)
+                            .frame(width: 220, height: 220)
                     }
-                    Mark(size: 112, busy: call.active && !call.muted)
+                    Mark(size: 112, busy: call.active && (call.phase == .speaking || call.phase == .connecting))
                 }
                 VStack(spacing: 6) {
                     Text(model.agentName).font(.title.bold())
-                    Text(call.status.isEmpty ? "Ready to call" : (call.active && call.status == "Live" ? "Live · \(timerText)" : call.status))
-                        .font(.subheadline.monospacedDigit())
+                    Text(statusLine)
+                        .font(.subheadline.weight(.medium).monospacedDigit())
                         .foregroundStyle(call.active ? palette.accent : palette.muted)
+                        .accessibilityIdentifier("call-status")
+                    if call.active {
+                        Label(call.route.name, systemImage: call.route.kind.symbolName)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(palette.muted)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(palette.surface, in: Capsule())
+                    }
                 }
 
                 if let error = call.errorMessage {
@@ -502,6 +877,7 @@ struct LiveCallSheet: View {
                         .foregroundStyle(palette.danger)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 24)
+                        .accessibilityIdentifier("call-error")
                 }
 
                 ScrollViewReader { reader in
@@ -556,8 +932,8 @@ struct LiveCallSheet: View {
                         .accessibilityLabel("End call")
 
                         callControl(
-                            title: "Speaker",
-                            icon: call.speakerOn ? "speaker.wave.2.fill" : "speaker.fill",
+                            title: call.route.kind == .speaker ? "Speaker" : call.route.name,
+                            icon: call.route.kind.symbolName,
                             active: call.speakerOn
                         ) { call.toggleSpeaker() }
                     } else {
@@ -602,7 +978,7 @@ struct LiveCallSheet: View {
                     .frame(width: 58, height: 58)
                     .foregroundStyle(active ? palette.onAccent : palette.ink)
                     .background(active ? palette.accent : palette.surface, in: Circle())
-                Text(title).font(.caption).foregroundStyle(palette.muted)
+                Text(title).font(.caption).foregroundStyle(palette.muted).lineLimit(1)
             }
         }
         .buttonStyle(.plain)

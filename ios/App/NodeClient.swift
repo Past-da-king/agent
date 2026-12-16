@@ -313,7 +313,7 @@ final class NodeClient {
 }
 
 extension NodeClient {
-    func upload(_ take: VoiceTake) async throws {
+    func upload(_ take: VoiceTake, onProgress: (@MainActor (Double) -> Void)? = nil) async throws {
         func checked(_ method: String, _ body: [String: Any]) async throws -> (received: Int, done: Bool) {
             guard let reply = try await call(method, [body]) as? [String: Any],
                   reply["ok"] as? Bool == true else {
@@ -333,26 +333,38 @@ extension NodeClient {
         }
 
         let startReply = try await checked("voice.takeStart", take.start)
-        if startReply.done { return }
+        if startReply.done {
+            onProgress?(1.0)
+            return
+        }
         var offset = startReply.received
+        onProgress?(min(0.95, Double(offset) / Double(max(1, take.pcm.count))))
         var retries = 0
         while offset < take.pcm.count {
             do {
                 let next = try await checked("voice.takeChunk", take.chunk(at: offset))
-                if next.done { return }
+                if next.done {
+                    onProgress?(1.0)
+                    return
+                }
                 guard next.received > offset else { throw WireError.invalidResponse }
                 offset = next.received
+                onProgress?(min(0.95, Double(offset) / Double(max(1, take.pcm.count))))
                 retries = 0
             } catch {
                 retries += 1
                 if retries >= 3 || !open { throw error }
                 try? await Task.sleep(for: .milliseconds(350 * retries))
                 let resync = try await checked("voice.takeStart", take.start)
-                if resync.done { return }
+                if resync.done {
+                    onProgress?(1.0)
+                    return
+                }
                 offset = resync.received
             }
         }
         let endReply = try await checked("voice.takeEnd", take.finish)
         guard endReply.done || endReply.received == take.pcm.count else { throw WireError.invalidResponse }
+        onProgress?(1.0)
     }
 }

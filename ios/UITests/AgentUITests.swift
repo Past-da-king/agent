@@ -303,6 +303,37 @@ final class AgentUITests: XCTestCase {
         screenshot("23-build7-live-tls-verify")
     }
 
+    @MainActor
+    func testBuild9LiveCallStatus() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-fixture", "--build6", "--preview-home-b6", "--area-home", "--preview-call-b6"]
+        app.launch()
+        let status = app.staticTexts["call-status"].firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 12))
+        XCTAssertTrue(status.label.contains("Listening"))
+        screenshot("24-build9-live-call")
+    }
+
+    @MainActor
+    func testBuild9OptimisticSendAndRetry() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-fixture", "--build6", "--preview-chat-b6", "--preview-optimistic-b9"]
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any)["outgoing-attachment-Launch-Hero.png"].firstMatch.waitForExistence(timeout: 12))
+        let retry = app.buttons["retry-outgoing-opt-failed"].firstMatch
+        XCTAssertTrue(retry.waitForExistence(timeout: 8))
+        screenshot("25-build9-optimistic-send")
+        retry.tap()
+        XCTAssertTrue(app.staticTexts["And send the final notes to Ben."].waitForExistence(timeout: 8))
+        // Composer stays ready immediately while uploads are still in flight.
+        let input = app.textViews["chat-input"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        input.tap()
+        input.typeText("Next message straight away")
+        app.buttons["Send message"].tap()
+        XCTAssertTrue(app.staticTexts["Next message straight away"].waitForExistence(timeout: 8))
+    }
+
     private func screenshot(_ name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name

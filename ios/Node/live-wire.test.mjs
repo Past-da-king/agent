@@ -1,0 +1,28 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const liveCallSwift = readFileSync(join(here, "../App/LiveCall.swift"), "utf8");
+const liveProtocolSwift = readFileSync(join(here, "../Sources/AgentProtocol/LiveCallProtocol.swift"), "utf8");
+
+test("LiveCall configures AVAudioSession for earphones and recovers on route/engine config changes", () => {
+  assert.match(liveCallSwift, /\.playAndRecord/);
+  assert.match(liveCallSwift, /\.allowBluetooth/);
+  assert.match(liveCallSwift, /\.allowBluetoothA2DP/);
+  assert.match(liveCallSwift, /\.defaultToSpeaker/);
+  assert.match(liveCallSwift, /AVAudioSession\.routeChangeNotification/);
+  assert.match(liveCallSwift, /AVAudioEngineConfigurationChange/);
+  assert.match(liveCallSwift, /installTap\(onBus:\s*0,\s*bufferSize:\s*1600,\s*format:\s*nil\)/);
+  assert.match(liveCallSwift, /LiveAudioRoute\.shouldForceSpeaker/);
+});
+
+test("LiveCall exposes Connecting, Listening, and speaking status text", () => {
+  assert.match(liveProtocolSwift, /return "Connecting"/);
+  assert.match(liveProtocolSwift, /return "Listening"/);
+  assert.match(liveProtocolSwift, /return "\\\(agentName\) speaking"/);
+  assert.match(liveProtocolSwift, /realtimeInputConfig/);
+  assert.match(liveProtocolSwift, /audioStreamEnd/);
+});

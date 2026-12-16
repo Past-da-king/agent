@@ -396,7 +396,7 @@ struct ChatView: View {
                 }
                 .buttonStyle(.plain)
             }
-            if model.rows.isEmpty && !model.thinking {
+            if model.rows.isEmpty && model.outbox.filter({ $0.chat == "main" }).isEmpty && !model.thinking {
                 ScrollView {
                     VStack(spacing: 12) {
                         Welcome(title: model.agentName, subtitle: model.online ? "What would you like to do?" : "Reconnect to continue the conversation.")
@@ -419,6 +419,15 @@ struct ChatView: View {
                                 turn(row)
                                     .transition(.opacity.combined(with: .offset(y: quiet ? 0 : 7)))
                             }
+                            ForEach(model.outbox.filter { $0.chat == "main" }) { item in
+                                OutgoingBubbleView(
+                                    item: item,
+                                    palette: palette,
+                                    onRetry: { model.retryOutgoing(item.id) },
+                                    onDelete: { model.dismissOutgoing(item.id) }
+                                )
+                                .transition(.opacity.combined(with: .offset(y: quiet ? 0 : 7)))
+                            }
                             if model.thinking {
                                 HStack(spacing: 8) {
                                     Mark(size: 28, busy: true)
@@ -437,6 +446,7 @@ struct ChatView: View {
                     .defaultScrollAnchor(.bottom)
                     .onChange(of: model.rows.last?.id) { _, _ in reader.scrollTo("end", anchor: .bottom) }
                     .onChange(of: model.rows.last?.text) { _, _ in reader.scrollTo("end", anchor: .bottom) }
+                    .onChange(of: model.outbox.count) { _, _ in reader.scrollTo("end", anchor: .bottom) }
                 }
             }
         }
@@ -667,16 +677,16 @@ struct ChatView: View {
                     } label: {
                         Image(systemName: "arrow.up").font(.body.weight(.bold)).frame(width: 44, height: 44)
                             .foregroundStyle(palette.onAccent).background(palette.accent, in: Circle())
-                    }.buttonStyle(.plain).accessibilityLabel("Send voice note").disabled(!model.online || model.busy)
+                    }.buttonStyle(.plain).accessibilityLabel("Send voice note")
                 } else {
                     Button { writing = false; importing = true } label: {
                         Image(systemName: "plus").frame(width: 44, height: 44).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityLabel("Attach file").disabled(model.busy)
+                    }.buttonStyle(.plain).accessibilityLabel("Attach file")
                     if model.audio != nil {
-                        Text(model.busy ? "Sending recording…" : "Send recording")
+                        Text("Voice note ready to send")
                             .foregroundStyle(palette.muted).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     } else {
-                        ComposerText(text: $model.draft, focused: $writing, enabled: !model.busy, pasted: model.attach)
+                        ComposerText(text: $model.draft, focused: $writing, enabled: true, pasted: model.attach)
                             .overlay(alignment: .leading) {
                                 if model.draft.isEmpty {
                                     Text("Message " + model.agentName).foregroundStyle(palette.muted).padding(.leading, 11)
@@ -692,11 +702,11 @@ struct ChatView: View {
                             Image(systemName: "mic.fill").font(.title3).frame(width: 44, height: 44)
                         }
                         .accessibilityLabel("Record voice note")
-                        .disabled(call.active || model.busy)
+                        .disabled(call.active)
                     }
                     if !model.draft.isEmpty || model.audio != nil || !model.files.isEmpty {
                         Button {
-                            writing = false
+                            if model.audio != nil { writing = false }
                             Task { await model.send() }
                         } label: {
                             Image(systemName: "arrow.up").font(.body.weight(.bold)).frame(width: 44, height: 44)

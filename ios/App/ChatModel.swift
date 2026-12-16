@@ -12,6 +12,7 @@ final class ChatModel: ObservableObject {
     var nodeStatus: String { connection.label(link?.displayName ?? "Node") }
     private var reconnect: Task<Void, Never>?
     @Published private(set) var rows: [ChatRow] = []
+    @Published private(set) var outbox: [OutgoingMessage] = []
     @Published private(set) var connection: ConnectionStatus = .offline
     var online: Bool { connection == .online }
     private var heartbeat: Task<Void, Never>?
@@ -207,6 +208,7 @@ final class ChatModel: ObservableObject {
     private var client: NodeClient?
     private var changedIDs: Set<String> = []
     private var snapshotInProgress = false
+    private var uploadTasks: [String: Task<Void, Never>] = [:]
     private var retryID: String?
     private var retryContent: [String] = []
     private var uncertainSend = false
@@ -465,6 +467,28 @@ final class ChatModel: ObservableObject {
                 browser.handoffReason = "Sign in to continue, then tap Done."
                 browser.presented = true
             }
+            if args.contains("--preview-optimistic-b9") {
+                if let imgBytes = UIImage(named: "AgentMark")?.pngData(),
+                   let stagedImg = try? AttachmentStore.stage(imgBytes, name: "Launch-Hero.png") {
+                    outbox = [
+                        OutgoingMessage(
+                            id: "opt-uploading",
+                            chat: "main",
+                            text: "Review this hero banner for the iPhone build.",
+                            attachments: [
+                                OutgoingAttachment(localURL: stagedImg, name: "Launch-Hero.png", mime: "image/png", size: imgBytes.count)
+                            ],
+                            state: .sending(progress: 0.62)
+                        ),
+                        OutgoingMessage(
+                            id: "opt-failed",
+                            chat: "main",
+                            text: "And send the final notes to Ben.",
+                            state: .failed("Connection lost")
+                        )
+                    ]
+                }
+            }
             return
         }
         if fixture && args.contains("--build5") {
@@ -662,6 +686,9 @@ final class ChatModel: ObservableObject {
     private func activate(_ next: Link) {
         if link?.fingerprint != next.fingerprint {
             rows = []
+            for task in uploadTasks.values { task.cancel() }
+            uploadTasks.removeAll()
+            outbox = []
             wakes = []
             liveHelpers = []
             liveProjects = []
@@ -682,7 +709,7 @@ final class ChatModel: ObservableObject {
     }
 
     private var generation = 0
-    private var hasDraft: Bool { !draft.isEmpty || audio != nil || !files.isEmpty || vaultRef != nil || uncertainSend }
+    private var hasDraft: Bool { !draft.isEmpty || audio != nil || !files.isEmpty || vaultRef != nil || uncertainSend || !outbox.isEmpty }
 
     private func retryLater() {
         reconnect?.cancel()
@@ -866,6 +893,7 @@ final class ChatModel: ObservableObject {
                 await syncMeshBrains(node)
             }
             await registerPush()
+            resumeFailedOutgoing()
             return online && node.open && client === node
         } catch {
             if client === node {
@@ -885,6 +913,7 @@ final class ChatModel: ObservableObject {
         guard let snapshot = page as? [[String: Any]], client === node else { throw WireError.invalidResponse }
         let merged = snapshot.compactMap(decode).filter { !changedIDs.contains($0.id) && visible($0) }
         rows = (merged + rows.filter { changedIDs.contains($0.id) }).sorted(by: chronological)
+        reconcileOutbox()
     }
 
     private func visible(_ row: ChatRow) -> Bool {
@@ -960,6 +989,7 @@ final class ChatModel: ObservableObject {
             if payload["deleted"] as? Bool != true, let row, visible(row) {
                 rows.append(row)
                 rows.sort(by: chronological)
+                reconcileOutbox(against: row)
             }
         }
         if name == "agent:evt:chat.event", ["", "main"].contains(payload["chat"] as? String ?? "") {
@@ -974,35 +1004,114 @@ final class ChatModel: ObservableObject {
     }
 
     var canSend: Bool {
-        online && !busy && !recording && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || audio != nil || !files.isEmpty)
+        !recording && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || audio != nil || !files.isEmpty)
     }
 
     func send(_ text: String? = nil) async {
         let words = (text ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
         let clip = text == nil ? audio : nil
         let documents = text == nil ? files : []
-        guard online, !busy, !recording, !words.isEmpty || clip != nil || !documents.isEmpty else { return }
-        if fixture && !documents.isEmpty {
-            busy = true
-            defer { busy = false }
-            do {
-                let attachments = try await upload(documents, to: nil)
-                let meta = try JSONSerialization.data(withJSONObject: ["attachments": attachments])
-                rows.append(ChatRow(id: UUID().uuidString, kind: "user", text: words, createdAt: 8, meta: String(decoding: meta, as: UTF8.self)))
-                draft = ""
-                files = []
-            } catch { self.error = error.localizedDescription }
+        let vault = text == nil ? vaultRef : nil
+        guard !recording, !words.isEmpty || clip != nil || !documents.isEmpty else { return }
+
+        // Clear composer immediately so the user can type the next message right away (optimistic send).
+        if text == nil {
+            draft = ""
+            files = []
+            vaultRef = nil
+            if clip != nil {
+                library.stop()
+                audio = nil
+            }
+        }
+        error = nil
+
+        let pendingAttachments: [OutgoingAttachment] = documents.map { url in
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+            return OutgoingAttachment(localURL: url, name: url.lastPathComponent, mime: mime, size: size)
+        }
+        let voiceDuration: Double? = clip.flatMap { url in
+            guard let file = try? AVAudioFile(forReading: url), file.processingFormat.sampleRate > 0 else { return nil }
+            return Double(file.length) / file.processingFormat.sampleRate
+        }
+        let takeID = clip?.deletingPathExtension().lastPathComponent
+        let outgoing = OutgoingMessage(
+            chat: "main",
+            text: words,
+            vaultRef: vault,
+            attachments: pendingAttachments,
+            voiceClipURL: clip,
+            voiceDurationSeconds: voiceDuration,
+            voiceTakeID: takeID,
+            state: .sending(progress: 0.12)
+        )
+
+        if fixture {
+            outbox.append(outgoing)
+            await deliverFixture(outgoing)
             return
         }
+
+        outbox.append(outgoing)
+        startDelivery(for: outgoing.id)
+    }
+
+    func retryOutgoing(_ id: String) {
+        guard let index = outbox.firstIndex(where: { $0.id == id }) else { return }
         if fixture {
-            draft = ""
-            let time = Int64(Date().timeIntervalSince1970 * 1000)
-            rows = [ChatRow(id: "fixture-user", kind: "user", text: words, createdAt: time)]
+            outbox[index].state = .sending(progress: 0.45)
+            let snapshot = outbox[index]
+            Task { [weak self] in
+                await self?.deliverFixture(snapshot)
+            }
+            return
+        }
+        guard !outbox[index].state.isSending else { return }
+        outbox[index].state = .sending(progress: 0.12)
+        startDelivery(for: id)
+    }
+
+    func dismissOutgoing(_ id: String) {
+        uploadTasks.removeValue(forKey: id)?.cancel()
+        outbox.removeAll { $0.id == id }
+    }
+
+    private func resumeFailedOutgoing() {
+        guard online, !fixture else { return }
+        let ids = outbox.filter { $0.state.isFailed }.map(\.id)
+        for id in ids {
+            retryOutgoing(id)
+        }
+    }
+
+    private func deliverFixture(_ item: OutgoingMessage) async {
+        try? await Task.sleep(for: .milliseconds(140))
+        if let idx = outbox.firstIndex(where: { $0.id == item.id }) {
+            outbox[idx].state = .sending(progress: 0.78)
+        }
+        try? await Task.sleep(for: .milliseconds(120))
+        outbox.removeAll { $0.id == item.id }
+
+        if !item.attachments.isEmpty {
+            do {
+                let descriptors = try await upload(item.attachments.map(\.localURL), to: nil)
+                let meta = try JSONSerialization.data(withJSONObject: ["attachments": descriptors, "sendId": item.id])
+                rows.append(ChatRow(id: UUID().uuidString, kind: "user", text: item.text, createdAt: item.createdAt, meta: String(decoding: meta, as: UTF8.self)))
+            } catch {
+                self.error = error.localizedDescription
+            }
+            return
+        }
+
+        let time = item.createdAt
+        if rows.isEmpty {
+            rows = [ChatRow(id: "fixture-user", kind: "user", text: item.text, createdAt: time)]
             thinking = true
-            try? await Task.sleep(for: .milliseconds(500))
+            try? await Task.sleep(for: .milliseconds(400))
             handle("agent:evt:data.changed", ["entity": "chat_item", "row": [
                 "id": "fixture-agent", "kind": "agent", "text": "The node is reachable.", "createdAt": time + 1]])
-            try? await Task.sleep(for: .milliseconds(750))
+            try? await Task.sleep(for: .milliseconds(650))
             handle("agent:evt:data.changed", ["entity": "chat_item", "row": [
                 "id": "fixture-agent", "kind": "agent", "createdAt": time + 1,
                 "text": """
@@ -1017,57 +1126,140 @@ final class ChatModel: ObservableObject {
                 ```
                 """]])
             thinking = false
+        } else {
+            rows.append(ChatRow(id: UUID().uuidString, kind: "user", text: item.text, createdAt: time))
+        }
+    }
+
+    private func startDelivery(for id: String) {
+        uploadTasks[id]?.cancel()
+        uploadTasks[id] = Task { [weak self] in
+            guard let self else { return }
+            await self.deliverOutgoing(id)
+            self.uploadTasks.removeValue(forKey: id)
+        }
+    }
+
+    private func updateProgress(id: String, value: Double) {
+        guard let idx = outbox.firstIndex(where: { $0.id == id }) else { return }
+        if case .sending = outbox[idx].state {
+            outbox[idx].state = .sending(progress: min(max(value, 0.08), 0.99))
+        }
+    }
+
+    private func deliverOutgoing(_ id: String) async {
+        guard let startIdx = outbox.firstIndex(where: { $0.id == id }) else { return }
+        guard let node = client, online, let activeLink = link else {
+            outbox[startIdx].state = .failed("Offline")
             return
         }
 
-        guard let client else { return }
-        busy = true
-        error = nil
-        defer { busy = false }
         do {
-            let attachments = try await upload(documents, to: client)
-            guard self.client === client, online else { throw WireError.disconnected }
-            let content = [words, clip?.path ?? "", text == nil ? (vaultRef ?? "") : ""] + documents.map(\.path)
-            let id = (retryContent == content ? retryID : nil) ?? UUID().uuidString.lowercased()
-            retryContent = content
-            retryID = id
-            let suffix = text == nil ? (vaultRef.map { " {{vault:" + $0 + "}}" } ?? "") : ""
+            // 1. Upload any remaining attachments (resuming from already-uploaded descriptors on retry).
+            let totalFiles = outbox[startIdx].attachments.count
+            if totalFiles > 0 {
+                for fileIdx in 0..<totalFiles {
+                    guard let currentIdx = outbox.firstIndex(where: { $0.id == id }) else { return }
+                    if outbox[currentIdx].attachments[fileIdx].uploadedDescriptor != nil {
+                        updateProgress(id: id, value: 0.12 + 0.72 * Double(fileIdx + 1) / Double(totalFiles))
+                        continue
+                    }
+                    let attachment = outbox[currentIdx].attachments[fileIdx]
+                    updateProgress(id: id, value: 0.12 + 0.72 * (Double(fileIdx) + 0.25) / Double(totalFiles))
+                    let bytes = try await Task.detached { try AttachmentStore.read(attachment.localURL) }.value
+                    let args = try ChatAttachment.upload(name: attachment.name, mime: attachment.mime, bytes: bytes)
+                    guard self.client === node, online else { throw WireError.disconnected }
+                    guard let saved = try await node.call("files.savePasted", args) as? Fields,
+                          let path = saved["path"] as? String, !path.isEmpty else {
+                        throw WireError.invalidResponse
+                    }
+                    if let local = try? AttachmentStore.cache(pin: activeLink.fingerprint, path: path, name: saved["name"] as? String ?? attachment.name) {
+                        try? bytes.write(to: local, options: [.atomic, .completeFileProtection])
+                    }
+                    guard let refreshedIdx = outbox.firstIndex(where: { $0.id == id }) else { return }
+                    outbox[refreshedIdx].attachments[fileIdx].uploadedDescriptor = saved
+                    updateProgress(id: id, value: 0.12 + 0.72 * Double(fileIdx + 1) / Double(totalFiles))
+                }
+            }
+
+            guard let currentIdx = outbox.firstIndex(where: { $0.id == id }) else { return }
+            let item = outbox[currentIdx]
+            let descriptors = item.attachments.compactMap(\.uploadedDescriptor)
             var body: [String: Any] = [
-                "sendId": id, "sentAt": Int64(Date().timeIntervalSince1970 * 1000),
-                "fresh": false, "text": words + suffix,
-                "chat": "main", "attachments": attachments
+                "sendId": item.id,
+                "sentAt": item.createdAt,
+                "fresh": false,
+                "text": item.wireText,
+                "chat": item.chat,
+                "attachments": descriptors
             ]
-            if let clip {
-                let samples = try await Task.detached { try VoiceRecording.pcm(clip) }.value
-                let take = try VoiceTake(id: clip.deletingPathExtension().lastPathComponent,
-                                         caption: await caption.fallback(), pcm: samples)
-                try await client.upload(take)
-                guard self.client === client, online else { throw WireError.disconnected }
-                if let link {
-                    let cached = cacheURL(.note("take-" + take.id + ".wav"), link: link)
+
+            // 2. Upload voice note PCM chunks (resuming if already uploaded).
+            if let clip = item.voiceClipURL {
+                let takeID = item.voiceTakeID ?? clip.deletingPathExtension().lastPathComponent
+                if !item.voiceUploaded {
+                    updateProgress(id: id, value: 0.2)
+                    let samples = try await Task.detached { try VoiceRecording.pcm(clip) }.value
+                    let fallbackCaption = await caption.fallback()
+                    let take = try VoiceTake(id: takeID, caption: fallbackCaption, pcm: samples)
+                    guard self.client === node, online else { throw WireError.disconnected }
+                    try await node.upload(take) { [weak self] pct in
+                        self?.updateProgress(id: id, value: 0.2 + 0.65 * pct)
+                    }
+                    guard self.client === node, online else { throw WireError.disconnected }
+                    let cached = cacheURL(.note("take-" + take.id + ".wav"), link: activeLink)
                     if !FileManager.default.fileExists(atPath: cached.path) {
                         try? FileManager.default.copyItem(at: clip, to: cached)
                     }
+                    if let idx = outbox.firstIndex(where: { $0.id == id }) {
+                        outbox[idx].voiceTakeID = take.id
+                        outbox[idx].voiceUploaded = true
+                    }
+                    body["text"] = take.caption
+                    body["dictation"] = take.dictation
+                } else {
+                    body["text"] = ""
+                    body["dictation"] = ["id": takeID, "pending": true, "caption": "", "voice": true]
                 }
-                body["text"] = take.caption
-                body["dictation"] = take.dictation
             }
-            uncertainSend = true
-            let result = try await client.call("chat.sendOnce", [body]) as? [String: Any]
+
+            // 3. Deliver idempotent chat.sendOnce.
+            updateProgress(id: id, value: 0.90)
+            guard self.client === node, online else { throw WireError.disconnected }
+            let result = try await node.call("chat.sendOnce", [body]) as? [String: Any]
             guard result?["accepted"] as? Bool == true else {
-                uncertainSend = false
                 throw WireError.rejected(result?["why"] as? String ?? "The node did not accept the message.")
             }
-            uncertainSend = false
-            retryID = nil
-            if clip == nil, text == nil, words == draft.trimmingCharacters(in: .whitespacesAndNewlines) { draft = "" }
-            if clip != nil { discardAudio() }
-            if !documents.isEmpty { files = [] }
-            if clip == nil, text == nil { vaultRef = nil }
+
+            if let idx = outbox.firstIndex(where: { $0.id == id }) {
+                outbox[idx].confirmed = true
+                outbox[idx].state = .sending(progress: 1.0)
+            }
+            reconcileOutbox()
+
+            // Fallback refresh if the websocket broadcast did not arrive within 2.5s.
+            if outbox.contains(where: { $0.id == id }) {
+                try? await Task.sleep(for: .milliseconds(2500))
+                if outbox.contains(where: { $0.id == id }), self.client === node, online {
+                    try? await refresh(node)
+                    reconcileOutbox()
+                }
+            }
         } catch {
-            self.error = uncertainSend
-                ? "The node did not confirm delivery. Check the conversation. Retry keeps the same message ID."
-                : error.localizedDescription
+            if let idx = outbox.firstIndex(where: { $0.id == id }) {
+                let message = (error as? WireError)?.localizedDescription ?? error.localizedDescription
+                outbox[idx].state = .failed(message)
+            }
+        }
+    }
+
+    private func reconcileOutbox(against row: ChatRow? = nil) {
+        if let row {
+            outbox.removeAll { $0.matchesServerRow(row) }
+            return
+        }
+        outbox.removeAll { item in
+            rows.contains { item.matchesServerRow($0) }
         }
     }
 
