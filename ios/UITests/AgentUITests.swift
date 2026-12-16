@@ -289,12 +289,12 @@ final class AgentUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts["Meet Agent"].waitForExistence(timeout: 10))
         app.segmentedControls.buttons["Short code"].firstMatch.tap()
-        app.swipeUp()
         let codeField = app.textFields["pair-code"].firstMatch
         XCTAssertTrue(codeField.waitForExistence(timeout: 6))
+        if !codeField.isHittable { app.swipeUp() }
         codeField.tap()
-        if !app.keyboards.firstMatch.waitForExistence(timeout: 3) {
-            codeField.tap()
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 2) {
+            codeField.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         }
         codeField.typeText("ABCD-2345")
         app.buttons["Link device"].tap()

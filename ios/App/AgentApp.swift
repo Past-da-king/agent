@@ -151,14 +151,14 @@ struct PairView: View {
                         Text("Short code").tag(true)
                     }.pickerStyle(.segmented).padding(.top, 6)
                     if useCode {
-                        field("Node address", prompt: "node.example.net:7787", value: $host)
-                            .keyboardType(.URL).accessibilityIdentifier("pair-address")
-                        field("Pairing code", prompt: "ABCD-EFGH", value: $code)
-                            .textInputAutocapitalization(.characters).accessibilityIdentifier("pair-code")
+                        field("Node address", prompt: "node.example.net:7787", value: $host, id: "pair-address")
+                            .keyboardType(.URL)
+                        field("Pairing code", prompt: "ABCD-EFGH", value: $code, id: "pair-code")
+                            .textInputAutocapitalization(.characters)
                     } else {
                         HStack(alignment: .bottom) {
-                            field("Pairing link", prompt: "agent://pair…", value: $link)
-                                .keyboardType(.URL).accessibilityIdentifier("pair-link")
+                            field("Pairing link", prompt: "agent://pair…", value: $link, id: "pair-link")
+                                .keyboardType(.URL)
                             PasteButton(payloadType: String.self) { values in
                                 link = values.first ?? ""
                                 model.error = nil
@@ -304,10 +304,11 @@ struct PairView: View {
         }
     }
 
-    private func field(_ label: String, prompt: String, value: Binding<String>) -> some View {
+    private func field(_ label: String, prompt: String, value: Binding<String>, id: String) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             Text(label).font(.subheadline.weight(.semibold)).accessibilityHidden(true)
             TextField(label, text: value, prompt: Text(prompt).foregroundStyle(palette.muted))
+                .accessibilityIdentifier(id)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .padding(14).frame(minHeight: 52)
                 .background(palette.surface, in: RoundedRectangle(cornerRadius: 14))
