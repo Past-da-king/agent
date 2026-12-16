@@ -117,7 +117,7 @@ final class NodeClient {
         return fingerprint
     }
 
-    static func pair(_ offer: PairOffer, checkedFingerprint: String? = nil, progress: (String) -> Void) async throws -> Link {
+    static func pairMesh(_ offer: PairOffer, checkedFingerprint: String? = nil, progress: (String) -> Void) async throws -> [Link] {
         guard let fingerprint = offer.fingerprint ?? checkedFingerprint else { throw WireError.invalidOffer }
         var failures: [String] = []
         guard offer.addresses.allSatisfy({ ServerHint.matches($0, pin: fingerprint) }) else {
@@ -132,7 +132,9 @@ final class NodeClient {
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: [
-                "code": offer.code, "device": facts(), "wantRoles": ["screen"]
+                "code": offer.code,
+                "device": facts(),
+                "wantRoles": ["screen", "hands"]
             ])
             let (data, response): (Data, URLResponse)
             do { (data, response) = try await client.data(for: request) }
@@ -151,16 +153,51 @@ final class NodeClient {
             guard let reply = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let pass = reply["pass"] as? String, !pass.isEmpty else { throw WireError.invalidResponse }
             let node = reply["node"] as? [String: Any]
-            return Link(address: address, fingerprint: fingerprint, pass: pass, name: node?["name"] as? String ?? "Agent node", deviceID: reply["deviceId"] as? String, alternatives: offer.addresses.filter { $0 != address })
+            let answered = Link(
+                id: node?["id"] as? String,
+                address: address,
+                fingerprint: fingerprint,
+                pass: pass,
+                name: node?["name"] as? String ?? "Agent node",
+                deviceID: reply["deviceId"] as? String,
+                alternatives: offer.addresses.filter { $0 != address }
+            )
+            return PairedNode.fromMeshReply(reply, answered: answered)
         }
         throw WireError.rejected(failures.joined(separator: "\n") + "\nAllow Local Network in Settings and use the same Wi-Fi as the computer. Tailnet addresses require Tailscale.")
     }
 
+    static func pair(_ offer: PairOffer, checkedFingerprint: String? = nil, progress: (String) -> Void) async throws -> Link {
+        let brains = try await pairMesh(offer, checkedFingerprint: checkedFingerprint, progress: progress)
+        guard let first = brains.first else { throw WireError.invalidResponse }
+        return first
+    }
+
     private static func facts() -> [String: Any] {
         let screen = UIScreen.main.bounds
-        return ["name": "iPhone", "kind": "phone", "platform": "ios", "appVersion": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.1",
-                "screen": ["width": Int(screen.width), "height": Int(screen.height)],
-                "canOpenLinks": false, "canReceiveFiles": true, "canShowMedia": true, "fingerprint": "", "urls": [String]()]
+        return [
+            "name": "iPhone",
+            "kind": "phone",
+            "platform": "ios",
+            "appVersion": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2.0",
+            "screen": ["width": Int(screen.width), "height": Int(screen.height)],
+            "canOpenLinks": true,
+            "canReceiveFiles": true,
+            "canShowMedia": true,
+            "fingerprint": "",
+            "urls": [String]()
+        ]
+    }
+
+    private static func advertisedTools() -> [[String: Any]] {
+        let receiveFile: [String: Any] = [
+            "name": "receive_file",
+            "group": "files",
+            "description": "Receive a file in ordered chunks.",
+            "readOnly": false,
+            "params": ["type": "object", "properties": [String: Any]()]
+        ]
+        return [receiveFile] + AgentBrowser.toolManifest
     }
 
     func attachment(_ path: String, on link: Link) async throws -> Data {
@@ -187,7 +224,7 @@ final class NodeClient {
         self.socket = socket
         socket.resume()
         Task { await receive(socket) }
-        try await send(["type": "hello", "device": Self.facts(), "tools": [["name": "receive_file", "group": "files", "description": "Receive a file in ordered chunks."]]], on: socket)
+        try await send(["type": "hello", "device": Self.facts(), "tools": Self.advertisedTools()], on: socket)
     }
 
     private func send(_ frame: [String: Any], on task: URLSessionWebSocketTask) async throws {
@@ -258,20 +295,45 @@ final class NodeClient {
 
 extension NodeClient {
     func upload(_ take: VoiceTake) async throws {
-        func checked(_ method: String, _ body: [String: Any]) async throws -> Int {
+        func checked(_ method: String, _ body: [String: Any]) async throws -> (received: Int, done: Bool) {
             guard let reply = try await call(method, [body]) as? [String: Any],
-                  reply["ok"] as? Bool == true, let count = reply["received"] as? Int,
+                  reply["ok"] as? Bool == true else {
+                let reason = (try? JSONSerialization.data(withJSONObject: body)) != nil
+                    ? "The node could not confirm the recording. Your audio is still here. Try sending again."
+                    : "The node could not confirm the recording."
+                throw WireError.rejected(reason)
+            }
+            if reply["state"] as? String == "done" {
+                return (take.pcm.count, true)
+            }
+            guard let count = (reply["received"] as? NSNumber)?.intValue,
                   (0...take.pcm.count).contains(count) else {
                 throw WireError.rejected("The node could not confirm the recording. Your audio is still here. Try sending again.")
             }
-            return count
+            return (count, false)
         }
-        var offset = try await checked("voice.takeStart", take.start)
+
+        let startReply = try await checked("voice.takeStart", take.start)
+        if startReply.done { return }
+        var offset = startReply.received
+        var retries = 0
         while offset < take.pcm.count {
-            let next = try await checked("voice.takeChunk", take.chunk(at: offset))
-            guard next > offset else { throw WireError.invalidResponse }
-            offset = next
+            do {
+                let next = try await checked("voice.takeChunk", take.chunk(at: offset))
+                if next.done { return }
+                guard next.received > offset else { throw WireError.invalidResponse }
+                offset = next.received
+                retries = 0
+            } catch {
+                retries += 1
+                if retries >= 3 || !open { throw error }
+                try? await Task.sleep(for: .milliseconds(350 * retries))
+                let resync = try await checked("voice.takeStart", take.start)
+                if resync.done { return }
+                offset = resync.received
+            }
         }
-        guard try await checked("voice.takeEnd", take.finish) == take.pcm.count else { throw WireError.invalidResponse }
+        let endReply = try await checked("voice.takeEnd", take.finish)
+        guard endReply.done || endReply.received == take.pcm.count else { throw WireError.invalidResponse }
     }
 }

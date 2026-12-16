@@ -68,6 +68,24 @@ for theme in light dark; do
     xcrun simctl io "$simulator" screenshot "artifacts/$capture"
     test -s "artifacts/$capture"
   done
+  for b6 in home chat connections-collapsed connections-expanded vault browser call share-multi; do
+    args=(--ui-fixture --build6)
+    case "$b6" in
+      home) args+=(--preview-home-b6 --area-home) ;;
+      chat) args+=(--preview-chat-b6) ;;
+      connections-collapsed) args+=(--preview-connections-b6 --area-connections) ;;
+      connections-expanded) args+=(--preview-connections-b6 --area-connections --preview-connections-expanded) ;;
+      vault) args+=(--preview-vault-b6 --area-vault) ;;
+      browser) args+=(--preview-home-b6 --area-home --preview-browser-b6) ;;
+      call) args+=(--preview-home-b6 --area-home --preview-call-b6) ;;
+      share-multi) args+=(--preview-chat-b6 --preview-share-multi) ;;
+    esac
+    xcrun simctl launch --terminate-running-process "$simulator" com.past9.agent.ios "${args[@]}"
+    sleep 4
+    capture="build6-iPhone${PHONE:-15}-$theme-$b6.png"
+    xcrun simctl io "$simulator" screenshot "artifacts/$capture"
+    test -s "artifacts/$capture"
+  done
   for area in home chats task connections more approvals helpers project goal memory people devices profiles accounts learned trigger workers wakes live miniapp files recordings settings search profile voice notifications automation models history browser connect vault; do
     xcrun simctl launch --terminate-running-process "$simulator" com.past9.agent.ios --ui-fixture --preview-review "--area-$area"
     sleep 3

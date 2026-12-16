@@ -23,11 +23,39 @@ final class ChatModel: ObservableObject {
     @Published var openComposer = false
     @Published var revision = 0
     @Published private(set) var helperSnapshot: Fields?
-    func updateHelpers(_ snapshot: Fields) {
-        guard snapshot["cards"] is [Fields] else { return }
-        if let latest = helperSnapshot?["seq"] as? Int, let incoming = snapshot["seq"] as? Int, incoming <= latest { return }
-        helperSnapshot = snapshot
+    @Published private(set) var liveHelpers: [Fields] = []
+    @Published private(set) var liveProjects: [Fields] = []
+    private var lastHelperSeq: Int?
+
+    let browser = AgentBrowser()
+
+    var runningCount: Int {
+        guard online || fixture else { return 0 }
+        return HelperGroup.totalRunning(liveHelpers, projects: liveProjects)
     }
+
+    var activeHelperGroups: [HelperGroup] {
+        guard online || fixture else { return [] }
+        return HelperGroup.activeGroups(liveHelpers, projects: liveProjects)
+    }
+
+    func updateHelpers(_ snapshot: Fields, fromPush: Bool = false) {
+        guard let cards = snapshot["cards"] as? [Fields] else { return }
+        if fromPush, let latest = lastHelperSeq, let incoming = (snapshot["seq"] as? NSNumber)?.intValue {
+            // Drop only stale push frames within the same epoch; accept lower seq if server restarted.
+            if incoming <= latest && (latest - incoming) < 100 { return }
+        }
+        if let incoming = (snapshot["seq"] as? NSNumber)?.intValue {
+            lastHelperSeq = incoming
+        }
+        helperSnapshot = snapshot
+        liveHelpers = cards
+    }
+
+    func updateProjects(_ projects: [Fields]) {
+        liveProjects = projects
+    }
+
     @Published var threadRevision = 0
     @Published var draft = ""
     @Published private(set) var recording = false
@@ -36,6 +64,7 @@ final class ChatModel: ObservableObject {
     @Published var wakes: [Wake] = []
     @Published var received = Inbox.files
     private var schedule: Task<Void, Never>?
+
     func request(_ name: String, _ args: [Any]) async throws -> Any {
         #if DEBUG
         if fixture, name == "media.fetch", let ask = args.first as? [String: Any],
@@ -170,9 +199,9 @@ final class ChatModel: ObservableObject {
 
     @Published var agentName = UserDefaults.standard.string(forKey: "assistantName") ?? "Agent"
     func meter() -> (Double, Int) {
-        guard let recorder else { return (0,0) }
+        guard let recorder else { return (0, 0) }
         recorder.updateMeters()
-        return (min(1, pow(10, Double(recorder.averagePower(forChannel: 0))/35)), Int(recorder.currentTime))
+        return (min(1, pow(10, Double(recorder.averagePower(forChannel: 0)) / 35)), Int(recorder.currentTime))
     }
     private var recorder: AVAudioRecorder?
     private var client: NodeClient?
@@ -190,8 +219,8 @@ final class ChatModel: ObservableObject {
     init() {
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
-        if fixture && args.contains("--build5") {
-            agentName = "Iris"
+        if fixture && (args.contains("--build5") || args.contains("--build6")) {
+            agentName = args.contains("--build6") ? "Hina" : "Iris"
             Look.store.set("forest", forKey: "accent")
             Look.store.set("ghost", forKey: "mascot")
             let server = Link(address: URL(string: "https://server.example")!, fingerprint: "server-fixture", pass: "", name: "impetix")
@@ -242,37 +271,77 @@ final class ChatModel: ObservableObject {
             appendToDraft(sharedText)
             imported = true
         }
-        if let data = payload.inlineData, let name = payload.inlineName {
-            do {
-                let staged = try AttachmentStore.stage(data, name: name)
-                attach(staged)
-                imported = true
-            } catch { self.error = error.localizedDescription }
-        } else if payload.usesPasteboard {
-            if let mime = payload.pasteMime, mime.hasPrefix("image/"), let image = UIPasteboard.general.image {
-                attach(image)
-                imported = true
-            } else if let mime = payload.pasteMime,
-                      let typeID = UTType(mimeType: mime)?.identifier,
-                      let data = UIPasteboard.general.data(forPasteboardType: typeID),
-                      !data.isEmpty {
+        if !payload.inlineFiles.isEmpty {
+            for item in payload.inlineFiles {
                 do {
-                    let staged = try AttachmentStore.stage(data, name: payload.pasteName ?? "SharedFile")
-                    attach(staged)
-                    imported = true
-                } catch { self.error = error.localizedDescription }
-            } else if let image = UIPasteboard.general.image {
-                attach(image)
-                imported = true
-            } else if let data = UIPasteboard.general.data(forPasteboardType: UTType.data.identifier), !data.isEmpty {
-                do {
-                    let staged = try AttachmentStore.stage(data, name: payload.pasteName ?? "SharedFile")
+                    let staged = try AttachmentStore.stage(item.data, name: item.name)
                     attach(staged)
                     imported = true
                 } catch { self.error = error.localizedDescription }
             }
+        } else if !payload.pasteFiles.isEmpty {
+            let pbItems = UIPasteboard.general.items
+            if pbItems.count >= payload.pasteFiles.count && payload.pasteFiles.count > 1 {
+                for (index, meta) in payload.pasteFiles.enumerated() {
+                    let dict = pbItems[index]
+                    if let data = extractPasteboardBytes(from: dict, mime: meta.mime), !data.isEmpty {
+                        do {
+                            let staged = try AttachmentStore.stage(data, name: meta.name)
+                            attach(staged)
+                            imported = true
+                        } catch { self.error = error.localizedDescription }
+                    }
+                }
+            } else {
+                // Single-item pasteboard or fallback if iOS collapsed items.
+                for (index, meta) in payload.pasteFiles.enumerated() {
+                    if index < pbItems.count, let data = extractPasteboardBytes(from: pbItems[index], mime: meta.mime), !data.isEmpty {
+                        do {
+                            let staged = try AttachmentStore.stage(data, name: meta.name)
+                            attach(staged)
+                            imported = true
+                            continue
+                        } catch { self.error = error.localizedDescription }
+                    }
+                    if index == 0 {
+                        if meta.mime.hasPrefix("image/"), let image = UIPasteboard.general.image {
+                            attach(image)
+                            imported = true
+                        } else if let typeID = UTType(mimeType: meta.mime)?.identifier,
+                                  let data = UIPasteboard.general.data(forPasteboardType: typeID), !data.isEmpty {
+                            do {
+                                let staged = try AttachmentStore.stage(data, name: meta.name)
+                                attach(staged)
+                                imported = true
+                            } catch { self.error = error.localizedDescription }
+                        } else if let image = UIPasteboard.general.image {
+                            attach(image)
+                            imported = true
+                        } else if let data = UIPasteboard.general.data(forPasteboardType: UTType.data.identifier), !data.isEmpty {
+                            do {
+                                let staged = try AttachmentStore.stage(data, name: meta.name)
+                                attach(staged)
+                                imported = true
+                            } catch { self.error = error.localizedDescription }
+                        }
+                    }
+                }
+            }
         }
         if imported { openComposer = true }
+    }
+
+    private func extractPasteboardBytes(from dict: [String: Any], mime: String) -> Data? {
+        if let typeID = UTType(mimeType: mime)?.identifier, let value = dict[typeID] {
+            if let data = value as? Data { return data }
+            if let image = value as? UIImage { return image.jpegData(compressionQuality: 0.9) ?? image.pngData() }
+        }
+        if let data = dict[UTType.data.identifier] as? Data { return data }
+        for (_, value) in dict {
+            if let data = value as? Data, !data.isEmpty { return data }
+            if let image = value as? UIImage, let jpeg = image.jpegData(compressionQuality: 0.9) { return jpeg }
+        }
+        return nil
     }
 
     func receiveFileURL(_ url: URL) {
@@ -341,27 +410,92 @@ final class ChatModel: ObservableObject {
     }
 
     func start() async {
-        if fixture { agentName = "Iris" }
+        let args = ProcessInfo.processInfo.arguments
+        if fixture { agentName = args.contains("--build6") ? "Hina" : "Iris" }
         #if DEBUG
-        if fixture && ProcessInfo.processInfo.arguments.contains("--build5") {
+        if fixture && args.contains("--build6") {
+            Look.store.set("forest", forKey: "accent")
+            Look.store.set("ghost", forKey: "mascot")
+            let server = Link(address: URL(string: "https://server.example")!, fingerprint: "server-fixture", pass: "", name: "impetix", priority: 0)
+            let pc = Link(address: URL(string: "https://pc.example")!, fingerprint: "pc-fixture", pass: "", name: "DESKTOP-MSHPVRG", priority: 1)
+            link = server
+            answerOrder = [server, pc]
+            connection = args.contains("--offline") ? .offline : .online
+            let fixtureProjects: [Fields] = [
+                ["id": "p", "name": "Studio launch", "description": "The first collection", "icon": ["glyph": "palette", "color": "violet"], "chats": ["pc123"]],
+                ["id": "s", "name": "Summer trip", "description": "Travel plans", "icon": ["glyph": "✈️", "color": "ocean"], "chats": ["pc456"]]
+            ]
+            let fixtureHelpers: [Fields] = [
+                ["id": "a", "label": "Venue research", "state": "working", "parentChat": "pc123", "line": "Comparing venue availability"],
+                ["id": "b", "label": "Studio planner", "state": "working", "parentChat": "pc123", "steps": [["text": "Checking the speaker schedule"]]],
+                ["id": "c", "label": "Travel assistant", "state": "working", "parentChat": "pc456", "line": "Looking for direct flights"]
+            ]
+            updateProjects(fixtureProjects)
+            updateHelpers(["seq": 10, "cards": fixtureHelpers])
+            rows = [
+                ChatRow(id: "approval-1", kind: "approval", text: "Send the launch deck to the team?", createdAt: 1,
+                        meta: #"{"details":"Share a read-only PDF link in #launch on Slack."}"#),
+                ChatRow(id: "intro", kind: "agent", text: "Everything is synced with impetix. Two helpers are finishing up on Studio launch.", createdAt: 2),
+                ChatRow(id: "voice-ready", kind: "user", text: "Can you walk me through the updates?", createdAt: 3,
+                        meta: #"{"voice":{"file":"take-example.wav"},"dictation":{"pending":false}}"#),
+                ChatRow(id: "reply", kind: "voice_note", text: "We moved the design review to 10am.", createdAt: 4,
+                        meta: #"{"file":"reply.wav"}"#)
+            ]
+            if args.contains("--preview-share-multi") {
+                let pdf1 = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 300, height: 400)).pdfData { ctx in
+                    ctx.beginPage()
+                    ("First brief" as NSString).draw(at: CGPoint(x: 20, y: 20), withAttributes: nil)
+                }
+                let pdf2 = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 300, height: 400)).pdfData { ctx in
+                    ctx.beginPage()
+                    ("Second brief" as NSString).draw(at: CGPoint(x: 20, y: 20), withAttributes: nil)
+                }
+                let payload = SharePayload(
+                    note: "Compare both PDFs",
+                    inlineFiles: [
+                        .init(name: "Brief-1.pdf", mime: "application/pdf", data: pdf1),
+                        .init(name: "Brief-2.pdf", mime: "application/pdf", data: pdf2)
+                    ]
+                )
+                if let url = payload.shareURL { handleIncomingURL(url) }
+            }
+            if args.contains("--preview-browser-b6") {
+                browser.pageTitle = "Agent Browser"
+                browser.urlString = "https://example.com"
+                browser.handoffReason = "Sign in to continue, then tap Done."
+                browser.presented = true
+            }
+            return
+        }
+        if fixture && args.contains("--build5") {
             Look.store.set("forest", forKey: "accent")
             Look.store.set("ghost", forKey: "mascot")
             let server = Link(address: URL(string: "https://server.example")!, fingerprint: "server-fixture", pass: "", name: "impetix")
             let pc = Link(address: URL(string: "https://pc.example")!, fingerprint: "pc-fixture", pass: "", name: "DESKTOP-MSHPVRG")
-            let switching = ProcessInfo.processInfo.arguments.contains("--preview-switch")
+            let switching = args.contains("--preview-switch")
             link = switching ? pc : server
             answerOrder = switching ? [pc] : [server, pc]
-            connection = switching || ProcessInfo.processInfo.arguments.contains("--offline") ? .offline : .online
-            let args = ProcessInfo.processInfo.arguments
+            connection = switching || args.contains("--offline") ? .offline : .online
+            let fixtureProjects: [Fields] = [
+                ["id": "p", "name": "Studio launch", "description": "The first collection", "icon": ["glyph": "palette", "color": "violet"], "chats": ["pc123"]],
+                ["id": "s", "name": "Summer trip", "description": "Travel plans", "icon": ["glyph": "✈️", "color": "ocean"], "chats": ["pc456"]]
+            ]
+            let fixtureHelpers: [Fields] = [
+                ["id": "a", "label": "Venue research", "state": "working", "parentChat": "pc123", "line": "Comparing venue availability"],
+                ["id": "b", "label": "Studio planner", "state": "working", "parentChat": "pc123", "steps": [["text": "Checking the speaker schedule"]]],
+                ["id": "c", "label": "Travel assistant", "state": "working", "parentChat": "pc456", "line": "Looking for direct flights"]
+            ]
+            updateProjects(fixtureProjects)
+            updateHelpers(["seq": 5, "cards": fixtureHelpers])
             if let program = ProofCards.programs.first(where: { args.contains("--preview-" + $0.key) })?.value {
-                rows = [ChatRow(id:"proof", kind:"agent", text:"```openui-lang\n" + program + "\n```", createdAt:1)]
+                rows = [ChatRow(id: "proof", kind: "agent", text: "```openui-lang\n" + program + "\n```", createdAt: 1)]
                 return
             }
-            if args.contains("--clipboard-fixture") { UIPasteboard.general.image = UIImage(named:"AgentMark") }
+            if args.contains("--clipboard-fixture") { UIPasteboard.general.image = UIImage(named: "AgentMark") }
             if args.contains("--preview-share") {
-                let pdf = UIGraphicsPDFRenderer(bounds:CGRect(x:0,y:0,width:400,height:600)).pdfData { context in
+                let pdf = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 400, height: 600)).pdfData { context in
                     context.beginPage()
-                    ("Shared brief" as NSString).draw(at:CGPoint(x:24,y:24),withAttributes:nil)
+                    ("Shared brief" as NSString).draw(at: CGPoint(x: 24, y: 24), withAttributes: nil)
                 }
                 let payload = SharePayload(
                     text: "Studio launch venue notes",
@@ -379,13 +513,13 @@ final class ChatModel: ObservableObject {
                 return
             }
             if args.contains("--preview-attachments") {
-                if let bytes = UIImage(named:"AgentMark")?.pngData(), let image = try? AttachmentStore.stage(bytes,name:"Agent.png") {
-                    let pdf = UIGraphicsPDFRenderer(bounds:CGRect(x:0,y:0,width:400,height:600)).pdfData { context in
+                if let bytes = UIImage(named: "AgentMark")?.pngData(), let image = try? AttachmentStore.stage(bytes, name: "Agent.png") {
+                    let pdf = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 400, height: 600)).pdfData { context in
                         context.beginPage()
-                        ("Studio brief" as NSString).draw(at:CGPoint(x:24,y:24),withAttributes:nil)
+                        ("Studio brief" as NSString).draw(at: CGPoint(x: 24, y: 24), withAttributes: nil)
                     }
                     attach(image)
-                    if let file = try? AttachmentStore.stage(pdf,name:"Studio brief.pdf") { attach(file) }
+                    if let file = try? AttachmentStore.stage(pdf, name: "Studio brief.pdf") { attach(file) }
                     draft = "Please check the brief and artwork."
                     await send()
                 }
@@ -402,7 +536,7 @@ final class ChatModel: ObservableObject {
             ]
             return
         }
-        if fixture && ProcessInfo.processInfo.arguments.contains("--preview-media") {
+        if fixture && args.contains("--preview-media") {
             link = Link(address: URL(string: "https://node.example")!, fingerprint: "", pass: "", name: "MacBook Air")
             connection = .online
             let token = String(repeating: "a", count: 32)
@@ -414,20 +548,20 @@ final class ChatModel: ObservableObject {
             if let data = UIImage(named: "AgentMark")?.pngData() {
                 let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
                 do {
-                    let result = try await Inbox.shared.receive(["name":"Agent.png", "size":data.count, "total":1,
-                        "transferId":"sample-icon", "index":0, "sha256":hash, "dataBase64":data.base64EncodedString()])
+                    let result = try await Inbox.shared.receive(["name": "Agent.png", "size": data.count, "total": 1,
+                        "transferId": "sample-icon", "index": 0, "sha256": hash, "dataBase64": data.base64EncodedString()])
                     if result["status"] as? String == "received" { received = Inbox.files }
                 } catch { self.error = error.localizedDescription }
             }
             return
         }
         #endif
-        if fixture && ProcessInfo.processInfo.arguments.contains("--preview-empty") {
+        if fixture && args.contains("--preview-empty") {
             link = Link(address: URL(string: "https://node.example")!, fingerprint: "", pass: "", name: "MacBook Air")
             connection = .online
             return
         }
-        if fixture, ProcessInfo.processInfo.arguments.contains("--preview-review") {
+        if fixture, args.contains("--preview-review") {
             link = Link(address: URL(string: "https://node.example")!, fingerprint: "", pass: "", name: "Demo node")
             connection = .online
             rows = [
@@ -438,7 +572,7 @@ final class ChatModel: ObservableObject {
             ]
             return
         }
-        if fixture, ProcessInfo.processInfo.arguments.contains("--preview-chart") {
+        if fixture, args.contains("--preview-chart") {
             link = Link(address: URL(string: "https://node.example")!, fingerprint: "", pass: "", name: "Demo node")
             connection = .online
             rows = [ChatRow(id: "chart", kind: "agent", text: """
@@ -451,15 +585,16 @@ final class ChatModel: ObservableObject {
             """, createdAt: 1)]
             return
         }
-        if fixture, ProcessInfo.processInfo.arguments.contains("--preview-chat"), let offer = try? PairOffer(address: "node.example", code: "ABCD2345") {
+        if fixture, args.contains("--preview-chat"), let offer = try? PairOffer(address: "node.example", code: "ABCD2345") {
             await pair(offer, checkedFingerprint: nil)
             await send("Check the link")
             return
         }
         guard !fixture, link == nil, let saved = LinkStore.load(), !saved.isEmpty else { return }
-        applyPhoneDefaults(saved)
-        answerOrder = saved
-        link = saved.first
+        let ordered = PairedNode.sortedForAnswerOrder(saved)
+        applyPhoneDefaults(ordered)
+        answerOrder = ordered
+        link = ordered.first
         consumeDraft()
         consumeShared()
         await connect()
@@ -478,8 +613,26 @@ final class ChatModel: ObservableObject {
                 return
             }
             defer { pairingStatus = nil }
-            let paired = try await NodeClient.pair(offer, checkedFingerprint: checkedFingerprint) { self.pairingStatus = $0 }
-            try await prefer(paired)
+            let pairedBrains = try await NodeClient.pairMesh(offer, checkedFingerprint: checkedFingerprint) { self.pairingStatus = $0 }
+            guard let primary = pairedBrains.first else { throw WireError.invalidResponse }
+            // Merge all mesh brains (e.g. impetix + PC) in priority order so no second pairing is ever needed.
+            var merged = pairedBrains
+            for existing in answerOrder where !merged.contains(where: { $0.fingerprint == existing.fingerprint }) {
+                merged.append(existing)
+            }
+            merged = PairedNode.sortedForAnswerOrder(merged)
+            try LinkStore.save(merged)
+            applyPhoneDefaults(merged)
+            answerOrder = merged
+            reconnect?.cancel()
+            client?.close()
+            client = nil
+            connection = .connecting
+            generation += 1
+            connecting = false
+            snapshotInProgress = false
+            activate(merged.first ?? primary)
+            await connect()
         } catch { self.error = error.localizedDescription }
     }
 
@@ -510,6 +663,10 @@ final class ChatModel: ObservableObject {
         if link?.fingerprint != next.fingerprint {
             rows = []
             wakes = []
+            liveHelpers = []
+            liveProjects = []
+            helperSnapshot = nil
+            lastHelperSeq = nil
             library.stop()
             vaultRef = nil
             draft = ""
@@ -548,7 +705,9 @@ final class ChatModel: ObservableObject {
             }
             do {
                 try await refresh(client)
+                await syncLiveState(client)
                 if let snapshot = try? await client.call("wakeups.list", []) as? [String: Any], self.client === client { applyWakes(snapshot) }
+                await syncMeshBrains(client)
                 return
             } catch {
                 guard self.client === client else { return }
@@ -602,10 +761,40 @@ final class ChatModel: ObservableObject {
         }
     }
 
+    private func syncLiveState(_ node: NodeClient) async {
+        if let snap = try? await node.call("helpers.cards", []) as? Fields, client === node {
+            updateHelpers(snap, fromPush: false)
+        }
+        if let projects = try? await node.call("data.list", ["project"]) as? [Fields], client === node {
+            updateProjects(projects)
+        }
+    }
+
+    private func syncMeshBrains(_ node: NodeClient) async {
+        guard !fixture, client === node else { return }
+        guard let raw = try? await node.call("devices.list", []), client === node else { return }
+        let entries = (raw as? [Fields]) ?? ((raw as? Fields)?["devices"] as? [Fields]) ?? []
+        guard !entries.isEmpty else { return }
+        let merged = PairedNode.mergeMeshDevices(entries, current: answerOrder)
+        guard !merged.isEmpty else { return }
+        if merged != answerOrder {
+            answerOrder = merged
+            applyPhoneDefaults(merged)
+            try? LinkStore.save(merged)
+        }
+        // Automatically hand over from PC to impetix server if impetix is discovered and we are idle.
+        if let best = merged.first, best.fingerprint != link?.fingerprint,
+           best.isImpetix, !hasDraft, !recording, !thinking, !busy {
+            Task { @MainActor in
+                try? await self.prefer(best)
+            }
+        }
+    }
+
     private func attempt(_ link: Link) async -> Bool {
         let node = NodeClient(link: link)
         client = node
-        helperSnapshot = nil
+        lastHelperSeq = nil
         node.onEvent = { [weak self, weak node] name, payload in
             guard let self, self.client === node, self.link?.fingerprint == link.fingerprint else { return }
             self.handle(name, payload)
@@ -631,6 +820,7 @@ final class ChatModel: ObservableObject {
             do { try await refresh(node) }
             catch { if client === node && node.open { self.error = "Chat history could not be refreshed." } }
             guard client === node, node.open else { return false }
+            await syncLiveState(node)
             if let snapshot = try? await node.call("wakeups.list", []) as? [String: Any], client === node { applyWakes(snapshot) }
             Task {
                 if let settings = try? await node.call("settings.get", []) as? [String: Any],
@@ -639,6 +829,7 @@ final class ChatModel: ObservableObject {
                     agentName = name
                     UserDefaults.standard.set(name, forKey: "assistantName")
                 }
+                await syncMeshBrains(node)
             }
             await registerPush()
             return online && node.open && client === node
@@ -677,19 +868,48 @@ final class ChatModel: ObservableObject {
         return try? JSONDecoder().decode(ChatRow.self, from: data)
     }
 
+    private static let workspaceEntities: Set<String> = [
+        "task", "goal", "project", "memory", "trigger", "device", "profile", "account", "miniapp", "learned"
+    ]
+
     private func handle(_ name: String, _ payload: [String: Any]) {
         if !connecting && client?.open == true && connection != .online { connection.receivedReply(current: true) }
-        if name.hasSuffix("helpers.cards") { updateHelpers(payload); return }
-        if name.hasSuffix("apps.changed") || name.hasSuffix("profiles.changed") || (name.hasSuffix("data.changed") && payload["entity"] as? String != "chat_item") { revision += 1 }
+        if name.hasSuffix("helpers.cards") { updateHelpers(payload, fromPush: true); return }
+        if name.hasSuffix("apps.changed") || name.hasSuffix("profiles.changed") {
+            revision += 1
+        } else if name.hasSuffix("data.changed"), let entity = payload["entity"] as? String,
+                  Self.workspaceEntities.contains(entity) {
+            if entity == "project", let node = client {
+                Task {
+                    if let projects = try? await node.call("data.list", ["project"]) as? [Fields], self.client === node {
+                        self.updateProjects(projects)
+                    }
+                }
+            }
+            revision += 1
+        }
         if name == "wakeups.changed" { applyWakes(payload) }
-        if name == "device.command", payload["kind"] as? String == "tool", payload["tool"] as? String == "receive_file",
-           let id = payload["id"] as? String, let args = payload["args"] as? [String: Any], let client {
-            Task {
-                do {
-                    let result = try await Inbox.shared.receive(args)
-                    if result["status"] as? String == "received" { received = Inbox.files }
-                    _ = try? await client.call("device.result", [id, true, result])
-                } catch { _ = try? await client.call("device.result", [id, false, error.localizedDescription]) }
+        if name == "device.command", payload["kind"] as? String == "tool",
+           let tool = payload["tool"] as? String,
+           let id = payload["id"] as? String, let client {
+            let args = payload["args"] as? [String: Any] ?? [:]
+            if tool == "receive_file" {
+                Task {
+                    do {
+                        let result = try await Inbox.shared.receive(args)
+                        if result["status"] as? String == "received" { received = Inbox.files }
+                        _ = try? await client.call("device.result", [id, true, result])
+                    } catch { _ = try? await client.call("device.result", [id, false, error.localizedDescription]) }
+                }
+            } else if tool.hasPrefix("browser_") {
+                Task {
+                    do {
+                        let result = try await self.browser.execute(tool: tool, args: args, model: self)
+                        _ = try? await client.call("device.result", [id, true, result])
+                    } catch {
+                        _ = try? await client.call("device.result", [id, false, error.localizedDescription])
+                    }
+                }
             }
         }
         if name == "agent:evt:data.changed" {
@@ -733,8 +953,8 @@ final class ChatModel: ObservableObject {
             defer { busy = false }
             do {
                 let attachments = try await upload(documents, to: nil)
-                let meta = try JSONSerialization.data(withJSONObject: ["attachments":attachments])
-                rows.append(ChatRow(id: UUID().uuidString, kind:"user", text:words, createdAt: 8, meta:String(decoding:meta,as:UTF8.self)))
+                let meta = try JSONSerialization.data(withJSONObject: ["attachments": attachments])
+                rows.append(ChatRow(id: UUID().uuidString, kind: "user", text: words, createdAt: 8, meta: String(decoding: meta, as: UTF8.self)))
                 draft = ""
                 files = []
             } catch { self.error = error.localizedDescription }
@@ -791,7 +1011,9 @@ final class ChatModel: ObservableObject {
                 guard self.client === client, online else { throw WireError.disconnected }
                 if let link {
                     let cached = cacheURL(.note("take-" + take.id + ".wav"), link: link)
-                    try? FileManager.default.linkItem(at: clip, to: cached)
+                    if !FileManager.default.fileExists(atPath: cached.path) {
+                        try? FileManager.default.copyItem(at: clip, to: cached)
+                    }
                 }
                 body["text"] = take.caption
                 body["dictation"] = take.dictation
@@ -847,7 +1069,6 @@ final class ChatModel: ObservableObject {
                 return false
             }
         }
-        // A successful RPC can arrive before data.changed. Never overwrite another device's decision.
         if let index = rows.firstIndex(where: { $0.id == row.id }) {
             let current = rows[index]
             if current.isPendingQuestion || current.isPendingApproval {
@@ -867,14 +1088,15 @@ final class ChatModel: ObservableObject {
     func toggleRecording() async {
         if recording {
             recorder?.stop()
-            if let audio { caption.begin(audio) }
             recording = false
             recorder = nil
-            try? AVAudioSession.sharedInstance().setActive(false)
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            if let audio { caption.begin(audio) }
             return
         }
         guard !busy, audio == nil else { return }
         busy = true
+        error = nil
         defer { busy = false }
         guard await AVAudioApplication.requestRecordPermission() else {
             error = "Allow microphone access in Settings to record a voice note."
@@ -884,21 +1106,45 @@ final class ChatModel: ObservableObject {
         do {
             let url = try AudioLibrary.newClip()
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.record, mode: .default)
+            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
             try session.setActive(true)
             let recorder = try AVAudioRecorder(url: url, settings: [
-                AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1,
-                AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false
+                AVFormatIDKey: kAudioFormatLinearPCM,
+                AVSampleRateKey: 16_000,
+                AVNumberOfChannelsKey: 1,
+                AVLinearPCMBitDepthKey: 16,
+                AVLinearPCMIsFloatKey: false,
+                AVLinearPCMIsBigEndianKey: false
             ])
             recorder.isMeteringEnabled = true
+            recorder.prepareToRecord()
             guard recorder.record() else { throw WireError.rejected("The microphone could not start.") }
             self.recorder = recorder
             audio = url
             recording = true
         } catch {
-            try? AVAudioSession.sharedInstance().setActive(false)
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             self.error = error.localizedDescription
         }
+    }
+
+    func cancelRecording() {
+        recorder?.stop()
+        recorder = nil
+        recording = false
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if let clip = audio {
+            try? FileManager.default.removeItem(at: clip)
+        }
+        discardAudio()
+    }
+
+    func sendRecordingNow() async {
+        if recording {
+            await toggleRecording()
+            try? await Task.sleep(for: .milliseconds(80))
+        }
+        await send()
     }
 
     func discardAudio() {

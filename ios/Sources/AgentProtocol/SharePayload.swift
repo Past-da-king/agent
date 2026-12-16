@@ -34,18 +34,66 @@ public struct SharedManifest: Codable, Equatable {
 }
 
 public struct SharePayload: Equatable {
-    public static let inlineLimit = 96 * 1024
+    public struct InlineFile: Equatable {
+        public let name: String
+        public let mime: String
+        public let data: Data
+
+        public init(name: String, mime: String, data: Data) {
+            self.name = SharePayload.safeFilename(name)
+            self.mime = mime.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "application/octet-stream" : mime
+            self.data = data
+        }
+    }
+
+    public struct PasteFile: Codable, Equatable {
+        public let name: String
+        public let mime: String
+
+        public init(name: String, mime: String) {
+            self.name = SharePayload.safeFilename(name)
+            self.mime = mime.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "application/octet-stream" : mime
+        }
+    }
+
+    public static let inlineLimit = 192 * 1024
 
     public let id: String?
     public let text: String?
     public let url: String?
     public let note: String?
-    public let inlineName: String?
-    public let inlineMime: String?
-    public let inlineData: Data?
-    public let usesPasteboard: Bool
-    public let pasteName: String?
-    public let pasteMime: String?
+    public let inlineFiles: [InlineFile]
+    public let pasteFiles: [PasteFile]
+
+    // Convenience accessors for single-file callers and tests.
+    public var inlineName: String? { inlineFiles.first?.name }
+    public var inlineMime: String? { inlineFiles.first?.mime }
+    public var inlineData: Data? { inlineFiles.first?.data }
+    public var usesPasteboard: Bool { !pasteFiles.isEmpty }
+    public var pasteName: String? { pasteFiles.first?.name }
+    public var pasteMime: String? { pasteFiles.first?.mime }
+
+    public init(
+        id: String? = nil,
+        text: String? = nil,
+        url: String? = nil,
+        note: String? = nil,
+        inlineFiles: [InlineFile] = [],
+        pasteFiles: [PasteFile] = []
+    ) {
+        self.id = Self.validID(id)
+        self.text = Self.clean(text)
+        self.url = Self.clean(url)
+        self.note = Self.clean(note)
+        let totalBytes = inlineFiles.reduce(0) { $0 + $1.data.count }
+        if !inlineFiles.isEmpty && totalBytes > 0 && totalBytes <= Self.inlineLimit && inlineFiles.allSatisfy({ !$0.data.isEmpty }) {
+            self.inlineFiles = inlineFiles
+            self.pasteFiles = []
+        } else {
+            self.inlineFiles = []
+            self.pasteFiles = pasteFiles
+        }
+    }
 
     public init(
         id: String? = nil,
@@ -59,22 +107,13 @@ public struct SharePayload: Equatable {
         pasteName: String? = nil,
         pasteMime: String? = nil
     ) {
-        self.id = Self.validID(id)
-        self.text = Self.clean(text)
-        self.url = Self.clean(url)
-        self.note = Self.clean(note)
-        if let inlineData, !inlineData.isEmpty, inlineData.count <= Self.inlineLimit {
-            self.inlineData = inlineData
-            self.inlineName = Self.safeFilename(inlineName ?? "SharedFile")
-            self.inlineMime = Self.clean(inlineMime) ?? "application/octet-stream"
-        } else {
-            self.inlineData = nil
-            self.inlineName = nil
-            self.inlineMime = nil
-        }
-        self.usesPasteboard = usesPasteboard
-        self.pasteName = usesPasteboard ? Self.safeFilename(pasteName ?? "SharedFile") : nil
-        self.pasteMime = usesPasteboard ? (Self.clean(pasteMime) ?? "application/octet-stream") : nil
+        let inlines: [InlineFile] = if let inlineData, !inlineData.isEmpty, inlineData.count <= Self.inlineLimit {
+            [InlineFile(name: inlineName ?? "SharedFile", mime: inlineMime ?? "application/octet-stream", data: inlineData)]
+        } else { [] }
+        let pastes: [PasteFile] = (usesPasteboard && inlines.isEmpty)
+            ? [PasteFile(name: pasteName ?? "SharedFile", mime: pasteMime ?? "application/octet-stream")]
+            : []
+        self.init(id: id, text: text, url: url, note: note, inlineFiles: inlines, pasteFiles: pastes)
     }
 
     public var combinedText: String {
@@ -82,7 +121,7 @@ public struct SharePayload: Equatable {
     }
 
     public var isEmpty: Bool {
-        id == nil && combinedText.isEmpty && inlineData == nil && !usesPasteboard
+        id == nil && combinedText.isEmpty && inlineFiles.isEmpty && pasteFiles.isEmpty
     }
 
     public var shareURL: URL? {
@@ -95,14 +134,25 @@ public struct SharePayload: Equatable {
         if let note { items.append(URLQueryItem(name: "note", value: String(note.prefix(4000)))) }
         if let text { items.append(URLQueryItem(name: "text", value: String(text.prefix(12000)))) }
         if let url { items.append(URLQueryItem(name: "url", value: String(url.prefix(4000)))) }
-        if let inlineData, let inlineName {
-            items.append(URLQueryItem(name: "name", value: inlineName))
-            if let inlineMime { items.append(URLQueryItem(name: "mime", value: inlineMime)) }
-            items.append(URLQueryItem(name: "d", value: Self.encodeBase64URL(inlineData)))
-        } else if usesPasteboard {
-            items.append(URLQueryItem(name: "paste", value: "1"))
-            if let pasteName { items.append(URLQueryItem(name: "name", value: pasteName)) }
-            if let pasteMime { items.append(URLQueryItem(name: "mime", value: pasteMime)) }
+        if inlineFiles.count == 1, let single = inlineFiles.first {
+            items.append(URLQueryItem(name: "name", value: single.name))
+            items.append(URLQueryItem(name: "mime", value: single.mime))
+            items.append(URLQueryItem(name: "d", value: Self.encodeBase64URL(single.data)))
+        } else if inlineFiles.count > 1 {
+            struct WireInline: Codable { let n, m, d: String }
+            let encoded = inlineFiles.map { WireInline(n: $0.name, m: $0.mime, d: Self.encodeBase64URL($0.data)) }
+            if let blob = try? JSONEncoder().encode(encoded) {
+                items.append(URLQueryItem(name: "inline", value: Self.encodeBase64URL(blob)))
+            }
+        } else if !pasteFiles.isEmpty {
+            items.append(URLQueryItem(name: "paste", value: String(pasteFiles.count)))
+            if let first = pasteFiles.first {
+                items.append(URLQueryItem(name: "name", value: first.name))
+                items.append(URLQueryItem(name: "mime", value: first.mime))
+            }
+            if let blob = try? JSONEncoder().encode(pasteFiles) {
+                items.append(URLQueryItem(name: "pfiles", value: Self.encodeBase64URL(blob)))
+            }
         }
         parts.queryItems = items
         return parts.url
@@ -119,27 +169,35 @@ public struct SharePayload: Equatable {
         let note = Self.clean(field("note"))
         let text = Self.clean(field("text"))
         let url = Self.clean(field("url"))
-        let paste = field("paste") == "1"
-        let name = field("name")
-        let mime = field("mime")
-        var decoded: Data?
-        if let encoded = field("d"), !encoded.isEmpty {
-            guard let raw = Self.decodeBase64URL(encoded), raw.count <= Self.inlineLimit else { return nil }
-            decoded = raw
+
+        var inlines: [InlineFile] = []
+        if let multiRaw = field("inline"), !multiRaw.isEmpty {
+            struct WireInline: Codable { let n, m, d: String }
+            guard let json = Self.decodeBase64URL(multiRaw),
+                  let entries = try? JSONDecoder().decode([WireInline].self, from: json) else { return nil }
+            var total = 0
+            for entry in entries {
+                guard let bytes = Self.decodeBase64URL(entry.d), !bytes.isEmpty else { return nil }
+                total += bytes.count
+                guard total <= Self.inlineLimit else { return nil }
+                inlines.append(InlineFile(name: entry.n, mime: entry.m, data: bytes))
+            }
+        } else if let encoded = field("d"), !encoded.isEmpty {
+            guard let raw = Self.decodeBase64URL(encoded), !raw.isEmpty, raw.count <= Self.inlineLimit else { return nil }
+            inlines = [InlineFile(name: field("name") ?? "SharedFile", mime: field("mime") ?? "application/octet-stream", data: raw)]
         }
 
-        self.init(
-            id: id,
-            text: text,
-            url: url,
-            note: note,
-            inlineName: decoded == nil ? nil : name,
-            inlineMime: decoded == nil ? nil : mime,
-            inlineData: decoded,
-            usesPasteboard: paste && decoded == nil,
-            pasteName: paste && decoded == nil ? name : nil,
-            pasteMime: paste && decoded == nil ? mime : nil
-        )
+        var pastes: [PasteFile] = []
+        if inlines.isEmpty, let pasteFlag = field("paste"), (Int(pasteFlag) ?? 0) > 0 {
+            if let pRaw = field("pfiles"), let json = Self.decodeBase64URL(pRaw),
+               let decoded = try? JSONDecoder().decode([PasteFile].self, from: json), !decoded.isEmpty {
+                pastes = decoded
+            } else {
+                pastes = [PasteFile(name: field("name") ?? "SharedFile", mime: field("mime") ?? "application/octet-stream")]
+            }
+        }
+
+        self.init(id: id, text: text, url: url, note: note, inlineFiles: inlines, pasteFiles: pastes)
         if isEmpty { return nil }
     }
 

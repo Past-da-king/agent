@@ -97,8 +97,11 @@ public struct HelperInfo {
         waiting = raw["waiting"] as? Bool == true
         let queued = raw["queued"] as? Bool == true
         let stall = (raw["stall"] as? [String:Any])?["label"] as? String
-        running = text("state") == "working" && !waiting && (raw["endedAt"] as? Int ?? 0) <= 0
-        status = waiting ? "Waiting for you" : queued ? "Queued" : stall ?? text("state").capitalized
+        let rawState = text("state").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let effectiveState = rawState.isEmpty ? "working" : rawState
+        let ended = (raw["endedAt"] as? NSNumber)?.doubleValue ?? 0
+        running = (effectiveState == "working" || effectiveState == "running" || queued) && !waiting && ended <= 0
+        status = waiting ? "Waiting for you" : queued ? "Queued" : stall ?? effectiveState.capitalized
         let step = (raw["steps"] as? [[String:Any]])?.last?["text"] as? String ?? ""
         let lines = running ? [text("line"),step,text("brief")] : [text("done"),step,text("result"),text("line")]
         latest = lines.first { !$0.isEmpty } ?? ""
@@ -119,6 +122,15 @@ public struct HelperGroup: Identifiable {
     }
     public private(set) var members: [Member] = []
     public var running: Int { members.filter { $0.info.running }.count }
+    public var waiting: Int { members.filter { $0.info.waiting }.count }
+
+    public static func totalRunning(_ cards: [[String:Any]], projects: [[String:Any]]) -> Int {
+        groups(cards, projects: projects).reduce(0) { $0 + $1.running }
+    }
+
+    public static func activeGroups(_ cards: [[String:Any]], projects: [[String:Any]]) -> [HelperGroup] {
+        groups(cards, projects: projects).filter { $0.running > 0 || $0.waiting > 0 }
+    }
 
     public static func groups(_ cards: [[String:Any]], projects: [[String:Any]]) -> [HelperGroup] {
         var groups: [HelperGroup] = []

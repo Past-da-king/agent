@@ -1,6 +1,5 @@
 import SwiftUI
 import AgentProtocol
-import LocalAuthentication
 import UserNotifications
 
 struct Wake: Identifiable {
@@ -80,42 +79,6 @@ struct NodeList: View {
                 guard let entries else { throw WireError.invalidResponse }
                 names = entries.compactMap { $0["name"] as? String }
                 loaded = true
-            } catch { problem = error.localizedDescription }
-        }
-    }
-}
-
-struct VaultPicker: View {
-    @ObservedObject var model: ChatModel
-    @Environment(\.dismiss) var dismiss
-    @State private var items: [[String: String]] = []
-    @State private var problem: String?
-    @State private var unlocked = false
-    @Environment(\.scenePhase) var phase
-    var body: some View {
-        List {
-            if let problem { Text(problem) }
-            if !unlocked && problem == nil { Label("Unlock with Face ID",systemImage:"faceid") }
-            if unlocked && items.isEmpty { Text("No items in the Vault") }
-            ForEach(items.indices, id: \.self) { i in
-                Button(items[i]["name"] ?? "Vault item", systemImage: "key") {
-                    model.vaultRef = items[i]["ref"]
-                    dismiss()
-                }
-            }
-        }.navigationTitle("Vault")
-        .onChange(of: phase) { _, value in if value == .background { items = []; dismiss() } }
-        .task {
-            do {
-                let auth = LAContext()
-                guard try await auth.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,
-                    localizedReason: "Choose a Vault reference for this message") else { return }
-                guard let rows = try await model.request("vault.list", []) as? [[String: Any]] else { throw WireError.invalidResponse }
-                items = rows.compactMap { row -> [String: String]? in
-                    guard let ref = row["ref"] as? String, let name = row["name"] as? String else { return nil }
-                    return ["ref": ref, "name": name]
-                }
-                unlocked = true
             } catch { problem = error.localizedDescription }
         }
     }

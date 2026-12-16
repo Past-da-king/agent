@@ -26,7 +26,7 @@ private struct Waveform {
             at += Int(buffer.frameLength)
         }
         let maxPeak = max(0.001, bins.max() ?? 0)
-        peaks = bins.map { CGFloat($0/maxPeak).squareRoot() }
+        peaks = bins.map { CGFloat($0 / maxPeak).squareRoot() }
     }
 }
 
@@ -48,6 +48,7 @@ struct VoiceBubble: View {
     private var ink: Color { sent ? palette.onAccent : palette.accent }
     private var current: Bool { url != nil && audio.playing == url }
     private var playing: Bool { demonstration || (current && !audio.paused) }
+    private var isLiveStreaming: Bool { row.metadata["live"] as? Bool == true }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -80,7 +81,10 @@ struct VoiceBubble: View {
                 Button { attempt += 1 } label: { Label(failure + " Retry", systemImage: "arrow.clockwise") }
                     .buttonStyle(.plain).frame(minHeight: 44)
             } else {
-                ProgressView("Loading voice note…").tint(ink).frame(minHeight: 44)
+                HStack(spacing: 8) {
+                    ProgressView().tint(ink)
+                    Text(isLiveStreaming ? "Preparing voice note…" : "Loading voice note…").font(.footnote)
+                }.frame(minHeight: 44)
             }
             transcript
         }
@@ -89,29 +93,42 @@ struct VoiceBubble: View {
         .background(sent ? palette.accent : palette.surface, in: RoundedRectangle(cornerRadius: 23))
         .frame(maxWidth: 350)
         .frame(maxWidth: .infinity, alignment: sent ? .trailing : .leading)
-        .task(id: LoadKey(source: row.voiceSource, online: model.online, attempt: attempt)) {
+        .task(id: LoadKey(source: row.voiceSource, meta: row.meta, online: model.online, attempt: attempt)) {
             failure = nil
-            guard let source = row.voiceSource else { failure = "Audio unavailable."; return }
-            do {
-                let file = try await model.noteURL(source)
-                let shape = try await Task.detached { try Waveform(file) }.value
-                try Task.checkCancellation()
-                url = file
-                wave = shape
-                #if DEBUG
-                if model.fixture && row.id == "voice-playing" {
-                    position = 7
-                    demonstration = true
+            guard let source = row.voiceSource else {
+                if !isLiveStreaming { failure = "Audio unavailable." }
+                return
+            }
+            let maxTries = isLiveStreaming ? 4 : 1
+            for tryIndex in 0..<maxTries {
+                do {
+                    let file = try await model.noteURL(source)
+                    let shape = try await Task.detached { try Waveform(file) }.value
+                    try Task.checkCancellation()
+                    url = file
+                    wave = shape
+                    #if DEBUG
+                    if model.fixture && row.id == "voice-playing" {
+                        position = 7
+                        demonstration = true
+                    }
+                    #endif
+                    return
+                } catch {
+                    if Task.isCancelled { return }
+                    if tryIndex + 1 < maxTries {
+                        try? await Task.sleep(for: .milliseconds(900))
+                        continue
+                    }
+                    failure = "Cannot load audio."
                 }
-                #endif
-            } catch {
-                if !Task.isCancelled { failure = "Cannot load audio." }
             }
         }
     }
 
     private struct LoadKey: Equatable {
         let source: VoiceSource?
+        let meta: String?
         let online: Bool
         let attempt: Int
     }
@@ -133,7 +150,7 @@ struct VoiceBubble: View {
     }
 
     private func time(_ seconds: Double) -> String {
-        String(format: "%d:%02d", Int(seconds)/60, Int(seconds)%60)
+        String(format: "%d:%02d", Int(seconds) / 60, Int(seconds) % 60)
     }
 
     private func seek(_ seconds: Double, in wave: Waveform) {
@@ -147,13 +164,13 @@ struct VoiceBubble: View {
                 let pitch = size.width / CGFloat(wave.peaks.count)
                 for (i, peak) in wave.peaks.enumerated() {
                     let height = max(3, peak * 35)
-                    let rect = CGRect(x: pitch * CGFloat(i), y: (size.height-height)/2, width: max(1,pitch*0.62), height: height)
+                    let rect = CGRect(x: pitch * CGFloat(i), y: (size.height - height) / 2, width: max(1, pitch * 0.62), height: height)
                     let elapsed = Double(i) / Double(wave.peaks.count) < position / wave.duration
                     context.fill(Path(roundedRect: rect, cornerRadius: 2), with: .color(ink.opacity(elapsed ? 1 : 0.42)))
                 }
             }.contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0).onChanged {
-                    seek(Double($0.location.x / max(1,proxy.size.width)) * wave.duration, in: wave)
+                    seek(Double($0.location.x / max(1, proxy.size.width)) * wave.duration, in: wave)
                 })
         }.frame(height: 44)
             .accessibilityElement().accessibilityLabel("Playback position")
@@ -176,7 +193,7 @@ enum VoicePreview {
         buffer.frameLength = frames
         let samples = buffer.floatChannelData![0]
         for i in 0..<Int(frames) {
-            let t = Double(i)/16000
+            let t = Double(i) / 16000
             let envelope = abs(sin(t * 1.7) * cos(t * 0.78))
             samples[i] = Float(0.12 * envelope * sin(t * 1382))
         }

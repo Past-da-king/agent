@@ -118,7 +118,7 @@ struct LibraryView: View {
                     }
                 }
                 Section {
-                    NavigationLink { VaultPicker(model: model) } label: { Label("Insert a Vault reference", systemImage: "key.fill") }
+                    NavigationLink { VaultView(model: model, onAttach: { dismiss() }) } label: { Label("Vault", systemImage: "key.fill") }
                     NavigationLink { AgentSettings(model: model) } label: { Label("Settings", systemImage: "gearshape.fill") }
                 }
             }

@@ -17,6 +17,13 @@ struct EntryDetail: View {
             Section {
                 if area == .project {
                     HStack { ProjectTile(project:current.raw,size:48); Text(current.title).font(.title2.bold()) }
+                } else if area == .accounts {
+                    HStack(spacing: 12) {
+                        BrandIcon(appName: current["appName"].isEmpty ? current.title : current["appName"],
+                                  slug: current["slug"].isEmpty ? current["app"] : current["slug"],
+                                  logoURL: data.logoURL(for: current), size: 44)
+                        Text(current.title).font(.title2.bold())
+                    }
                 } else { Label(current.title,systemImage:area.icon).font(.title2.bold()).foregroundStyle(current.tint) }
                 ForEach(["description","appName","platform","status","state","line","kind","topics","body","why","blocker","spec","prompt","lastResult","brief","result","about","summary"],id:\.self){ key in
                     if !current[key].isEmpty {
@@ -92,7 +99,14 @@ struct EntryDetail: View {
                     let ids = (current.raw["accounts"] as? [Fields] ?? []).compactMap{$0["id"] as? String}
                     let accounts=data["accounts"].filter{ids.contains($0.id) || $0["profile"]==current.id || $0["profileId"]==current.id}
                     if accounts.isEmpty {Text("No linked account details supplied")}
-                    ForEach(accounts){account in Text(account.title)}
+                    ForEach(accounts){account in
+                        HStack(spacing: 10) {
+                            BrandIcon(appName: account["appName"].isEmpty ? account.title : account["appName"],
+                                      slug: account["slug"].isEmpty ? account["app"] : account["slug"],
+                                      logoURL: data.logoURL(for: account), size: 30)
+                            Text(account.title)
+                        }
+                    }
                     NavigationLink("Add an app"){ConnectApp(profile:current.id)}
                 }
             }
@@ -314,7 +328,12 @@ struct ConnectApp:View {
             if apps.isEmpty && !loading && issue==nil { Text("No matching apps") }
             ForEach(apps){app in
                 Button {Task{await connect(app)}} label:{
-                    HStack {Text(app.title);Spacer();Text("Sign in").foregroundStyle(Color.accentColor)}
+                    HStack(spacing: 12) {
+                        BrandIcon(appName: app.title, slug: app["slug"], logoURL: URL(string: app["logo"]), size: 32)
+                        Text(app.title)
+                        Spacer()
+                        Text("Sign in").foregroundStyle(Color.accentColor)
+                    }
                 }.disabled(starting)
             }
         }.navigationTitle("Add an app").searchable(text:$query)

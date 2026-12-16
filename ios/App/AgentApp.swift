@@ -70,16 +70,30 @@ struct FilledButton: ButtonStyle {
 
 struct RootView: View {
     @ObservedObject var model: ChatModel
+    @ObservedObject private var browser: AgentBrowser
+    @EnvironmentObject private var call: LiveCall
     @Environment(\.colorScheme) private var scheme
     @AppStorage("accent", store: Look.store) private var accent = "iris"
     private var palette: Palette { Palette(dark: scheme == .dark, colors: Accent.named(accent)) }
 
+    init(model: ChatModel) {
+        self.model = model
+        self._browser = ObservedObject(wrappedValue: model.browser)
+    }
+
     var body: some View {
-        Group {
-            if let link = model.link {
-                Workspace(model: model, link: link, palette: palette).id(link.fingerprint + link.address.absoluteString)
-            } else {
-                PairView(model: model, palette: palette)
+        ZStack {
+            AgentBrowserHost(browser: browser)
+                .frame(width: 1, height: 1)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+
+            Group {
+                if let link = model.link {
+                    Workspace(model: model, link: link, palette: palette).id(link.fingerprint + link.address.absoluteString)
+                } else {
+                    PairView(model: model, palette: palette)
+                }
             }
         }
         .background(palette.canvas.ignoresSafeArea())
@@ -87,6 +101,20 @@ struct RootView: View {
         .accentColor(palette.accent)
         .tint(palette.accent)
         .onOpenURL { model.handleIncomingURL($0) }
+        .sheet(isPresented: $browser.presented, onDismiss: { browser.closeSheet() }) {
+            AgentBrowserSheet(browser: browser, palette: palette)
+        }
+        .fullScreenCover(isPresented: $call.presented) {
+            LiveCallSheet(call: call, model: model, palette: palette)
+        }
+        #if DEBUG
+        .task {
+            if model.fixture && ProcessInfo.processInfo.arguments.contains("--preview-call-b6") {
+                try? await Task.sleep(for: .milliseconds(300))
+                await call.begin(model)
+            }
+        }
+        #endif
     }
 }
 
@@ -149,7 +177,7 @@ struct PairView: View {
                     .disabled(checking || model.busy || (useCode ? host.isEmpty || code.isEmpty : link.isEmpty))
                     .opacity((useCode ? host.isEmpty || code.isEmpty : link.isEmpty) ? 0.55 : 1)
                     answerOrder
-                    Label("Use the same Wi-Fi for a local address, or connect to your server over HTTPS.", systemImage: "wifi")
+                    Label("Pairing links your server and paired computers automatically.", systemImage: "server.rack")
                         .foregroundStyle(.secondary).font(.footnote)
                 }
             }
@@ -315,8 +343,11 @@ struct ChatView: View {
     @ObservedObject var model: ChatModel
     let link: Link
     let palette: Palette
+    var onClose: (() -> Void)? = nil
     @EnvironmentObject var call: LiveCall
+    @EnvironmentObject var data: WorkspaceData
     @State private var showLibrary = false
+    @State private var showHelpers = false
     @State private var switching = false
     @State private var importing = false
     @State private var writing = false
@@ -324,71 +355,116 @@ struct ChatView: View {
     @AppStorage("feedback") private var feedback = true
     @Environment(\.accessibilityReduceMotion) private var quiet
 
+    private var useCleanHeader: Bool {
+        onClose != nil || ProcessInfo.processInfo.arguments.contains("--build6")
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if !model.wakes.isEmpty { WakeStrip(model: model) }
             if model.rows.isEmpty && !model.thinking {
                 ScrollView {
                     VStack(spacing: 12) {
-                            Welcome(title: model.agentName, subtitle: model.online ? "What would you like to do?" : "Reconnect to continue the conversation.")
-                            if model.online {
-                                ForEach(["Plan my day", "Catch me up", "Help me write"], id: \.self) { prompt in
-                                    Button { model.draft = prompt; writing = true } label: {
-                                        HStack { Text(prompt); Spacer(); Image(systemName: "arrow.up.left") }
-                                            .padding(.horizontal, 20).frame(minHeight: 50)
-                                            .background(palette.surface, in: Capsule())
-                                    }
-                                }.padding(.horizontal, 32)
-                            }
+                        Welcome(title: model.agentName, subtitle: model.online ? "What would you like to do?" : "Reconnect to continue the conversation.")
+                        if model.online {
+                            ForEach(["Plan my day", "Catch me up", "Help me write"], id: \.self) { prompt in
+                                Button { model.draft = prompt; writing = true } label: {
+                                    HStack { Text(prompt); Spacer(); Image(systemName: "arrow.up.left") }
+                                        .padding(.horizontal, 20).frame(minHeight: 50)
+                                        .background(palette.surface, in: Capsule())
+                                }
+                            }.padding(.horizontal, 32)
+                        }
                     }.padding(.top, 14)
                 }
             } else {
-            ScrollViewReader { reader in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 16) {
-                        ForEach(model.rows) { row in
-                            turn(row)
-                                .transition(.opacity.combined(with: .offset(y: quiet ? 0 : 7)))
-                        }
-                        if model.thinking {
-                            HStack(spacing: 8) {
-                                Mark(size: 28, busy: true)
-                                Text(model.agentName + " is working").foregroundStyle(palette.muted)
+                ScrollViewReader { reader in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 16) {
+                            ForEach(model.rows) { row in
+                                turn(row)
+                                    .transition(.opacity.combined(with: .offset(y: quiet ? 0 : 7)))
                             }
-                            .font(.footnote)
+                            if model.thinking {
+                                HStack(spacing: 8) {
+                                    Mark(size: 28, busy: true)
+                                    Text(model.agentName + " is working").foregroundStyle(palette.muted)
+                                }
+                                .font(.footnote)
+                            }
+                            Color.clear.frame(height: 1).id("end").accessibilityHidden(true)
                         }
-                        Color.clear.frame(height: 1).id("end").accessibilityHidden(true)
+                        .frame(maxWidth: 640)
+                        .padding(18)
+                        .frame(maxWidth: .infinity)
                     }
-                    .frame(maxWidth: 640)
-                    .padding(18)
-                    .frame(maxWidth: .infinity)
+                    .animation(quiet ? nil : .easeOut(duration: 0.2), value: model.rows.last?.id)
+                    .scrollDismissesKeyboard(.interactively)
+                    .defaultScrollAnchor(.bottom)
+                    .onChange(of: model.rows.last?.id) { _, _ in reader.scrollTo("end", anchor: .bottom) }
+                    .onChange(of: model.rows.last?.text) { _, _ in reader.scrollTo("end", anchor: .bottom) }
                 }
-                .animation(quiet ? nil : .easeOut(duration: 0.2), value: model.rows.last?.id)
-                .scrollDismissesKeyboard(.interactively)
-                .defaultScrollAnchor(.bottom)
-                .onChange(of: model.rows.last?.id) { _, _ in reader.scrollTo("end", anchor: .bottom) }
-                .onChange(of: model.rows.last?.text) { _, _ in reader.scrollTo("end", anchor: .bottom) }
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                RunningTray(model: model, data: data, palette: palette)
+                composer
+            }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { composer }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button("Library", systemImage: "square.grid.2x2") { showLibrary = true }.disabled(model.recording || call.active)
+                if let onClose {
+                    Button {
+                        onClose()
+                    } label: {
+                        Label("Back", systemImage: "chevron.backward")
+                    }
+                    .disabled(model.recording)
+                    .accessibilityLabel("Back to Home")
+                } else {
+                    Button("Library", systemImage: "square.grid.2x2") { showLibrary = true }
+                        .disabled(model.recording || call.active)
+                }
             }
             ToolbarItem(placement: .principal) {
-                Button { model.error = nil; switching = true } label: { header }.buttonStyle(.plain)
-                    .accessibilityIdentifier("switch-node")
-                    .accessibilityHint("Connect to a different server")
-                    .disabled(model.busy || model.recording || call.active)
+                if useCleanHeader {
+                    Button {
+                        showHelpers = true
+                    } label: {
+                        cleanHeader
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("chat-header-badge")
+                    .accessibilityLabel("\(model.agentName), \(model.runningCount) helpers running")
+                } else {
+                    Button { model.error = nil; switching = true } label: { legacyHeader }.buttonStyle(.plain)
+                        .accessibilityIdentifier("switch-node")
+                        .accessibilityHint("Connect to a different server")
+                        .disabled(model.busy || model.recording || call.active)
+                }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 if call.active {
-                    Button("End call", systemImage: "phone.down.fill", role: .destructive) { Task { await call.end() } }
+                    Button {
+                        call.presented = true
+                    } label: {
+                        Label("Live", systemImage: "waveform")
+                            .font(.caption.bold())
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .foregroundStyle(.white)
+                            .background(.green, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Return to live call")
                 } else if model.online {
-                    Button("Call", systemImage: "phone.fill") { Task { await call.begin(model) } }.disabled(model.recording)
-                } else if model.connection == .connecting { ProgressView() } else {
+                    Button("Call", systemImage: "phone.fill") { Task { await call.begin(model) } }
+                        .disabled(model.recording)
+                } else if model.connection == .connecting {
+                    ProgressView()
+                } else {
                     Button("Reconnect", systemImage: "arrow.clockwise") { Task { await model.connect() } }
                 }
             }
@@ -400,6 +476,19 @@ struct ChatView: View {
             }
         }
         .sheet(isPresented: $importing) { AttachmentMenu(model: model) }
+        .sheet(isPresented: $showHelpers) {
+            NavigationStack {
+                Hub(area: .helpers, chat: Binding(get: { false }, set: { if $0 { showHelpers = false } }))
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button("Close") { showHelpers = false }
+                        }
+                    }
+            }
+            .environmentObject(model)
+            .environmentObject(data)
+            .environmentObject(call)
+        }
         #if DEBUG
         .onAppear {
             if model.fixture && ProcessInfo.processInfo.arguments.contains("--preview-switch") { switching = true }
@@ -414,12 +503,39 @@ struct ChatView: View {
                     .onChange(of: model.link?.fingerprint) { _, _ in switching = false }
             }
         }
-        .sheet(isPresented: $showLibrary) { LibraryView(model: model, audio: model.library) }
-        .sensoryFeedback(.selection, trigger: model.recording) { _,_ in feedback }
-        .sensoryFeedback(.impact(weight: .light), trigger: model.rows.last?.id) { _,_ in feedback && model.rows.last?.kind == "user" }
+        .sheet(isPresented: $showLibrary) {
+            LibraryView(model: model, audio: model.library)
+                .environmentObject(data)
+        }
+        .sensoryFeedback(.selection, trigger: model.recording) { _, _ in feedback }
+        .sensoryFeedback(.impact(weight: .light), trigger: model.rows.last?.id) { _, _ in feedback && model.rows.last?.kind == "user" }
     }
 
-    private var header: some View {
+    private var cleanHeader: some View {
+        HStack(spacing: 8) {
+            Mark(size: 26, busy: model.thinking)
+            Text(model.agentName)
+                .font(.headline)
+                .lineLimit(1)
+            if model.runningCount > 0 {
+                HStack(spacing: 4) {
+                    Circle().fill(palette.onAccent).frame(width: 6, height: 6)
+                    Text("\(model.runningCount)")
+                        .font(.caption2.bold().monospacedDigit())
+                }
+                .foregroundStyle(palette.onAccent)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(palette.accent, in: Capsule())
+            } else {
+                Circle()
+                    .fill(model.online ? Color.green : model.connection == .connecting ? Color.orange : Color.red)
+                    .frame(width: 8, height: 8)
+            }
+        }
+    }
+
+    private var legacyHeader: some View {
         VStack(spacing: 1) {
             Text(model.agentName).font(.headline).lineLimit(1)
             HStack(spacing: 4) {
@@ -432,8 +548,8 @@ struct ChatView: View {
 
     private func turn(_ row: ChatRow) -> some View {
         let i = model.rows.firstIndex { $0.id == row.id } ?? 0
-        let previous = i > 0 ? model.rows[i-1] : nil
-        let date = Date(timeIntervalSince1970: Double(row.createdAt)/1000)
+        let previous = i > 0 ? model.rows[i - 1] : nil
+        let date = Date(timeIntervalSince1970: Double(row.createdAt) / 1000)
         let breakTime = previous.map { Double(row.createdAt) - Double($0.createdAt) > 300000 } ?? true
         return VStack(alignment: .leading, spacing: 10) {
             if breakTime && showTimes && row.createdAt > 10000 {
@@ -446,19 +562,19 @@ struct ChatView: View {
             message(row)
                 .contextMenu {
                     if !row.text.isEmpty {
-                        Button("Copy",systemImage:"doc.on.doc"){UIPasteboard.general.string=row.text}
-                        Button("Reply",systemImage:"arrowshape.turn.up.left"){
-                            model.draft = "> " + row.text.replacingOccurrences(of:"\n",with:"\n> ") + "\n\n" + model.draft
-                            writing=true
+                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = row.text }
+                        Button("Reply", systemImage: "arrowshape.turn.up.left") {
+                            model.draft = "> " + row.text.replacingOccurrences(of: "\n", with: "\n> ") + "\n\n" + model.draft
+                            writing = true
                         }
-                        ShareLink(item:row.text)
+                        ShareLink(item: row.text)
                     }
                 }
         }
     }
 
     @ViewBuilder private func message(_ row: ChatRow) -> some View {
-        ForEach(row.attachments) { item in AttachmentBubble(item:item, sent:row.kind == "user") }
+        ForEach(row.attachments) { item in AttachmentBubble(item: item, sent: row.kind == "user") }
         if row.voiceSource != nil || row.kind == "voice_note" {
             VoiceBubble(model: model, audio: model.library, row: row, palette: palette)
         } else if row.kind == "user" && !row.attachments.isEmpty && (row.text.isEmpty || row.text == "Review the attached file.") {
@@ -489,57 +605,72 @@ struct ChatView: View {
                 Button(ref, systemImage: "key.fill") { model.vaultRef = nil }
                     .buttonStyle(.bordered).accessibilityHint("Remove this Vault reference")
             }
-            if !model.files.isEmpty { PendingAttachments(model:model) }
+            if !model.files.isEmpty { PendingAttachments(model: model) }
             if model.audio != nil && !call.active && !model.recording {
                 HStack {
-                    Label(model.recording ? "Recording…" : "Voice note ready", systemImage: "waveform")
+                    Label("Voice note ready", systemImage: "waveform")
                     Spacer()
-                    if !model.recording {
-                        if let clip = model.audio { PlayClip(audio: model.library, url: clip) { model.error = $0 } }
-                        Button("Detach") { model.discardAudio() }.disabled(model.busy).frame(minHeight: 44)
-                    }
+                    if let clip = model.audio { PlayClip(audio: model.library, url: clip) { model.error = $0 } }
+                    Button("Detach") { model.discardAudio() }.disabled(model.busy).frame(minHeight: 44)
                 }.font(.subheadline)
             }
             HStack(alignment: .bottom, spacing: 8) {
-                Button { writing = false; importing = true } label: {
-                    Image(systemName: "plus").frame(width: 44, height: 44).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel("Attach file").disabled(model.busy || model.recording)
                 if model.recording {
+                    Button(role: .destructive) {
+                        model.cancelRecording()
+                    } label: {
+                        Image(systemName: "trash").frame(width: 44, height: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).foregroundStyle(palette.danger).accessibilityLabel("Discard recording")
                     SoundMeter(model: model)
-                } else if model.audio != nil {
-                    Text(model.busy ? "Sending recording…" : "Send recording")
-                        .foregroundStyle(palette.muted).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    Button {
+                        Task { await model.toggleRecording() }
+                    } label: {
+                        Image(systemName: "stop.circle.fill").font(.title3).frame(width: 40, height: 44)
+                    }.buttonStyle(.plain).accessibilityLabel("Stop recording")
+                    Button {
+                        Task { await model.sendRecordingNow() }
+                    } label: {
+                        Image(systemName: "arrow.up").font(.body.weight(.bold)).frame(width: 44, height: 44)
+                            .foregroundStyle(palette.onAccent).background(palette.accent, in: Circle())
+                    }.buttonStyle(.plain).accessibilityLabel("Send voice note").disabled(!model.online || model.busy)
                 } else {
-                    ComposerText(text: $model.draft, focused: $writing, enabled: !model.busy, pasted: model.attach)
-                        .overlay(alignment: .leading) {
-                            if model.draft.isEmpty {
-                                Text("Message " + model.agentName).foregroundStyle(palette.muted).padding(.leading,11)
-                                    .lineLimit(1).allowsHitTesting(false)
+                    Button { writing = false; importing = true } label: {
+                        Image(systemName: "plus").frame(width: 44, height: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityLabel("Attach file").disabled(model.busy)
+                    if model.audio != nil {
+                        Text(model.busy ? "Sending recording…" : "Send recording")
+                            .foregroundStyle(palette.muted).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    } else {
+                        ComposerText(text: $model.draft, focused: $writing, enabled: !model.busy, pasted: model.attach)
+                            .overlay(alignment: .leading) {
+                                if model.draft.isEmpty {
+                                    Text("Message " + model.agentName).foregroundStyle(palette.muted).padding(.leading, 11)
+                                        .lineLimit(1).allowsHitTesting(false)
+                                }
                             }
+                            .onChange(of: model.draft) { _, _ in model.draftChanged() }
+                    }
+                    if model.draft.isEmpty && model.audio == nil && model.vaultRef == nil {
+                        Button {
+                            Task { await model.toggleRecording() }
+                        } label: {
+                            Image(systemName: "mic.fill").font(.title3).frame(width: 44, height: 44)
                         }
-                        .onChange(of: model.draft) { _, _ in model.draftChanged() }
-                }
-                if (model.draft.isEmpty && model.audio == nil && model.vaultRef == nil) || model.recording {
-                Button {
-                    Task { await model.toggleRecording() }
-                } label: {
-                    Image(systemName: model.recording ? "stop.circle.fill" : "mic.fill")
-                        .font(.title3).frame(width: 44, height: 44)
-                }
-                .accessibilityLabel(model.recording ? "Stop recording" : "Record voice note")
-                .disabled(call.active || model.busy || (model.audio != nil && !model.recording))
-                }
-                if !model.recording && (!model.draft.isEmpty || model.audio != nil || !model.files.isEmpty) {
-                Button {
-                    writing = false
-                    Task { await model.send() }
-                } label: {
-                    Image(systemName: "arrow.up").font(.body.weight(.bold)).frame(width: 44, height: 44)
-                        .foregroundStyle(palette.onAccent).background(palette.accent, in: Circle())
-                }
-                .accessibilityLabel("Send message")
-                .disabled(!model.canSend)
-                    .opacity(model.canSend ? 1 : 0.45)
+                        .accessibilityLabel("Record voice note")
+                        .disabled(call.active || model.busy)
+                    }
+                    if !model.draft.isEmpty || model.audio != nil || !model.files.isEmpty {
+                        Button {
+                            writing = false
+                            Task { await model.send() }
+                        } label: {
+                            Image(systemName: "arrow.up").font(.body.weight(.bold)).frame(width: 44, height: 44)
+                                .foregroundStyle(palette.onAccent).background(palette.accent, in: Circle())
+                        }
+                        .accessibilityLabel("Send message")
+                        .disabled(!model.canSend)
+                        .opacity(model.canSend ? 1 : 0.45)
+                    }
                 }
             }
         }

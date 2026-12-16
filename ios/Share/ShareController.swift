@@ -129,27 +129,38 @@ final class ShareController: UIViewController {
             return
         }
 
-        // Free Apple ID sideload path (no App Group): URL scheme for text/links/small files, pasteboard for large images/files.
+        // Free Apple ID sideload path (no App Group): forward ALL selected files via inline URL payload (<=192 KB total)
+        // or multi-item UIPasteboard when larger.
         var payload: SharePayload
-        if let first = extracted.files.first {
-            if first.data.count <= SharePayload.inlineLimit {
+        if !extracted.files.isEmpty {
+            var deduped: [StagedShareFile] = []
+            var usedNames = Set<String>()
+            for file in extracted.files {
+                var candidate = SharePayload.safeFilename(file.name)
+                var suffix = 2
+                while !usedNames.insert(candidate).inserted {
+                    let base = (candidate as NSString).deletingPathExtension
+                    let ext = (candidate as NSString).pathExtension
+                    candidate = ext.isEmpty ? "\(base)-\(suffix)" : "\(base)-\(suffix).\(ext)"
+                    suffix += 1
+                }
+                deduped.append(StagedShareFile(name: candidate, mime: file.mime, data: file.data, thumbnail: file.thumbnail))
+            }
+            let totalBytes = deduped.reduce(0) { $0 + $1.data.count }
+            if totalBytes <= SharePayload.inlineLimit {
                 payload = SharePayload(
                     text: extracted.combinedText,
                     url: extracted.primaryURL,
                     note: note.isEmpty ? nil : note,
-                    inlineName: first.name,
-                    inlineMime: first.mime,
-                    inlineData: first.data
+                    inlineFiles: deduped.map { SharePayload.InlineFile(name: $0.name, mime: $0.mime, data: $0.data) }
                 )
             } else {
-                stageOnPasteboard(first)
+                stageAllOnPasteboard(deduped)
                 payload = SharePayload(
                     text: extracted.combinedText,
                     url: extracted.primaryURL,
                     note: note.isEmpty ? nil : note,
-                    usesPasteboard: true,
-                    pasteName: first.name,
-                    pasteMime: first.mime
+                    pasteFiles: deduped.map { SharePayload.PasteFile(name: $0.name, mime: $0.mime) }
                 )
             }
         } else {
@@ -182,13 +193,26 @@ final class ShareController: UIViewController {
         }
     }
 
-    private func stageOnPasteboard(_ file: StagedShareFile) {
-        if file.isImage, let image = UIImage(data: file.data) {
-            UIPasteboard.general.image = image
+    private func stageAllOnPasteboard(_ files: [StagedShareFile]) {
+        if files.count == 1, let first = files.first {
+            if first.isImage, let image = UIImage(data: first.data) {
+                UIPasteboard.general.image = image
+                return
+            }
+            let typeID = UTType(mimeType: first.mime)?.identifier ?? UTType.data.identifier
+            UIPasteboard.general.setData(first.data, forPasteboardType: typeID)
             return
         }
-        let typeID = UTType(mimeType: file.mime)?.identifier ?? UTType.data.identifier
-        UIPasteboard.general.setData(file.data, forPasteboardType: typeID)
+        var items: [[String: Any]] = []
+        for file in files {
+            let typeID = UTType(mimeType: file.mime)?.identifier ?? UTType.data.identifier
+            var entry: [String: Any] = [typeID: file.data]
+            if typeID != UTType.data.identifier {
+                entry[UTType.data.identifier] = file.data
+            }
+            items.append(entry)
+        }
+        UIPasteboard.general.items = items
     }
 
     private func openHostApp(_ url: URL, completion: @escaping (Bool) -> Void) {

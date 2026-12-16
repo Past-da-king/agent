@@ -1,151 +1,226 @@
 import AVFoundation
-import CallKit
 import AgentProtocol
 import SwiftUI
 
-// The provider owns activation. Audio starts only after CallKit and the live service agree.
+struct CallCaption: Identifiable, Equatable {
+    let id: UUID
+    let who: String
+    var text: String
+    let at: Int64
+}
+
+// Direct AVAudioSession + AVAudioEngine live voice call (no CallKit dependency, reliable on sideloaded builds).
 @MainActor
-final class LiveCall: NSObject, ObservableObject, CXProviderDelegate {
+final class LiveCall: NSObject, ObservableObject {
     @Published var active = false
+    @Published var presented = false
     @Published var status = ""
-    private let provider: CXProvider
-    private let controller = CXCallController()
+    @Published var muted = false
+    @Published var speakerOn = true
+    @Published var elapsed = 0
+    @Published var captions: [CallCaption] = []
+    @Published var errorMessage: String?
+
     private var id = UUID()
     private var socket: URLSessionWebSocketTask?
+    private var urlSession: URLSession?
     private var archive: CallArchive?
     private var engine = AVAudioEngine()
     private var speaker = AVAudioPlayerNode()
-    private var activated = false, ready = false, tapped = false
+    private var tapped = false
     private var startTime: Int64 = 0
-    private var lines = [[String: Any]]()
+    private var clock: Task<Void, Never>?
+    private var loopTask: Task<Void, Never>?
     private weak var model: ChatModel?
     private var now: Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
-    private var playerFormat: AVAudioFormat { AVAudioFormat(standardFormatWithSampleRate: 24000, channels: 1)! }
-
-    override init() {
-        let config = CXProviderConfiguration()
-        config.supportedHandleTypes = [.generic]
-        config.maximumCallGroups = 1
-        config.maximumCallsPerCallGroup = 1
-        config.includesCallsInRecents = false
-        provider = CXProvider(configuration: config)
-        super.init()
-        provider.setDelegate(self, queue: .main)
-    }
+    private var playerFormat: AVAudioFormat { AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1)! }
 
     func begin(_ model: ChatModel) async {
-        guard !active, !model.recording, model.online else { return }
-        active = true
+        if active {
+            presented = true
+            return
+        }
+        guard !model.recording else {
+            model.error = "Finish or discard your voice note before starting a call."
+            return
+        }
+        guard model.online || model.fixture else {
+            model.error = "Connect to your server before starting a call."
+            return
+        }
         self.model = model
+        active = true
+        presented = true
+        muted = false
+        speakerOn = true
+        elapsed = 0
+        captions = []
+        errorMessage = nil
         status = "Connecting…"
         model.library.stop()
         id = UUID()
         let current = id
         startTime = now
+
+        #if DEBUG
+        if model.fixture {
+            status = "Live"
+            elapsed = 42
+            captions = [
+                CallCaption(id: UUID(), who: "agent", text: "Hi Ayanda, I'm here. What would you like me to handle?", at: now - 35_000),
+                CallCaption(id: UUID(), who: "you", text: "Check the iPhone build status and summarise what's running.", at: now - 18_000),
+                CallCaption(id: UUID(), who: "agent", text: "Two helpers are running on Studio launch. I'll send a note as soon as they finish.", at: now - 5_000)
+            ]
+            return
+        }
+        #endif
+
         do {
-            guard await AVAudioApplication.requestRecordPermission() else { throw WireError.rejected("Allow microphone access in Settings.") }
+            guard await AVAudioApplication.requestRecordPermission() else {
+                throw WireError.rejected("Allow microphone access in Settings to call.")
+            }
             guard active, current == id else { return }
-            let start = CXStartCallAction(call: current, handle: CXHandle(type: .generic, value: model.agentName))
-            try await controller.request(CXTransaction(action: start))
-        } catch { failure(error) }
+
+            let audioSession = AVAudioSession.sharedInstance()
+            try audioSession.setCategory(
+                .playAndRecord,
+                mode: .voiceChat,
+                options: [.allowBluetooth, .allowBluetoothA2DP, .defaultToSpeaker]
+            )
+            try audioSession.setPreferredSampleRate(16_000)
+            try audioSession.setActive(true)
+            try? audioSession.overrideOutputAudioPort(.speaker)
+
+            loopTask?.cancel()
+            loopTask = Task { [weak self] in
+                guard let self else { return }
+                do {
+                    try await self.open(current)
+                } catch {
+                    if !Task.isCancelled, self.active, self.id == current {
+                        self.failure(error)
+                    }
+                }
+            }
+        } catch {
+            failure(error)
+        }
     }
 
     func end() async {
+        presented = false
         guard active else { return }
-        do { try await controller.request(CXTransaction(action: CXEndCallAction(call: id))) }
-        catch { failure(error) }
+        finish()
     }
 
-    nonisolated func providerDidReset(_ provider: CXProvider) {
-        Task { @MainActor in self.finish() }
+    func toggleMute() {
+        muted.toggle()
     }
 
-    nonisolated func provider(_ provider: CXProvider, perform action: CXStartCallAction) {
-        Task { @MainActor in
-            guard self.active, action.callUUID == self.id else { action.fail(); return }
-            do {
-                try AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetooth, .defaultToSpeaker])
-                provider.reportOutgoingCall(with: self.id, startedConnectingAt: Date())
-                action.fulfill()
-                try await self.open(action.callUUID)
-            } catch { if self.id == action.callUUID { self.failure(error) } }
-        }
-    }
-
-    nonisolated func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
-        Task { @MainActor in
-            guard action.callUUID == self.id else { action.fail(); return }
-            self.finish()
-            action.fulfill()
-        }
-    }
-
-    nonisolated func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
-        Task { @MainActor in
-            self.activated = true
-            do { try self.startAudio() } catch { self.failure(error) }
-        }
-    }
-    nonisolated func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {
-        Task { @MainActor in self.activated = false; self.engine.pause() }
+    func toggleSpeaker() {
+        speakerOn.toggle()
+        #if DEBUG
+        if model?.fixture == true { return }
+        #endif
+        let session = AVAudioSession.sharedInstance()
+        try? session.overrideOutputAudioPort(speakerOn ? .speaker : .none)
     }
 
     private func failure(_ error: Error) {
         guard active else { return }
-        model?.error = (error as? WireError)?.localizedDescription ?? "The call ended. Check audio access and your connection."
-        provider.reportCall(with: id, endedAt: Date(), reason: .failed)
-        finish()
+        let detail = (error as? WireError)?.localizedDescription ?? error.localizedDescription
+        let clean = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+        let message = clean.isEmpty ? "The call ended unexpectedly." : clean
+        errorMessage = message
+        model?.error = message
+        finish(keepError: true)
     }
-    private func finish() {
+
+    private func finish(keepError: Bool = false) {
         guard active else { return }
         active = false
+        status = keepError ? "Call ended" : ""
+        clock?.cancel()
+        clock = nil
+        loopTask?.cancel()
+        loopTask = nil
+
         if tapped { engine.inputNode.removeTap(onBus: 0) }
         tapped = false
         engine.stop()
-        archive = nil
         speaker.stop()
+        archive = nil
         engine = AVAudioEngine()
         speaker = AVAudioPlayerNode()
-        activated = false
-        ready = false
+
         socket?.cancel(with: .normalClosure, reason: nil)
         socket = nil
-        let record: [String: Any] = ["session": id.uuidString, "source": "live", "startedAt": startTime,
-                                     "durationMs": now - startTime, "lines": lines]
-        if !lines.isEmpty, let model {
+        urlSession?.invalidateAndCancel()
+        urlSession = nil
+
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+
+        let rawLines: [[String: Any]] = captions.map { ["who": $0.who, "text": $0.text, "at": $0.at] }
+        let record: [String: Any] = [
+            "session": id.uuidString,
+            "source": "live",
+            "startedAt": startTime,
+            "durationMs": max(0, now - startTime),
+            "lines": rawLines
+        ]
+        if !rawLines.isEmpty, let model, !model.fixture {
             Task {
                 do { _ = try await model.request("voice.callSave", [record]) }
                 catch { model.error = "Could not save the call transcript on the node." }
             }
         }
-        lines = []
     }
 
     private func open(_ current: UUID) async throws {
-        guard let model, let response = try await model.request("voice.liveToken", []) as? [String: Any] else { throw WireError.disconnected }
+        guard let model else { throw WireError.disconnected }
+        guard let response = try await model.request("voice.liveToken", []) as? [String: Any] else {
+            throw WireError.rejected("No response from node for voice.liveToken.")
+        }
         guard active && current == id else { return }
         guard response["ok"] as? Bool == true,
-              let base = response["url"] as? String, var url = URLComponents(string: base),
-              url.scheme == "wss", url.host == "generativelanguage.googleapis.com", url.port == nil,
-              url.user == nil, url.password == nil, url.path.hasSuffix("BidiGenerateContentConstrained"),
+              let base = response["url"] as? String,
+              var url = URLComponents(string: base),
+              url.scheme == "wss",
+              url.host == "generativelanguage.googleapis.com",
+              url.port == nil,
+              url.user == nil,
+              url.password == nil,
+              url.path.hasSuffix("BidiGenerateContentConstrained"),
               let token = response["token"] as? String, !token.isEmpty,
-              let name = response["model"] as? String, let voice = response["voice"] as? String
-        else { throw WireError.rejected(response["error"] as? String ?? "The node cannot start this call.") }
+              let name = response["model"] as? String,
+              let voice = response["voice"] as? String
+        else {
+            throw WireError.rejected(response["error"] as? String ?? "The node could not mint a live call token.")
+        }
+
+        // Best-effort context so the live voice model knows user name and active projects/helpers.
+        let targets = (try? await model.request("voice.callTargets", [])) as? [String: Any]
+        let settings = (try? await model.request("settings.get", [])) as? [String: Any]
+        guard active && current == id else { return }
+
         url.queryItems = [URLQueryItem(name: "access_token", value: token)]
         guard let endpoint = url.url else { throw WireError.invalidResponse }
-        let ws = URLSession.shared.webSocketTask(with: endpoint)
+
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 20
+        let wsSession = URLSession(configuration: config)
+        urlSession = wsSession
+        let ws = wsSession.webSocketTask(with: endpoint)
+        ws.maximumMessageSize = 16 * 1024 * 1024
         socket = ws
         ws.resume()
-        let tool: [String: Any] = ["name": "delegate", "description": "Pass a task the user requests to their Agent.",
-            "parameters": ["type": "OBJECT", "properties": ["message": ["type": "STRING"]], "required": ["message"]]]
-        let setup: [String: Any] = ["model": name.hasPrefix("models/") ? name : "models/" + name,
-            "generationConfig": ["responseModalities": ["AUDIO"], "speechConfig": ["voiceConfig": ["prebuiltVoiceConfig": ["voiceName": voice]]]],
-            "inputAudioTranscription": [String: String](), "outputAudioTranscription": [String: String](),
-            "tools": [["functionDeclarations": [tool]]]]
-        try await send(["setup": setup])
-        while socket === ws {
+
+        let setup = buildSetup(modelName: name, voice: voice, agentName: model.agentName, settings: settings, targets: targets)
+        try await send(["setup": setup], on: ws)
+
+        while socket === ws && active {
             let frame = try await ws.receive()
-            guard socket === ws else { return }
+            guard socket === ws && active else { return }
             let data: Data
             switch frame {
             case let .string(text): data = Data(text.utf8)
@@ -154,40 +229,165 @@ final class LiveCall: NSObject, ObservableObject, CXProviderDelegate {
             }
             guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
             if obj["setupComplete"] != nil {
-                ready = true
-                try startAudio()
+                try startAudio(current)
             }
-            if let content = obj["serverContent"] as? [String: Any] { render(content) }
+            if let content = obj["serverContent"] as? [String: Any] {
+                render(content)
+            }
             if let calls = (obj["toolCall"] as? [String: Any])?["functionCalls"] as? [[String: Any]] {
                 for call in calls {
-                    guard call["name"] as? String == "delegate", let ref = call["id"] as? String,
-                          let message = (call["args"] as? [String: Any])?["message"] as? String else { continue }
-                    let req = ["kind": "main", "target": "main", "message": message, "origin": "live_voice", "session": current.uuidString]
-                    let result = try await model.request("voice.callHandoff", [req])
-                    guard socket === ws else { return }
-                    try await send(["toolResponse": ["functionResponses": [["name": "delegate", "id": ref, "response": result]]]])
+                    guard let toolName = call["name"] as? String,
+                          let ref = call["id"] as? String else { continue }
+                    let args = call["args"] as? [String: Any] ?? [:]
+                    let result = await runCallTool(name: toolName, args: args, sessionID: current.uuidString, model: model)
+                    guard socket === ws && active else { return }
+                    try await send([
+                        "toolResponse": [
+                            "functionResponses": [[
+                                "name": toolName,
+                                "id": ref,
+                                "response": result
+                            ]]
+                        ]
+                    ], on: ws)
                 }
             }
         }
     }
-    private func send(_ obj: [String: Any]) async throws {
-        guard let socket else { throw WireError.disconnected }
-        try await socket.send(.string(String(decoding: JSONSerialization.data(withJSONObject: obj), as: UTF8.self)))
+
+    private func buildSetup(modelName: String, voice: String, agentName: String, settings: [String: Any]?, targets: [String: Any]?) -> [String: Any] {
+        let userName = (settings?["userName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        var promptParts: [String] = [
+            "You are \(agentName), a voice assistant on a live phone call" + (userName.isEmpty ? "." : " with \(userName)."),
+            "Be concise, natural, and conversational. Spoken replies should be short and easy to follow.",
+            "When the user asks you to run a task, inspect something, or send work to the assistant, call start_work.",
+            "When answering an open approval or question, call answer_question. To check running work, call work_status."
+        ]
+        if let projects = targets?["projects"] as? [[String: Any]], !projects.isEmpty {
+            let names = projects.compactMap { $0["name"] as? String }.prefix(12).joined(separator: ", ")
+            if !names.isEmpty { promptParts.append("Active projects: \(names).") }
+        }
+        if let running = targets?["running"] as? [[String: Any]], !running.isEmpty {
+            let labels = running.compactMap { $0["label"] as? String }.prefix(8).joined(separator: ", ")
+            if !labels.isEmpty { promptParts.append("Currently running helpers: \(labels).") }
+        }
+
+        let startWork: [String: Any] = [
+            "name": "start_work",
+            "description": "Pass a task or request to the user's Agent (main chat or a specific project).",
+            "parameters": [
+                "type": "OBJECT",
+                "properties": [
+                    "message": ["type": "STRING", "description": "Clear instruction for the Agent."],
+                    "target": ["type": "STRING", "description": "Optional target chat or project name. Omit for main chat."]
+                ],
+                "required": ["message"]
+            ]
+        ]
+        let answerQuestion: [String: Any] = [
+            "name": "answer_question",
+            "description": "Reply to a pending question or approval card.",
+            "parameters": [
+                "type": "OBJECT",
+                "properties": [
+                    "answer": ["type": "STRING", "description": "The user's spoken answer or decision."],
+                    "target": ["type": "STRING", "description": "Optional target id or project name."]
+                ],
+                "required": ["answer"]
+            ]
+        ]
+        let workStatus: [String: Any] = [
+            "name": "work_status",
+            "description": "Check running helpers, projects, and pending items on the node.",
+            "parameters": ["type": "OBJECT", "properties": [String: Any]()]
+        ]
+
+        return [
+            "model": modelName.hasPrefix("models/") ? modelName : "models/" + modelName,
+            "systemInstruction": ["parts": [["text": promptParts.joined(separator: " ")]]],
+            "generationConfig": [
+                "responseModalities": ["AUDIO"],
+                "speechConfig": [
+                    "voiceConfig": [
+                        "prebuiltVoiceConfig": ["voiceName": voice]
+                    ]
+                ]
+            ],
+            "inputAudioTranscription": [String: String](),
+            "outputAudioTranscription": [String: String](),
+            "tools": [["functionDeclarations": [startWork, answerQuestion, workStatus]]]
+        ]
     }
 
-    private func startAudio() throws {
-        guard active, ready, activated, !engine.isRunning else { return }
-        if tapped { try engine.start(); speaker.play(); return }
+    private func runCallTool(name: String, args: [String: Any], sessionID: String, model: ChatModel) async -> [String: Any] {
+        do {
+            switch name {
+            case "work_status":
+                let value = try await model.request("voice.callTargets", [])
+                return (value as? [String: Any]) ?? ["ok": true, "result": String(describing: value)]
+            case "answer_question":
+                let answer = (args["answer"] as? String) ?? ""
+                let target = (args["target"] as? String) ?? "main"
+                let req: [String: Any] = [
+                    "kind": "answer",
+                    "target": target.isEmpty ? "main" : target,
+                    "message": answer,
+                    "origin": "live_voice",
+                    "session": sessionID
+                ]
+                let value = try await model.request("voice.callHandoff", [req])
+                return (value as? [String: Any]) ?? ["ok": true]
+            default:
+                let message = (args["message"] as? String) ?? ""
+                let target = (args["target"] as? String) ?? "main"
+                let req: [String: Any] = [
+                    "kind": target == "main" || target.isEmpty ? "main" : "project",
+                    "target": target.isEmpty ? "main" : target,
+                    "message": message,
+                    "origin": "live_voice",
+                    "session": sessionID
+                ]
+                let value = try await model.request("voice.callHandoff", [req])
+                return (value as? [String: Any]) ?? ["ok": true]
+            }
+        } catch {
+            return ["ok": false, "error": error.localizedDescription]
+        }
+    }
+
+    private func send(_ obj: [String: Any], on task: URLSessionWebSocketTask? = nil) async throws {
+        guard let ws = task ?? socket else { throw WireError.disconnected }
+        let bytes = try JSONSerialization.data(withJSONObject: obj)
+        try await ws.send(.string(String(decoding: bytes, as: UTF8.self)))
+    }
+
+    private func startAudio(_ current: UUID) throws {
+        guard active, current == id, !engine.isRunning else { return }
+        if tapped {
+            try engine.start()
+            speaker.play()
+            return
+        }
+
         let input = engine.inputNode
-        try input.setVoiceProcessingEnabled(true)
-        let source = input.outputFormat(forBus: 0)
-        guard let target = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: false),
-              let convert = AVAudioConverter(from: source, to: target) else { throw WireError.invalidResponse }
-        let recording = try CallArchive(id: id, input: target, playback: playerFormat)
-        archive = recording
+        // Voice processing improves echo cancellation, but some Bluetooth routes reject it; fall back safely.
+        do { try input.setVoiceProcessingEnabled(true) } catch { }
+
+        let hwOut = input.outputFormat(forBus: 0)
+        let source = (hwOut.sampleRate > 0 && hwOut.channelCount > 0) ? hwOut : input.inputFormat(forBus: 0)
+        guard source.sampleRate > 0, source.channelCount > 0 else {
+            throw WireError.rejected("Microphone audio format is unavailable on this route.")
+        }
+        guard let target = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: false),
+              let convert = AVAudioConverter(from: source, to: target) else {
+            throw WireError.rejected("Could not configure call audio converter.")
+        }
+
+        archive = try? CallArchive(id: id, input: target, playback: playerFormat)
+        let recording = archive
         engine.attach(speaker)
         engine.connect(speaker, to: engine.mainMixerNode, format: playerFormat)
-        let current = id
+
         input.installTap(onBus: 0, bufferSize: 2048, format: source) { [weak self] buffer, _ in
             guard let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: 8192) else { return }
             var consumed = false
@@ -199,30 +399,57 @@ final class LiveCall: NSObject, ObservableObject, CXProviderDelegate {
                 return buffer
             }
             guard error == nil, let samples = output.int16ChannelData?[0], output.frameLength > 0 else { return }
-            recording.write(output, microphone: true)
+            recording?.write(output, microphone: true)
             let pcm = Data(bytes: samples, count: Int(output.frameLength) * 2)
             Task { @MainActor in
-                guard let self, self.active, self.id == current else { return }
-                do { try await self.send(["realtimeInput": ["audio": ["data": pcm.base64EncodedString(), "mimeType": "audio/pcm;rate=16000"]]]) }
-                catch { if self.id == current { self.failure(error) } }
+                guard let self, self.active, self.id == current, !self.muted else { return }
+                do {
+                    try await self.send([
+                        "realtimeInput": [
+                            "audio": [
+                                "data": pcm.base64EncodedString(),
+                                "mimeType": "audio/pcm;rate=16000"
+                            ]
+                        ]
+                    ])
+                } catch {
+                    if self.active && self.id == current { self.failure(error) }
+                }
             }
         }
+
         tapped = true
+        engine.prepare()
         try engine.start()
         speaker.play()
-        provider.reportOutgoingCall(with: id, connectedAt: Date())
         status = "Live"
-    }
-    private func render(_ content: [String: Any]) {
-        if content["interrupted"] as? Bool == true, engine.isRunning { speaker.stop(); speaker.play() }
-        for (field, role) in [("inputTranscription", "you"), ("outputTranscription", "agent")] {
-            if let text = (content[field] as? [String: Any])?["text"] as? String, !text.isEmpty {
-                if let last = lines.last, last["who"] as? String == role {
-                    lines[lines.count - 1]["text"] = (last["text"] as? String ?? "") + text
-                } else { lines.append(["who": role, "text": text, "at": now]) }
+
+        clock?.cancel()
+        clock = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, self.active, self.id == current else { return }
+                self.elapsed += 1
             }
         }
-        guard engine.isRunning, let turn = content["modelTurn"] as? [String: Any],
+    }
+
+    private func render(_ content: [String: Any]) {
+        if content["interrupted"] as? Bool == true, engine.isRunning {
+            speaker.stop()
+            speaker.play()
+        }
+        for (field, role) in [("inputTranscription", "you"), ("outputTranscription", "agent")] {
+            if let text = (content[field] as? [String: Any])?["text"] as? String, !text.isEmpty {
+                if let last = captions.last, last.who == role {
+                    captions[captions.count - 1].text += text
+                } else {
+                    captions.append(CallCaption(id: UUID(), who: role, text: text, at: now))
+                }
+            }
+        }
+        guard engine.isRunning,
+              let turn = content["modelTurn"] as? [String: Any],
               let parts = turn["parts"] as? [[String: Any]] else { return }
         for part in parts {
             guard let raw = (part["inlineData"] as? [String: Any])?["data"] as? String,
@@ -231,11 +458,155 @@ final class LiveCall: NSObject, ObservableObject, CXProviderDelegate {
                   let dst = buffer.floatChannelData?[0] else { continue }
             buffer.frameLength = buffer.frameCapacity
             bytes.withUnsafeBytes { (src: UnsafeRawBufferPointer) in
-                for i in 0..<Int(buffer.frameLength) { dst[i] = Float(src.loadUnaligned(fromByteOffset: 2 * i, as: Int16.self)) / 32768 }
+                for i in 0..<Int(buffer.frameLength) {
+                    dst[i] = Float(src.loadUnaligned(fromByteOffset: 2 * i, as: Int16.self)) / 32768
+                }
             }
             archive?.write(buffer, microphone: false)
             speaker.scheduleBuffer(buffer)
         }
+    }
+}
+
+struct LiveCallSheet: View {
+    @ObservedObject var call: LiveCall
+    @ObservedObject var model: ChatModel
+    let palette: Palette
+    @Environment(\.dismiss) private var dismiss
+
+    private var timerText: String {
+        String(format: "%d:%02d", call.elapsed / 60, call.elapsed % 60)
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 24) {
+                Spacer(minLength: 8)
+                ZStack {
+                    if call.active {
+                        Circle().stroke(palette.accent.opacity(0.18), lineWidth: 1.5).frame(width: 176, height: 176)
+                        Circle().stroke(palette.accent.opacity(0.10), lineWidth: 1).frame(width: 220, height: 220)
+                    }
+                    Mark(size: 112, busy: call.active && !call.muted)
+                }
+                VStack(spacing: 6) {
+                    Text(model.agentName).font(.title.bold())
+                    Text(call.status.isEmpty ? "Ready to call" : (call.active && call.status == "Live" ? "Live · \(timerText)" : call.status))
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(call.active ? palette.accent : palette.muted)
+                }
+
+                if let error = call.errorMessage {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(palette.danger)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 24)
+                }
+
+                ScrollViewReader { reader in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 10) {
+                            ForEach(call.captions) { line in
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(line.who == "you" ? "You" : model.agentName)
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(palette.muted)
+                                    Text(line.text)
+                                        .font(.body)
+                                        .foregroundStyle(palette.ink)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(12)
+                                .background(palette.surface, in: RoundedRectangle(cornerRadius: 16))
+                                .id(line.id)
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                    }
+                    .frame(maxHeight: 240)
+                    .onChange(of: call.captions.last?.text) { _, _ in
+                        if let last = call.captions.last { reader.scrollTo(last.id, anchor: .bottom) }
+                    }
+                }
+
+                Spacer(minLength: 8)
+
+                HStack(spacing: 28) {
+                    if call.active {
+                        callControl(
+                            title: call.muted ? "Unmute" : "Mute",
+                            icon: call.muted ? "mic.slash.fill" : "mic.fill",
+                            active: call.muted
+                        ) { call.toggleMute() }
+
+                        Button {
+                            Task {
+                                await call.end()
+                                dismiss()
+                            }
+                        } label: {
+                            Image(systemName: "phone.down.fill")
+                                .font(.title2)
+                                .foregroundStyle(.white)
+                                .frame(width: 72, height: 72)
+                                .background(.red, in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("End call")
+
+                        callControl(
+                            title: "Speaker",
+                            icon: call.speakerOn ? "speaker.wave.2.fill" : "speaker.fill",
+                            active: call.speakerOn
+                        ) { call.toggleSpeaker() }
+                    } else {
+                        Button {
+                            Task { await call.begin(model) }
+                        } label: {
+                            Label("Start call", systemImage: "phone.fill")
+                                .font(.headline)
+                                .frame(maxWidth: 240, minHeight: 54)
+                                .foregroundStyle(palette.onAccent)
+                                .background(palette.accent, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!model.online && !model.fixture)
+                    }
+                }
+                .padding(.bottom, 24)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(palette.canvas.ignoresSafeArea())
+            .navigationTitle("Live call")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        call.presented = false
+                        dismiss()
+                    } label: {
+                        Label(call.active ? "Back" : "Close", systemImage: "chevron.backward")
+                    }
+                    .accessibilityLabel("Close call")
+                }
+            }
+        }
+    }
+
+    private func callControl(title: String, icon: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.title3)
+                    .frame(width: 58, height: 58)
+                    .foregroundStyle(active ? palette.onAccent : palette.ink)
+                    .background(active ? palette.accent : palette.surface, in: Circle())
+                Text(title).font(.caption).foregroundStyle(palette.muted)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
     }
 }
 
@@ -254,9 +625,11 @@ private final class CallArchive: @unchecked Sendable {
     func write(_ data: AVAudioPCMBuffer, microphone: Bool) {
         queue.async { [self] in
             do { try (microphone ? mic : output).write(from: data) }
-            catch { Task { @MainActor in
-                NotificationCenter.default.post(name: .init("archiveError"), object: nil)
-            } }
+            catch {
+                Task { @MainActor in
+                    NotificationCenter.default.post(name: .init("archiveError"), object: nil)
+                }
+            }
         }
     }
 }

@@ -200,6 +200,86 @@ final class AgentUITests: XCTestCase {
         XCTAssertTrue(app.buttons["attachment-Venue-Brief.pdf"].waitForExistence(timeout: 8))
     }
 
+    @MainActor
+    func testBuild6HomeAndApprovals() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-fixture", "--build6", "--preview-home-b6", "--area-home"]
+        app.launch()
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 12))
+        XCTAssertFalse(app.staticTexts["Updating…"].exists)
+        let approvals = app.buttons["home-approvals"].firstMatch
+        XCTAssertTrue(approvals.waitForExistence(timeout: 8))
+        approvals.tap()
+        XCTAssertTrue(app.navigationBars["Approvals"].waitForExistence(timeout: 8))
+        screenshot("18-build6-approvals")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    func testBuild6ChatHeaderAndRunningBubbles() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-fixture", "--build6", "--preview-chat-b6"]
+        app.launch()
+        let header = app.buttons["chat-header-badge"].firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: 12))
+        XCTAssertTrue(header.label.contains("3"))
+        let bubble = app.buttons["running-bubble-p"].firstMatch
+        XCTAssertTrue(bubble.waitForExistence(timeout: 8))
+        bubble.tap()
+        XCTAssertTrue(app.staticTexts["Venue research"].waitForExistence(timeout: 6))
+        screenshot("19-build6-running-tray")
+        bubble.tap()
+    }
+
+    @MainActor
+    func testBuild6ConnectionsCollapsible() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-fixture", "--build6", "--preview-connections-b6", "--area-connections"]
+        app.launch()
+        let accountsHeader = app.buttons["connections-section-accounts"].firstMatch
+        XCTAssertTrue(accountsHeader.waitForExistence(timeout: 12))
+        XCTAssertEqual(accountsHeader.value as? String, "Collapsed")
+        XCTAssertFalse(app.staticTexts["YouTube Channel"].exists)
+        accountsHeader.tap()
+        XCTAssertTrue(app.staticTexts["YouTube Channel"].waitForExistence(timeout: 6))
+        let profilesHeader = app.buttons["connections-section-profiles"].firstMatch
+        profilesHeader.tap()
+        let guavasToggle = app.buttons["profile-toggle-guavas"].firstMatch
+        XCTAssertTrue(guavasToggle.waitForExistence(timeout: 6))
+        guavasToggle.tap()
+        XCTAssertTrue(app.staticTexts["Team Slack"].waitForExistence(timeout: 6))
+        screenshot("20-build6-connections")
+    }
+
+    @MainActor
+    func testBuild6VaultOpenRevealAndBack() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-fixture", "--build6", "--preview-vault-b6", "--area-vault"]
+        app.launch()
+        let item = app.buttons["vault-item-v-github"].firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 12))
+        item.tap()
+        XCTAssertTrue(app.buttons["vault-attach-chat"].waitForExistence(timeout: 8))
+        let reveal = app.buttons["vault-reveal-password"].firstMatch
+        XCTAssertTrue(reveal.waitForExistence(timeout: 6))
+        reveal.tap()
+        XCTAssertTrue(app.staticTexts["ghp_FixtureDemo9xK2mP7q"].waitForExistence(timeout: 6))
+        screenshot("21-build6-vault-detail")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["Vault"].waitForExistence(timeout: 6))
+    }
+
+    @MainActor
+    func testBuild6MultiFileShareHandoff() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-fixture", "--build6", "--preview-chat-b6", "--preview-share-multi"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Remove Brief-1.pdf"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.buttons["Remove Brief-2.pdf"].waitForExistence(timeout: 6))
+        screenshot("22-build6-share-multi")
+    }
+
     private func screenshot(_ name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
