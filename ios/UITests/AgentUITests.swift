@@ -289,9 +289,13 @@ final class AgentUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts["Meet Agent"].waitForExistence(timeout: 10))
         app.segmentedControls.buttons["Short code"].firstMatch.tap()
+        app.swipeUp()
         let codeField = app.textFields["pair-code"].firstMatch
         XCTAssertTrue(codeField.waitForExistence(timeout: 6))
         codeField.tap()
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 3) {
+            codeField.tap()
+        }
         codeField.typeText("ABCD-2345")
         app.buttons["Link device"].tap()
         XCTAssertTrue(app.staticTexts["Verify the node"].waitForExistence(timeout: 12))

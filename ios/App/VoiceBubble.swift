@@ -49,27 +49,53 @@ struct VoiceBubble: View {
     private var current: Bool { url != nil && audio.playing == url }
     private var playing: Bool { demonstration || (current && !audio.paused) }
     private var isLiveStreaming: Bool { row.metadata["live"] as? Bool == true }
+    private var dictationState: [String: Any]? { row.metadata["dictation"] as? [String: Any] }
+    private var isTranscribing: Bool { dictationState?["pending"] as? Bool == true }
+    private var transcriptFailed: Bool { dictationState?["failed"] as? Bool == true }
+    private var hasTranscript: Bool {
+        !isTranscribing && !row.text.isEmpty && row.text != "Listen to this voice note." && row.text != "…"
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 6) {
             if let wave, let url {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     Button {
                         demonstration = false
                         do { try audio.toggle(url, from: position) }
                         catch { model.error = error.localizedDescription }
                     } label: {
                         Image(systemName: playing ? "pause.fill" : "play.fill")
-                            .frame(width: 44, height: 44).background(ink.opacity(0.14), in: Circle())
-                    }.buttonStyle(.plain)
-                        .accessibilityLabel(playing ? "Pause voice note" : "Play voice note")
+                            .frame(width: 40, height: 40)
+                            .background(ink.opacity(0.14), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(playing ? "Pause voice note" : "Play voice note")
+                    .disabled(model.recording || call.active)
+
                     waveform(wave)
+                        .disabled(model.recording || call.active)
+
                     Text(timeLabel(for: wave))
                         .monospacedDigit()
                         .font(.footnote.weight(.medium))
                         .lineLimit(1)
                         .fixedSize()
-                }.disabled(model.recording || call.active)
+
+                    if hasTranscript {
+                        Button {
+                            withAnimation(.snappy(duration: 0.2)) { expanded.toggle() }
+                        } label: {
+                            Image(systemName: expanded ? "text.bubble.fill" : "text.bubble")
+                                .font(.subheadline.weight(.medium))
+                                .frame(width: 32, height: 32)
+                                .background(expanded ? ink.opacity(0.18) : Color.clear, in: Circle())
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(expanded ? "Hide transcript" : "Transcript")
+                    }
+                }
                 .task(id: playing) {
                     while playing && !Task.isCancelled && !demonstration {
                         position = audio.position
@@ -80,18 +106,46 @@ struct VoiceBubble: View {
                     if old == url && next != url { position = 0 }
                 }
             } else if let failure {
-                Button { attempt += 1 } label: { Label(failure + " Retry", systemImage: "arrow.clockwise") }
-                    .buttonStyle(.plain).frame(minHeight: 44)
+                HStack(spacing: 8) {
+                    Button { attempt += 1 } label: { Label(failure + " Retry", systemImage: "arrow.clockwise") }
+                        .buttonStyle(.plain).frame(minHeight: 40)
+                    Spacer(minLength: 4)
+                    if hasTranscript {
+                        Button {
+                            withAnimation(.snappy(duration: 0.2)) { expanded.toggle() }
+                        } label: {
+                            Image(systemName: expanded ? "text.bubble.fill" : "text.bubble")
+                                .font(.subheadline.weight(.medium))
+                                .frame(width: 32, height: 32)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(expanded ? "Hide transcript" : "Transcript")
+                    }
+                }
             } else {
                 HStack(spacing: 8) {
                     ProgressView().tint(ink)
                     Text(isLiveStreaming ? "Preparing voice note…" : "Loading voice note…").font(.footnote)
-                }.frame(minHeight: 44)
+                }.frame(minHeight: 40)
             }
-            transcript
+
+            if isTranscribing {
+                Text("Transcribing…").font(.caption).opacity(0.85)
+            } else {
+                if transcriptFailed {
+                    Text("Full transcript unavailable").font(.caption).opacity(0.85)
+                }
+                if expanded && hasTranscript {
+                    Text(row.text)
+                        .font(.subheadline)
+                        .textSelection(.enabled)
+                        .foregroundStyle(sent ? palette.onAccent : palette.ink)
+                        .padding(.top, 2)
+                }
+            }
         }
         .foregroundStyle(ink)
-        .padding(.horizontal, 14).padding(.vertical, 10)
+        .padding(.horizontal, 12).padding(.vertical, 9)
         .background(sent ? palette.accent : palette.surface, in: RoundedRectangle(cornerRadius: 23))
         .frame(maxWidth: 350)
         .frame(maxWidth: .infinity, alignment: sent ? .trailing : .leading)
@@ -135,22 +189,6 @@ struct VoiceBubble: View {
         let attempt: Int
     }
 
-    @ViewBuilder private var transcript: some View {
-        let state = row.metadata["dictation"] as? [String: Any]
-        if state?["pending"] as? Bool == true {
-            Text("Transcribing…").font(.footnote)
-        } else {
-            if state?["failed"] as? Bool == true { Text("Full transcript unavailable").font(.footnote) }
-            if !row.text.isEmpty && row.text != "Listen to this voice note." && row.text != "…" {
-                Button { expanded.toggle() } label: {
-                    Label(expanded ? "Hide transcript" : "Transcript", systemImage: expanded ? "chevron.up" : "chevron.down")
-                        .font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                }.buttonStyle(.plain)
-                if expanded { Text(row.text).textSelection(.enabled).foregroundStyle(sent ? palette.onAccent : palette.ink) }
-            }
-        }
-    }
-
     private func time(_ seconds: Double) -> String {
         let total = max(0, Int(seconds))
         return String(format: "%d:%02d", total / 60, total % 60)
@@ -177,7 +215,7 @@ struct VoiceBubble: View {
             Canvas { context, size in
                 let pitch = size.width / CGFloat(wave.peaks.count)
                 for (i, peak) in wave.peaks.enumerated() {
-                    let height = max(3, peak * 35)
+                    let height = max(3, peak * 33)
                     let rect = CGRect(x: pitch * CGFloat(i), y: (size.height - height) / 2, width: max(1, pitch * 0.62), height: height)
                     let elapsed = Double(i) / Double(wave.peaks.count) < position / wave.duration
                     context.fill(Path(roundedRect: rect, cornerRadius: 2), with: .color(ink.opacity(elapsed ? 1 : 0.42)))
@@ -186,7 +224,7 @@ struct VoiceBubble: View {
                 .gesture(DragGesture(minimumDistance: 0).onChanged {
                     seek(Double($0.location.x / max(1, proxy.size.width)) * wave.duration, in: wave)
                 })
-        }.frame(height: 44)
+        }.frame(height: 40)
             .accessibilityElement().accessibilityLabel("Playback position")
             .accessibilityValue(time(position) + " of " + time(wave.duration))
             .accessibilityAdjustableAction { direction in seek(position + (direction == .increment ? 5 : -5), in: wave) }
