@@ -1,0 +1,9 @@
+# iPhone Build 5 handoff
+
+The implementation is on `ios` at `f250ba721896aba0b2a7071af2e24012615a7323`. The app version is 0.2.0, CFBundleVersion 5.
+
+- Implemented persistent Android accent and mascot settings with Forest Ghost, a server pairing sheet with impetix preference and failover, authenticated connection status, and playable voice bubbles using Android's full-audio submission protocol.
+- Implemented Photos, Camera, Files and image paste, image and file bubbles, approval and question actions, project icons, grouped helpers with Open and Stop, and Android-style OpenUI cards. Used Impeccable native iOS guidance and its UX critique.
+- Linux checks passed 17 Swift protocol tests and 2 Node tests. macOS built the unsigned IPA. At handoff the iPhone 15 and 17 interaction tests were still running. The separate secret scan flagged the same pre-existing WireTests.swift fixture.
+- [GitHub Actions build and proofs](https://github.com/Past-da-king/agent/actions/runs/49679828486). Reviewed both phones in light and dark. Appearance, switch sheet, playing voice bubbles and OpenUI are visible. The iPhone 15 light pie-chart capture showed onboarding, so use the valid iPhone 17 light and dark captures for that scene. Verify the remaining CI checks and recover any failures.
+- Artifacts are staged on the PC in `%TEMP%\agent-build5-ci-49679828486`, including proof PNGs under `proof`. Build 4 remains in `C:\Users\past9\Downloads\Agent iPhone\Agent.ipa`. Before delivering build 5 as `Agent.ipa`, move build 4 and its checksum into a timestamped `Superseded-build4` folder, publish the new checksum, verify the hash on the delivered PC file, and copy the proof PNGs to `build5-proof`. Generate the fresh impetix pairing offer at delivery. Physical iPhone pairing, capture, and playback remain unverified.
