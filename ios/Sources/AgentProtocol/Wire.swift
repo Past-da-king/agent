@@ -54,17 +54,7 @@ public struct PairOffer {
     }
 
     private static func priority(_ url: URL) -> Int {
-        if url.absoluteString == ServerHint.address { return -1 }
-        let host = (url.host ?? "").lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-        let octets = host.split(separator: ".").compactMap { Int($0) }
-        if host.hasPrefix("fd7a:115c:") { return 2 }
-        if host.hasSuffix(".local") { return 0 }
-        if octets.count == 4 {
-            if octets[0] == 100 && (64...127).contains(octets[1]) { return 2 }
-            if octets[0] == 10 || (octets[0] == 192 && octets[1] == 168) ||
-                (octets[0] == 172 && (16...31).contains(octets[1])) { return 0 }
-        }
-        return 1
+        url.routeRank
     }
 
     private static func shortCode(_ raw: String) -> String? {
@@ -126,5 +116,72 @@ public enum ServerHint {
 
     public static func matches(_ url: URL, pin: String) -> Bool {
         url.absoluteString != address || display(pin) == words
+    }
+}
+
+public extension URL {
+    /// Route ranking shared by PairOffer and PairedNode:
+    /// known impetix public IP (-1) -> public IPv4/domains (0) -> LAN (1) -> Tailscale IPv4 (2) -> IPv6 (3) -> Docker 172.16/12 (4).
+    var routeRank: Int {
+        if absoluteString == ServerHint.address { return -1 }
+        let host = (self.host ?? "").lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        if host.contains(":") { return 3 }
+        if host.hasSuffix(".local") { return 1 }
+        let octets = host.split(separator: ".").compactMap { Int($0) }
+        if octets.count == 4 {
+            if octets[0] == 100 && (64...127).contains(octets[1]) { return 2 }
+            if octets[0] == 172 && (16...31).contains(octets[1]) { return 4 }
+            if octets[0] == 10 || (octets[0] == 192 && octets[1] == 168) { return 1 }
+        }
+        return 0
+    }
+
+    var isPublicAddress: Bool {
+        let host = (self.host ?? "").lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        if host.isEmpty || host == "localhost" || host == "::1" || host.hasSuffix(".local") { return false }
+        if host.hasPrefix("fd7a:115c:") || host.hasPrefix("fc") || host.hasPrefix("fd") || host.hasPrefix("fe80") { return false }
+        let octets = host.split(separator: ".").compactMap { Int($0) }
+        if octets.count == 4 {
+            if octets[0] == 127 || octets[0] == 10 { return false }
+            if octets[0] == 192 && octets[1] == 168 { return false }
+            if octets[0] == 172 && (16...31).contains(octets[1]) { return false }
+            if octets[0] == 100 && (64...127).contains(octets[1]) { return false }
+            if octets[0] == 169 && octets[1] == 254 { return false }
+        }
+        return true
+    }
+}
+
+public struct RouteFailure: Equatable, Sendable {
+    public let index: Int
+    public let address: URL
+    public let message: String
+    public let code: Int
+    public let isTimeout: Bool
+
+    public init(index: Int, address: URL, message: String, code: Int, isTimeout: Bool) {
+        self.index = index
+        self.address = address
+        self.message = message
+        self.code = code
+        self.isTimeout = isTimeout
+    }
+
+    /// Surfaces the first real error (TLS, refused, cert mismatch) ahead of trailing timeouts on unreachable bridges.
+    public static func prioritized(_ failures: [RouteFailure]) -> [RouteFailure] {
+        failures.sorted { lhs, rhs in
+            if lhs.isTimeout != rhs.isTimeout { return !lhs.isTimeout }
+            return lhs.index < rhs.index
+        }
+    }
+
+    public static func summary(_ failures: [RouteFailure]) -> String {
+        let ordered = prioritized(failures)
+        guard let primary = ordered.first else { return "Could not reach the node." }
+        let lines = ordered.prefix(3).map { "\($0.address.absoluteString) · \($0.message) (\($0.code))" }
+        if !primary.address.isPublicAddress {
+            return lines.joined(separator: "\n") + "\nAllow Local Network in Settings and use the same Wi-Fi as the computer. Tailnet addresses require Tailscale."
+        }
+        return lines.joined(separator: "\n")
     }
 }

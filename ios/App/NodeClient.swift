@@ -35,55 +35,7 @@ enum LinkStore {
     }
 }
 
-private final class NodeTrust: NSObject, URLSessionTaskDelegate {
-    private let expected: String?
-    private let host: String
-    private let lock = NSLock()
-    private var observed: String?
-
-    init(address: URL, fingerprint: String?) {
-        self.host = address.host ?? ""
-        expected = fingerprint
-    }
-
-    var fingerprint: String? { lock.withLock { observed } }
-
-    private func answer(_ challenge: URLAuthenticationChallenge,
-                        _ completion: (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-              challenge.protectionSpace.host.caseInsensitiveCompare(host) == .orderedSame,
-              let trust = challenge.protectionSpace.serverTrust,
-              let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
-              let leaf = chain.first else {
-            completion(.cancelAuthenticationChallenge, nil)
-            return
-        }
-        let hash = Data(SHA256.hash(data: SecCertificateCopyData(leaf) as Data)).base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "=", with: "")
-        guard expected == nil || hash == expected else {
-            completion(.cancelAuthenticationChallenge, nil)
-            return
-        }
-        lock.withLock { observed = hash }
-        completion(.useCredential, URLCredential(trust: trust))
-    }
-
-    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
-                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        answer(challenge, completionHandler)
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
-                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        answer(challenge, completionHandler)
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(nil)
-    }
-}
+private typealias NodeTrust = PinnedTrust
 
 @MainActor
 final class NodeClient {
@@ -98,18 +50,19 @@ final class NodeClient {
         session = Self.session(NodeTrust(address: link.address, fingerprint: link.fingerprint))
     }
 
-    private static func session(_ trust: NodeTrust) -> URLSession {
+    private nonisolated static func session(_ trust: NodeTrust, timeout: TimeInterval = 20) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
-        configuration.timeoutIntervalForRequest = 20
+        configuration.timeoutIntervalForRequest = timeout
+        configuration.timeoutIntervalForResource = timeout
         return URLSession(configuration: configuration, delegate: trust, delegateQueue: nil)
     }
 
-    static func inspect(_ address: URL) async throws -> String {
+    nonisolated static func inspect(_ address: URL, timeout: TimeInterval = 5) async throws -> String {
         let trust = NodeTrust(address: address, fingerprint: nil)
-        let session = session(trust)
-        defer { session.finishTasksAndInvalidate() }
-        let request = URLRequest(url: address.appendingPathComponent("v1/health"), timeoutInterval: 8)
+        let session = session(trust, timeout: timeout)
+        defer { session.invalidateAndCancel() }
+        let request = URLRequest(url: address.appendingPathComponent("v1/health"), timeoutInterval: timeout)
         let (_, response) = try await session.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200, let fingerprint = trust.fingerprint else {
             throw WireError.invalidResponse
@@ -117,54 +70,114 @@ final class NodeClient {
         return fingerprint
     }
 
+    /// Probes all candidate addresses in parallel with a short timeout and strict certificate pinning.
+    /// Returns the first reachable address, or all failures ordered with the first real error ahead of timeouts.
+    nonisolated static func probeReachable(_ addresses: [URL], fingerprint: String, timeout: TimeInterval = 5) async -> Result<URL, [RouteFailure]> {
+        guard !addresses.isEmpty else { return .failure([]) }
+        guard !fingerprint.isEmpty else {
+            return .failure([RouteFailure(index: 0, address: addresses[0], message: "Missing certificate fingerprint.", code: 0, isTimeout: false)])
+        }
+        enum Outcome: Sendable {
+            case ok(URL)
+            case failed(RouteFailure)
+        }
+        return await withTaskGroup(of: Outcome.self) { group in
+            for (index, address) in addresses.enumerated() {
+                group.addTask {
+                    let trust = NodeTrust(address: address, fingerprint: fingerprint)
+                    let client = session(trust, timeout: timeout)
+                    defer { client.invalidateAndCancel() }
+                    let request = URLRequest(url: address.appendingPathComponent("v1/health"), timeoutInterval: timeout)
+                    do {
+                        let (_, response) = try await client.data(for: request)
+                        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                        if status == 200 {
+                            return .ok(address)
+                        }
+                        return .failed(RouteFailure(index: index, address: address, message: "HTTP \(status)", code: status, isTimeout: false))
+                    } catch {
+                        let ns = error as NSError
+                        let isTimeout = ns.domain == NSURLErrorDomain && ns.code == NSURLErrorTimedOut
+                        return .failed(RouteFailure(index: index, address: address, message: ns.localizedDescription, code: ns.code, isTimeout: isTimeout))
+                    }
+                }
+            }
+            var failures: [RouteFailure] = []
+            for await outcome in group {
+                switch outcome {
+                case .ok(let winner):
+                    group.cancelAll()
+                    return .success(winner)
+                case .failed(let failure):
+                    failures.append(failure)
+                }
+            }
+            return .failure(RouteFailure.prioritized(failures))
+        }
+    }
+
     static func pairMesh(_ offer: PairOffer, checkedFingerprint: String? = nil, progress: (String) -> Void) async throws -> [Link] {
-        guard let fingerprint = offer.fingerprint ?? checkedFingerprint else { throw WireError.invalidOffer }
-        var failures: [String] = []
+        guard let fingerprint = offer.fingerprint ?? checkedFingerprint, !fingerprint.isEmpty else { throw WireError.invalidOffer }
         guard offer.addresses.allSatisfy({ ServerHint.matches($0, pin: fingerprint) }) else {
             throw WireError.rejected("The fingerprint does not match impetix. Check the offer on your server.")
         }
-        for address in offer.addresses {
-            progress("Connecting to " + address.absoluteString + "…")
-            let client = session(NodeTrust(address: address, fingerprint: fingerprint))
-            defer { client.finishTasksAndInvalidate() }
-            var request = URLRequest(url: address.appendingPathComponent("v1/pair"))
-            request.timeoutInterval = 8
-            request.httpMethod = "POST"
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try JSONSerialization.data(withJSONObject: [
-                "code": offer.code,
-                "device": facts(),
-                "wantRoles": ["screen", "hands"]
-            ])
-            let (data, response): (Data, URLResponse)
-            do { (data, response) = try await client.data(for: request) }
-            catch {
-                let reason = (error as NSError)
-                failures.append("\(address.absoluteString) · \(reason.localizedDescription) (\(reason.code))")
-                progress(failures.joined(separator: "\n"))
-                continue
+        let target: URL
+        if offer.addresses.count == 1 {
+            target = offer.addresses[0]
+            progress("Connecting to " + target.absoluteString + "…")
+        } else {
+            progress("Connecting to " + offer.addresses[0].absoluteString + "…")
+            switch await probeReachable(offer.addresses, fingerprint: fingerprint, timeout: 5) {
+            case .success(let winner):
+                target = winner
+                progress("Pairing with " + winner.absoluteString + "…")
+            case .failure(let failures):
+                throw WireError.rejected(RouteFailure.summary(failures))
             }
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            guard status == 200 else {
-                let reason = status == 410 ? "Offer expired or already used. Create a fresh offer." :
-                    status == 403 ? "The code did not match this node." : "The node refused pairing."
-                throw WireError.rejected("\(address.absoluteString) · HTTP \(status). \(reason)")
-            }
-            guard let reply = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let pass = reply["pass"] as? String, !pass.isEmpty else { throw WireError.invalidResponse }
-            let node = reply["node"] as? [String: Any]
-            let answered = Link(
-                id: node?["id"] as? String,
-                address: address,
-                fingerprint: fingerprint,
-                pass: pass,
-                name: node?["name"] as? String ?? "Agent node",
-                deviceID: reply["deviceId"] as? String,
-                alternatives: offer.addresses.filter { $0 != address }
-            )
-            return PairedNode.fromMeshReply(reply, answered: answered)
         }
-        throw WireError.rejected(failures.joined(separator: "\n") + "\nAllow Local Network in Settings and use the same Wi-Fi as the computer. Tailnet addresses require Tailscale.")
+        let client = session(NodeTrust(address: target, fingerprint: fingerprint), timeout: 8)
+        defer { client.invalidateAndCancel() }
+        var request = URLRequest(url: target.appendingPathComponent("v1/pair"))
+        request.timeoutInterval = 8
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "code": offer.code,
+            "device": facts(),
+            "wantRoles": ["screen", "hands"]
+        ])
+        let (data, response): (Data, URLResponse)
+        do { (data, response) = try await client.data(for: request) }
+        catch {
+            let reason = (error as NSError)
+            let failure = RouteFailure(
+                index: 0,
+                address: target,
+                message: reason.localizedDescription,
+                code: reason.code,
+                isTimeout: reason.domain == NSURLErrorDomain && reason.code == NSURLErrorTimedOut
+            )
+            throw WireError.rejected(RouteFailure.summary([failure]))
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else {
+            let reason = status == 410 ? "Offer expired or already used. Create a fresh offer." :
+                status == 403 ? "The code did not match this node." : "The node refused pairing."
+            throw WireError.rejected("\(target.absoluteString) · HTTP \(status). \(reason)")
+        }
+        guard let reply = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let pass = reply["pass"] as? String, !pass.isEmpty else { throw WireError.invalidResponse }
+        let node = reply["node"] as? [String: Any]
+        let answered = Link(
+            id: node?["id"] as? String,
+            address: target,
+            fingerprint: fingerprint,
+            pass: pass,
+            name: node?["name"] as? String ?? "Agent node",
+            deviceID: reply["deviceId"] as? String,
+            alternatives: offer.addresses.filter { $0 != target }
+        )
+        return PairedNode.fromMeshReply(reply, answered: answered)
     }
 
     static func pair(_ offer: PairOffer, checkedFingerprint: String? = nil, progress: (String) -> Void) async throws -> Link {
@@ -213,11 +226,12 @@ final class NodeClient {
     }
 
     func connect(_ link: Link) async throws {
+        guard !link.fingerprint.isEmpty else { throw WireError.invalidOffer }
         guard var url = URLComponents(url: link.address, resolvingAgainstBaseURL: false) else { throw WireError.invalidOffer }
         url.scheme = "wss"
         url.path = "/v1/rpc"
         guard let endpoint = url.url else { throw WireError.invalidOffer }
-        var request = URLRequest(url: endpoint, timeoutInterval: 8)
+        var request = URLRequest(url: endpoint, timeoutInterval: 6)
         request.setValue("Bearer " + link.pass, forHTTPHeaderField: "Authorization")
         let socket = session.webSocketTask(with: request)
         socket.maximumMessageSize = 80 * 1024 * 1024

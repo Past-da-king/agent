@@ -29,6 +29,8 @@ expected_build=$(ruby -ryaml -e 'puts YAML.load_file("project.yml").dig("targets
 test -n "$expected_build"
 test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "$expected_build"
 test "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = Agent
+test "$(plutil -extract NSAppTransportSecurity.NSAllowsArbitraryLoads raw "$app/Info.plist")" = true
+! plutil -extract NSAppTransportSecurity.NSAllowsLocalNetworking raw "$app/Info.plist" >/dev/null 2>&1
 test "$(lipo -archs "$app/Agent")" = arm64
 share="$app/PlugIns/AgentShare.appex"
 test -d "$share"

@@ -30,6 +30,16 @@ public struct PairedNode: Codable, Equatable {
     }
     public var displayName: String { isImpetix ? "impetix" : name }
     private var addresses: [URL] { [address] + (alternatives ?? []) }
+    public var orderedAddresses: [URL] { Self.orderURLs(addresses) }
+
+    public func matchesAddress(_ candidate: URL) -> Bool {
+        let targetHost = PinnedTrust.normalizeHost(candidate.host ?? "")
+        let targetPort = candidate.port ?? 443
+        guard !targetHost.isEmpty else { return false }
+        return addresses.contains {
+            PinnedTrust.normalizeHost($0.host ?? "") == targetHost && ($0.port ?? 443) == targetPort
+        }
+    }
 
     public var routes: [PairedNode] {
         let ordered = Self.orderURLs(addresses)
@@ -148,16 +158,6 @@ public struct PairedNode: Codable, Equatable {
     }
 
     private static func urlRank(_ url: URL) -> Int {
-        if url.absoluteString == ServerHint.address { return -1 }
-        let host = (url.host ?? "").lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-        if host.hasPrefix("fd7a:115c:") { return 3 }
-        if host.hasSuffix(".local") { return 1 }
-        let octets = host.split(separator: ".").compactMap { Int($0) }
-        if octets.count == 4 {
-            if octets[0] == 100 && (64...127).contains(octets[1]) { return 2 }
-            if octets[0] == 172 && (16...31).contains(octets[1]) { return 4 } // Docker bridges last
-            if octets[0] == 10 || (octets[0] == 192 && octets[1] == 168) { return 1 }
-        }
-        return 0 // Public IPs / domains first
+        url.routeRank
     }
 }

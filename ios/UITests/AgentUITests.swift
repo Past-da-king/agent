@@ -280,6 +280,22 @@ final class AgentUITests: XCTestCase {
         screenshot("22-build6-share-multi")
     }
 
+    @MainActor
+    func testManualServerInspectTLS() {
+        let app = XCUIApplication()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Meet Agent"].waitForExistence(timeout: 10))
+        app.segmentedControls.buttons["Short code"].firstMatch.tap()
+        let codeField = app.textFields["pair-code"].firstMatch
+        XCTAssertTrue(codeField.waitForExistence(timeout: 6))
+        codeField.tap()
+        codeField.typeText("ABCD-2345")
+        app.buttons["Link device"].tap()
+        XCTAssertTrue(app.staticTexts["Verify the node"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["032D 291D 5B6E 0DF9"].waitForExistence(timeout: 5))
+        screenshot("23-build7-live-tls-verify")
+    }
+
     private func screenshot(_ name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name

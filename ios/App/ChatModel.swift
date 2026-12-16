@@ -736,10 +736,32 @@ final class ChatModel: ObservableObject {
         error = nil
         // Never move pending or uncertain content to a different node.
         let candidates = hasDraft || recording ? [link].compactMap { $0 } : answerOrder
-        for candidate in candidates.flatMap(\.routes) {
-            if await attempt(candidate) { return }
+        var firstError: String?
+        for brain in candidates {
+            guard cycle == generation else { return }
+            let urls = brain.orderedAddresses
+            if urls.count > 1 {
+                switch await NodeClient.probeReachable(urls, fingerprint: brain.fingerprint, timeout: 4) {
+                case .success(let reachable):
+                    guard cycle == generation else { return }
+                    let ready = Link(
+                        id: brain.id, address: reachable, fingerprint: brain.fingerprint,
+                        pass: brain.pass, name: brain.name, deviceID: brain.deviceID,
+                        alternatives: urls.filter { $0 != reachable },
+                        priority: brain.priority, pairedAt: brain.pairedAt
+                    )
+                    if await attempt(ready) { return }
+                    if firstError == nil { firstError = self.error }
+                case .failure(let failures):
+                    if firstError == nil { firstError = RouteFailure.summary(failures) }
+                }
+            } else {
+                if await attempt(brain) { return }
+                if firstError == nil { firstError = self.error }
+            }
             guard cycle == generation else { return }
         }
+        if let firstError { self.error = firstError }
         connection = .offline
         retryLater()
     }
@@ -782,11 +804,23 @@ final class ChatModel: ObservableObject {
             applyPhoneDefaults(merged)
             try? LinkStore.save(merged)
         }
-        // Automatically hand over from PC to impetix server if impetix is discovered and we are idle.
+        // Automatically hand over from PC to impetix server only after confirming impetix is reachable now.
         if let best = merged.first, best.fingerprint != link?.fingerprint,
            best.isImpetix, !hasDraft, !recording, !thinking, !busy {
-            Task { @MainActor in
-                try? await self.prefer(best)
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                guard case .success(let reachable) = await NodeClient.probeReachable(best.orderedAddresses, fingerprint: best.fingerprint, timeout: 4) else {
+                    return
+                }
+                guard !self.hasDraft, !self.recording, !self.thinking, !self.busy,
+                      self.link?.fingerprint != best.fingerprint else { return }
+                let ready = Link(
+                    id: best.id, address: reachable, fingerprint: best.fingerprint,
+                    pass: best.pass, name: best.name, deviceID: best.deviceID,
+                    alternatives: best.orderedAddresses.filter { $0 != reachable },
+                    priority: best.priority, pairedAt: best.pairedAt
+                )
+                try? await self.prefer(ready)
             }
         }
     }

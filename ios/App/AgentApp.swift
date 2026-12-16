@@ -323,11 +323,27 @@ struct PairView: View {
             if useCode {
                 let offer = try PairOffer(address: host, code: code)
                 let address = offer.addresses[0]
+                if let known = model.answerOrder.first(where: { $0.matchesAddress(address) }),
+                   !known.fingerprint.isEmpty,
+                   ServerHint.matches(address, pin: known.fingerprint) {
+                    await model.pair(offer, checkedFingerprint: known.fingerprint)
+                    return
+                }
                 model.pairingStatus = "Checking " + address.absoluteString + "…"
                 defer { model.pairingStatus = nil }
                 let pin: String
                 do { pin = try await NodeClient.inspect(address) }
-                catch { throw WireError.rejected("\(address.absoluteString) · \(error.localizedDescription) (\((error as NSError).code)). Allow Local Network and check Wi-Fi.") }
+                catch {
+                    let ns = error as NSError
+                    let failure = RouteFailure(
+                        index: 0,
+                        address: address,
+                        message: ns.localizedDescription,
+                        code: ns.code,
+                        isTimeout: ns.domain == NSURLErrorDomain && ns.code == NSURLErrorTimedOut
+                    )
+                    throw WireError.rejected(RouteFailure.summary([failure]))
+                }
                 guard ServerHint.matches(address, pin: pin) else {
                     throw WireError.rejected("The fingerprint does not match impetix. Check the address and server certificate.")
                 }

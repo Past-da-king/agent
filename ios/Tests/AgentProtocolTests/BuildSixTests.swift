@@ -1,4 +1,5 @@
 import AgentProtocol
+import Foundation
 import XCTest
 
 final class BuildSixTests: XCTestCase {
@@ -89,5 +90,82 @@ final class BuildSixTests: XCTestCase {
         let parsed2 = try XCTUnwrap(SharePayload(shareURL: url2))
         XCTAssertTrue(parsed2.usesPasteboard)
         XCTAssertEqual(parsed2.pasteFiles, pastes)
+    }
+
+    func testPairOfferOrdersPublicFirstAndDockerLast() throws {
+        let pin = "Ay0pHVtuDfktuMQelJ_munqSGexdFbs8nhaawFC_Df0"
+        let rawURLs = [
+            "https://172.20.0.1:7787",
+            "https://192.168.192.1:7787",
+            "https://[2a0a:4cc0:60:109:d8e8:d5ff:fe74:d0aa]:7787",
+            "https://100.79.115.21:7787",
+            "https://159.195.109.117:7787"
+        ].joined(separator: ",")
+        var parts = URLComponents()
+        parts.scheme = "agent"
+        parts.host = "pair"
+        parts.queryItems = [
+            URLQueryItem(name: "v", value: "1"),
+            URLQueryItem(name: "c", value: "YYEW-26BU"),
+            URLQueryItem(name: "fp", value: pin),
+            URLQueryItem(name: "u", value: rawURLs)
+        ]
+        let link = try XCTUnwrap(parts.string)
+        let offer = try PairOffer(link: link)
+        XCTAssertEqual(offer.addresses.map(\.absoluteString), [
+            "https://159.195.109.117:7787",
+            "https://192.168.192.1:7787",
+            "https://100.79.115.21:7787",
+            "https://[2a0a:4cc0:60:109:d8e8:d5ff:fe74:d0aa]:7787",
+            "https://172.20.0.1:7787"
+        ])
+    }
+
+    func testRouteFailurePrioritizesFirstRealErrorOverDockerTimeouts() throws {
+        let pub = try XCTUnwrap(URL(string: "https://159.195.109.117:7787"))
+        let docker = try XCTUnwrap(URL(string: "https://172.20.0.1:7787"))
+        let failures = [
+            RouteFailure(index: 4, address: docker, message: "The request timed out.", code: -1001, isTimeout: true),
+            RouteFailure(index: 0, address: pub, message: "A TLS error caused the secure connection to fail.", code: -1200, isTimeout: false)
+        ]
+        let ordered = RouteFailure.prioritized(failures)
+        XCTAssertEqual(ordered.first?.address, pub)
+        let summary = RouteFailure.summary(failures)
+        XCTAssertTrue(summary.hasPrefix("https://159.195.109.117:7787 · A TLS error"))
+        XCTAssertFalse(summary.contains("Allow Local Network"))
+    }
+
+    func testPinnedTrustMatchesLivePublicNodeAndRejectsWrongPin() async throws {
+        let url = try XCTUnwrap(URL(string: ServerHint.address))
+        let expectedPin = "Ay0pHVtuDfktuMQelJ_munqSGexdFbs8nhaawFC_Df0"
+
+        // 1. TOFU inspect captures the real leaf SHA-256 fingerprint.
+        let tofu = PinnedTrust(address: url, fingerprint: nil)
+        let tofuConfig = URLSessionConfiguration.ephemeral
+        tofuConfig.timeoutIntervalForRequest = 8
+        let tofuSession = URLSession(configuration: tofuConfig, delegate: tofu, delegateQueue: nil)
+        defer { tofuSession.invalidateAndCancel() }
+        let (_, tofuRes) = try await tofuSession.data(from: url.appendingPathComponent("v1/health"))
+        XCTAssertEqual((tofuRes as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertEqual(tofu.fingerprint, expectedPin)
+        XCTAssertEqual(ServerHint.display(tofu.fingerprint ?? ""), ServerHint.words)
+
+        // 2. Pinned connection with exact fingerprint succeeds.
+        let pinned = PinnedTrust(address: url, fingerprint: expectedPin)
+        let pinnedSession = URLSession(configuration: tofuConfig, delegate: pinned, delegateQueue: nil)
+        defer { pinnedSession.invalidateAndCancel() }
+        let (_, pinnedRes) = try await pinnedSession.data(from: url.appendingPathComponent("v1/health"))
+        XCTAssertEqual((pinnedRes as? HTTPURLResponse)?.statusCode, 200)
+
+        // 3. Wrong fingerprint is strictly refused.
+        let wrong = PinnedTrust(address: url, fingerprint: String(repeating: "A", count: 43))
+        let wrongSession = URLSession(configuration: tofuConfig, delegate: wrong, delegateQueue: nil)
+        defer { wrongSession.invalidateAndCancel() }
+        do {
+            _ = try await wrongSession.data(from: url.appendingPathComponent("v1/health"))
+            XCTFail("Wrong pin must never be accepted")
+        } catch {
+            // Expected TLS cancellation
+        }
     }
 }
