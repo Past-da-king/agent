@@ -26,7 +26,7 @@ final class AgentUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Transport"].exists)
         screenshot("03-openui-card")
         app.buttons["switch-node"].tap()
-        XCTAssertTrue(app.staticTexts["Switch node"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Switch to server"].waitForExistence(timeout: 10))
         screenshot("14-switch")
         app.buttons["Cancel"].firstMatch.tap()
         app.buttons["Library"].tap()
@@ -35,6 +35,7 @@ final class AgentUITests: XCTestCase {
         app.buttons["Settings"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 8))
         screenshot("09-settings")
+        app.swipeUp()
         app.buttons["About"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["About"].waitForExistence(timeout: 8))
         screenshot("10-about")
@@ -103,6 +104,23 @@ final class AgentUITests: XCTestCase {
         XCTAssertTrue(app.textFields["Title"].waitForExistence(timeout: 8))
         screenshot("15-create")
         app.buttons["Cancel"].firstMatch.tap()
+    }
+
+    @MainActor
+    func testVoiceNotes() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-fixture", "--build5"]
+        app.launch()
+        let play = app.buttons["Play voice note"].firstMatch
+        XCTAssertTrue(play.waitForExistence(timeout: 12))
+        play.tap()
+        let pause = app.buttons["Pause voice note"].firstMatch
+        XCTAssertTrue(pause.waitForExistence(timeout: 6))
+        screenshot("16-voice-playback")
+        pause.tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: pause)], timeout: 5), .completed)
+        app.buttons["Transcript"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Can you walk me through the changes?"].waitForExistence(timeout: 5))
     }
 
     private func screenshot(_ name: String) {

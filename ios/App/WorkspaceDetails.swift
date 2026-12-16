@@ -221,7 +221,11 @@ struct ProjectThread:View {
                 ForEach(rows){row in
                     VStack(alignment:.leading,spacing:6){
                         Text(row.kind=="user" ? "You" : model.agentName).font(.caption.bold()).foregroundStyle(.secondary)
-                        MessageContent(message:row.text,palette:Palette(dark:scheme == .dark)){draft=$0}
+                        if row.voiceSource != nil || row.kind == "voice_note" {
+                            VoiceBubble(model:model, audio:model.library, row:row, palette:Palette(dark:scheme == .dark))
+                        } else {
+                            MessageContent(message:row.text,palette:Palette(dark:scheme == .dark)){draft=$0}
+                        }
                     }.id(row.id)
                 }
             }.onChange(of:rows.last?.id){_,id in if let id {reader.scrollTo(id,anchor:.bottom)}}
@@ -239,7 +243,7 @@ struct ProjectThread:View {
     }
     func load() async {
         do {
-            let args:Fields=["chat":id,"limit":100,"newestFirst":true,"kinds":["user","agent","notice"]]
+            let args:Fields=["chat":id,"limit":100,"newestFirst":true,"kinds":["user","agent","notice","voice_note"]]
             let value=try await model.request("data.where",["chat_item",args])
             let bytes=try JSONSerialization.data(withJSONObject:value)
             rows=try JSONDecoder().decode([ChatRow].self,from:bytes).sorted{$0.createdAt<$1.createdAt}

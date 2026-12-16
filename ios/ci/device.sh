@@ -13,6 +13,7 @@ ruby -ryaml -e '
   spec["schemes"] = { "Agent" => { "build" => { "targets" => { "Agent" => "all" } } } }
   File.write("device.yml",spec.to_yaml)
 '
+node ci/alternate-icons.mjs
 xcodegen generate --spec device.yml
 xcodebuild -project Agent.xcodeproj -scheme Agent -configuration Release -sdk iphoneos \
   -destination 'generic/platform=iOS' -derivedDataPath DeviceBuild ARCHS=arm64 \

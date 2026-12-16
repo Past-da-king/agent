@@ -15,7 +15,7 @@ struct Launcher: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "AgentLauncher", provider: Provider()) { _ in
             VStack(alignment: .leading) {
-                Image("AgentMark").resizable().frame(width: 42, height: 42).widgetAccentable()
+                Mark(size: 42).widgetAccentable()
                 Spacer()
                 Text("Ask Agent").font(.headline)
                 Text("Write or record").font(.caption).foregroundStyle(.secondary)
@@ -28,7 +28,7 @@ struct Working: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: AgentActivity.self) { context in
             HStack {
-                Image("AgentMark").resizable().frame(width: 30, height: 30)
+                Mark(size: 30)
                 Text("Agent is working").font(.headline)
                 Spacer()
                 Text(context.state.started, style: .timer).monospacedDigit().fixedSize()
@@ -37,9 +37,9 @@ struct Working: Widget {
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) { Text("Agent is working") }
                 DynamicIslandExpandedRegion(.trailing) { Text(context.state.started, style: .timer) }
-            } compactLeading: { Image("AgentMark").resizable().scaledToFit() }
+            } compactLeading: { Mark(size: 20) }
               compactTrailing: { Text(context.state.started, style: .timer).frame(width: 48) }
-              minimal: { Image("AgentMark").resizable().scaledToFit() }
+              minimal: { Mark(size: 20) }
               .widgetURL(URL(string: "agent://chat"))
         }
     }

@@ -10,15 +10,27 @@ final class AudioLibrary: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published var playing: URL?
     @Published var clips: [URL] = []
     private var player: AVAudioPlayer?
+    @Published private(set) var paused = false
+    var position: TimeInterval { player?.currentTime ?? 0 }
+    func seek(_ seconds: TimeInterval) { player?.currentTime = seconds }
+    func toggle(_ url: URL, from seconds: TimeInterval) throws {
+        if playing == url, let player {
+            if paused { paused = !player.play() }
+            else { player.pause(); paused = true }
+        } else {
+            try play(url)
+            seek(seconds)
+        }
+    }
     static var directory: URL { URL.applicationSupportDirectory.appending(path: "Recordings", directoryHint: .isDirectory) }
     static func newClip() throws -> URL {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
             attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
-        return directory.appending(path: UUID().uuidString + ".m4a")
+        return directory.appending(path: UUID().uuidString.lowercased() + ".wav")
     }
     func reload() {
         let urls = (try? FileManager.default.contentsOfDirectory(at: Self.directory, includingPropertiesForKeys: [.creationDateKey])) ?? []
-        clips = urls.filter { ["m4a", "caf"].contains($0.pathExtension) }.sorted { date($0) > date($1) }
+        clips = urls.filter { ["m4a", "caf", "wav"].contains($0.pathExtension) }.sorted { date($0) > date($1) }
     }
     func date(_ url: URL) -> Date {
         (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
@@ -28,6 +40,7 @@ final class AudioLibrary: NSObject, ObservableObject, AVAudioPlayerDelegate {
         player?.stop()
         player = nil
         playing = nil
+        paused = false
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
     func play(_ url: URL, bytes: Data? = nil) throws {

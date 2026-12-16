@@ -40,6 +40,7 @@ targets:
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         NSMicrophoneUsageDescription: Record voice notes to send to your Agent node.
+        NSSpeechRecognitionUsageDescription: Make a fallback caption on this iPhone for your voice note.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         NSLocalNetworkUsageDescription: Connect to your paired Agent node.
@@ -50,15 +51,20 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.past9.agent.ios
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "ForestGhost VioletGhost"
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         SWIFT_VERSION: "5.0"
         MARKETING_VERSION: "0.2.0"
-        CURRENT_PROJECT_VERSION: "4"
+        CURRENT_PROJECT_VERSION: "5"
         TARGETED_DEVICE_FAMILY: "1"
   AgentWidget:
     type: app-extension
     platform: iOS
     sources: [Widget, Shared]
+    entitlements:
+      path: Widget/AgentWidget.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.past9.agent.ios]
     info:
       path: Widget/Info.plist
       properties:
@@ -72,7 +78,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.past9.agent.ios.widget
         SWIFT_VERSION: "5.0"
         MARKETING_VERSION: "0.2.0"
-        CURRENT_PROJECT_VERSION: "4"
+        CURRENT_PROJECT_VERSION: "5"
         TARGETED_DEVICE_FAMILY: "1"
         SKIP_INSTALL: YES
   AgentShare:
@@ -102,7 +108,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.past9.agent.ios.share
         SWIFT_VERSION: "5.0"
         MARKETING_VERSION: "0.2.0"
-        CURRENT_PROJECT_VERSION: "4"
+        CURRENT_PROJECT_VERSION: "5"
         TARGETED_DEVICE_FAMILY: "1"
         SKIP_INSTALL: YES
   AgentUITests:

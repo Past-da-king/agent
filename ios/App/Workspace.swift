@@ -128,7 +128,8 @@ struct Hub: View {
     @State var selected:URL?
     @State var importing=false
     @State var showDone=false
-    var palette:Palette { Palette(dark:scheme == .dark) }
+    @AppStorage("accent", store: Look.store) private var accent = "iris"
+    var palette:Palette { Palette(dark:scheme == .dark, colors: Accent.named(accent)) }
     var pending:[ChatRow] { model.rows.filter { $0.isPendingApproval || ($0.kind=="question" && $0.metadata["answer"]==nil) } }
     var active:[Entry] { data["helpers"].filter{$0["state"]=="working"} }
     var today:[Entry] { data["task"].filter { $0["status"] != "done" && ($0.due.map { Calendar.current.isDateInToday($0) } ?? false) } }
@@ -142,6 +143,13 @@ struct Hub: View {
             }
             .sheet(item:$edit) { target in EntryEditor(area:target,entry:nil) }
             .sheet(item:$review) { row in ApprovalReview(row:row) }
+            .onAppear {
+                if area == .home && model.link?.name == "DESKTOP-MSHPVRG" && model.answerOrder.count == 1 &&
+                    !UserDefaults.standard.bool(forKey:"offeredServer") {
+                    UserDefaults.standard.set(true,forKey:"offeredServer")
+                    pair = true
+                }
+            }
             .sheet(isPresented:$pair) {
                 NavigationStack {
                     PairView(model:model,palette:palette,switching:true)
@@ -203,7 +211,7 @@ struct Hub: View {
         .toolbar {
             if area == .home {
                 ToolbarItem(placement:.topBarTrailing) { NavigationLink(value:Area.search){Label("Search",systemImage:"magnifyingglass")} }
-                ToolbarItem(placement:.topBarLeading) { Button { pair=true } label: { Label(model.link?.name ?? "Connect",systemImage:model.online ? "checkmark.circle.fill":"wifi.slash").labelStyle(.titleAndIcon).font(.subheadline) } }
+                ToolbarItem(placement:.topBarLeading) { Button { pair=true } label: { Label(model.nodeStatus,systemImage:model.online ? "checkmark.circle.fill":"wifi.slash").labelStyle(.titleAndIcon).font(.subheadline) }.disabled(model.busy || model.recording || call.active) }
             }
             if [.task,.goal,.project,.memory,.people,.trigger].contains(area) {
                 ToolbarItem(placement:.topBarTrailing){Button("Add",systemImage:"plus"){edit=area}}
@@ -289,7 +297,7 @@ extension Hub {
             }
             route(.notifications)
         case .devices:
-            Button("Link another node",systemImage:"qrcode.viewfinder"){pair=true}
+            Button("Switch to server",systemImage:"qrcode.viewfinder"){pair=true}.disabled(model.busy || model.recording || call.active)
             entries(.devices)
         case .workers:
             Section("On the connected node") {
@@ -325,7 +333,7 @@ extension Hub {
             VStack(alignment:.leading,spacing:18){
                 HStack {
                     VStack(alignment:.leading,spacing:5){
-                        Text(Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day())).font(.subheadline).foregroundStyle(.secondary)
+                        Text(model.fixture ? "Tuesday, December 15" : Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day())).font(.subheadline).foregroundStyle(.secondary)
                         Text(greeting).font(.title.bold())
                     }
                     Spacer()
@@ -352,7 +360,7 @@ extension Hub {
         }
     }
     var greeting:String {
-        let hour=Calendar.current.component(.hour,from:Date())
+        let hour = model.fixture ? 9 : Calendar.current.component(.hour,from:Date())
         let prefix=hour<12 ? "Good morning" : hour<18 ? "Good afternoon":"Good evening"
         return data.user.isEmpty ? prefix : "\(prefix), \(data.user.split(separator:" ").first.map(String.init) ?? data.user)"
     }

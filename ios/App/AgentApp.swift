@@ -32,14 +32,15 @@ struct AgentApp: App {
 
 struct Palette {
     let dark: Bool
+    var colors = Look.accent
     var canvas: Color { color(0xFAF8F4, 0x131218) }
     var surface: Color { color(0xFEFDFB, 0x1F1E25) }
     var quiet: Color { color(0xF5F3EE, 0x1A1920) }
     var ink: Color { color(0x1B1A1F, 0xE9E7EE) }
     var muted: Color { color(0x4A4852, 0xBDBAC8) }
-    var accent: Color { color(0x4A3FD1, 0xC3BBFF) }
-    var onAccent: Color { color(0xFBFAFF, 0x241A7A) }
-    var accentSurface: Color { color(0xE4E0FF, 0x3A2FB0) }
+    var accent: Color { colors.color(dark) }
+    var onAccent: Color { colors.color(dark, 1) }
+    var accentSurface: Color { colors.color(dark, 2) }
     var line: Color { color(0xCAC6D2, 0x47454F) }
     var colorForReview: Color { color(0x8A5100, 0xFFB86B) }
     var danger: Color { color(0xB3261E, 0xF2B8B5) }
@@ -67,7 +68,8 @@ struct FilledButton: ButtonStyle {
 struct RootView: View {
     @ObservedObject var model: ChatModel
     @Environment(\.colorScheme) private var scheme
-    private var palette: Palette { Palette(dark: scheme == .dark) }
+    @AppStorage("accent", store: Look.store) private var accent = "iris"
+    private var palette: Palette { Palette(dark: scheme == .dark, colors: Accent.named(accent)) }
 
     var body: some View {
         Group {
@@ -79,6 +81,7 @@ struct RootView: View {
         }
         .background(palette.canvas.ignoresSafeArea())
         .foregroundStyle(palette.ink)
+        .accentColor(palette.accent)
         .tint(palette.accent)
     }
 }
@@ -87,6 +90,7 @@ struct PairView: View {
     @ObservedObject var model: ChatModel
     let palette: Palette
     var switching = false
+    @Environment(\.dismiss) private var dismiss
     @State private var link = ProcessInfo.processInfo.environment["FIXTURE_LINK"] ?? ""
     @State private var host = ""
     @State private var code = ""
@@ -104,7 +108,7 @@ struct PairView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
-                Welcome(title: switching ? "Switch node" : "Meet Agent", subtitle: switching ? "Create a pairing offer on your always-on server. Scan its QR code or enter its address and short code." : "Choose the server or computer that will stay online. Open Devices and choose Add a device.")
+                introduction
                 VStack(spacing: 14) {
                     if DataScannerViewController.isSupported || ProcessInfo.processInfo.arguments.contains("--ui-fixture") {
                         Button("Scan pairing code", systemImage: "qrcode.viewfinder") { scanning = true }
@@ -120,8 +124,14 @@ struct PairView: View {
                         field("Pairing code", prompt: "ABCD-EFGH", value: $code)
                             .textInputAutocapitalization(.characters).accessibilityIdentifier("pair-code")
                     } else {
-                        field("Pairing link", prompt: "agent://pair…", value: $link)
-                            .keyboardType(.URL).accessibilityIdentifier("pair-link")
+                        HStack(alignment: .bottom) {
+                            field("Pairing link", prompt: "agent://pair…", value: $link)
+                                .keyboardType(.URL).accessibilityIdentifier("pair-link")
+                            PasteButton(payloadType: String.self) { values in
+                                link = values.first ?? ""
+                                model.error = nil
+                            }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 52)
+                        }
                     }
                     if let status = model.pairingStatus { Text(status).font(.footnote).foregroundStyle(palette.muted) }
                     if let error = model.error { Text(error).font(.footnote).foregroundStyle(palette.danger) }
@@ -134,16 +144,24 @@ struct PairView: View {
                     .buttonStyle(FilledButton(palette: palette))
                     .disabled(checking || model.busy || (useCode ? host.isEmpty || code.isEmpty : link.isEmpty))
                     .opacity((useCode ? host.isEmpty || code.isEmpty : link.isEmpty) ? 0.55 : 1)
+                    answerOrder
                     Label("Use the same Wi-Fi for a local address, or connect to your server over HTTPS.", systemImage: "wifi")
                         .foregroundStyle(.secondary).font(.footnote)
                 }
             }
             .frame(maxWidth: 490)
             .padding(.horizontal, 24)
-            .padding(.vertical, 40)
+            .padding(.vertical, switching ? 12 : 40)
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
+        .onAppear {
+            if switching && model.link?.name == "DESKTOP-MSHPVRG" {
+                host = ServerHint.address
+                useCode = true
+            }
+        }
+        .onChange(of: model.link?.deviceID) { _,_ in if switching { dismiss() } }
         .onOpenURL { url in
             guard url.scheme == "agent", url.host == "pair" else { return }
             useCode = false
@@ -154,6 +172,7 @@ struct PairView: View {
         .sheet(isPresented: $scanning) {
             NavigationStack {
                 PairScanner { result in
+                    useCode = false
                     link = result
                     scanning = false
                     Task { await submit() }
@@ -170,7 +189,8 @@ struct PairView: View {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Verify the node").font(.title2.bold())
                 Text("Compare this fingerprint with the one shown on the node before linking.")
-                Text(verification.pin).font(.callout.monospaced()).textSelection(.enabled)
+                Text(ServerHint.display(verification.pin)).font(.title3.monospaced().bold()).textSelection(.enabled)
+                Text(verification.pin).font(.footnote.monospaced()).textSelection(.enabled)
                 Button("Fingerprint matches") {
                     self.verification = nil
                     Task { await model.pair(verification.offer, checkedFingerprint: verification.pin) }
@@ -182,6 +202,56 @@ struct PairView: View {
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
             .presentationBackground(palette.canvas)
+        }
+    }
+
+    @ViewBuilder private var introduction: some View {
+        if switching {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Switch to server").font(.title.bold())
+                Text("Link an always-on server to try it first. Your computer stays available as a fallback.")
+                    .foregroundStyle(palette.muted)
+                if model.link?.name == "DESKTOP-MSHPVRG" || model.link?.displayName == "impetix" || model.fixture {
+                    Button {
+                        useCode = true
+                        host = ServerHint.address
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Label("impetix", systemImage: "server.rack").font(.headline)
+                            Text(ServerHint.address)
+                            Text(ServerHint.words).font(.footnote.monospaced())
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding()
+                            .background(palette.surface, in: RoundedRectangle(cornerRadius: 16))
+                    }.buttonStyle(.plain).accessibilityHint("Fill the server address")
+                }
+            }
+        } else {
+            Welcome(title: "Meet Agent", subtitle: "Link an always-on server or computer. Open Devices and choose Add a device.")
+        }
+    }
+
+    @ViewBuilder private var answerOrder: some View {
+        if switching && !model.answerOrder.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Answer order").font(.headline)
+                Text("Tap a paired node to try it first.").font(.footnote).foregroundStyle(palette.muted)
+                ForEach(Array(model.answerOrder.enumerated()), id: \.element.fingerprint) { index, saved in
+                    Button {
+                        Task {
+                            do { try await model.prefer(saved); dismiss() }
+                            catch { model.error = error.localizedDescription }
+                        }
+                    } label: {
+                        HStack {
+                            Text("\(index + 1).  " + saved.displayName)
+                            Spacer()
+                            if saved.fingerprint == model.link?.fingerprint {
+                                Text(model.online ? "Online" : "Offline").foregroundStyle(palette.muted)
+                            }
+                        }.frame(minHeight: 44)
+                    }.disabled(model.busy || model.recording)
+                }
+            }
         }
     }
 
@@ -209,6 +279,9 @@ struct PairView: View {
                 let pin: String
                 do { pin = try await NodeClient.inspect(address) }
                 catch { throw WireError.rejected("\(address.absoluteString) · \(error.localizedDescription) (\((error as NSError).code)). Allow Local Network and check Wi-Fi.") }
+                guard ServerHint.matches(address, pin: pin) else {
+                    throw WireError.rejected("The fingerprint does not match impetix. Check the address and server certificate.")
+                }
                 verification = Verification(offer: offer, pin: pin)
             } else {
                 await model.pair(try PairOffer(link: link), checkedFingerprint: nil)
@@ -259,7 +332,7 @@ struct ChatView: View {
                         }
                         if model.thinking {
                             HStack(spacing: 8) {
-                                ProgressView()
+                                Mark(size: 28, busy: true)
                                 Text(model.agentName + " is working").foregroundStyle(palette.muted)
                             }
                             .font(.footnote)
@@ -306,6 +379,11 @@ struct ChatView: View {
         .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { result in
             do { model.file = try result.get() } catch { model.error = error.localizedDescription }
         }
+        #if DEBUG
+        .onAppear {
+            if model.fixture && ProcessInfo.processInfo.arguments.contains("--preview-switch") { switching = true }
+        }
+        #endif
         .sheet(isPresented: $switching) {
             NavigationStack {
                 PairView(model: model, palette: palette, switching: true)
@@ -351,7 +429,7 @@ struct ChatView: View {
         VStack(spacing: 1) {
             Text(model.agentName).font(.headline).lineLimit(1)
             HStack(spacing: 4) {
-                Text(call.active ? call.status : (model.online ? link.name : link.name + " · Offline"))
+                Text(call.active ? call.status : model.nodeStatus)
                     .lineLimit(1).truncationMode(.middle)
                 Image(systemName: "chevron.down").font(.caption2.bold())
             }.font(.caption).foregroundStyle(palette.muted)
@@ -386,7 +464,9 @@ struct ChatView: View {
     }
 
     @ViewBuilder private func message(_ row: ChatRow) -> some View {
-        if row.kind == "user" {
+        if row.voiceSource != nil || row.kind == "voice_note" {
+            VoiceBubble(model: model, audio: model.library, row: row, palette: palette)
+        } else if row.kind == "user" {
             Text(row.text)
                 .textSelection(.enabled)
                 .padding(.vertical, 11).padding(.horizontal, 17)
@@ -398,10 +478,6 @@ struct ChatView: View {
             MediaCard(model: model, row: row)
         } else if row.kind == "question" {
             Question(model: model, row: row)
-        } else if row.kind == "voice_note" {
-            Button("Play or stop voice note", systemImage: "waveform") { Task { await model.playNote(row) } }
-                .frame(minHeight: 44).disabled(model.recording || !model.online || call.active)
-            DisclosureGroup("Transcript") { Text(row.text).textSelection(.enabled) }
         } else if row.kind == "approval" {
             VStack(alignment: .leading, spacing: 8) {
                 Label("Approval", systemImage: "checkmark.shield.fill").font(.subheadline.weight(.semibold)).foregroundStyle(palette.colorForReview)
@@ -452,6 +528,9 @@ struct ChatView: View {
                     .labelStyle(.iconOnly).frame(width: 44, height: 44).disabled(model.busy || model.recording)
                 if model.recording {
                     SoundMeter(model: model)
+                } else if model.audio != nil {
+                    Text(model.busy ? "Sending recording…" : "Send recording")
+                        .foregroundStyle(palette.muted).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 } else {
                 TextField("Message", text: $model.draft, prompt: Text("Message " + model.agentName).foregroundStyle(palette.muted), axis: .vertical)
                     .lineLimit(1...5)
@@ -460,7 +539,7 @@ struct ChatView: View {
                     .disabled(model.busy)
                     .onChange(of: model.draft) { _, _ in model.draftChanged() }
                 }
-                if (model.draft.isEmpty && model.audio == nil && model.file == nil) || model.recording {
+                if (model.draft.isEmpty && model.audio == nil && model.vaultRef == nil) || model.recording {
                 Button {
                     Task { await model.toggleRecording() }
                 } label: {

@@ -109,3 +109,21 @@ public struct ChatRow: Decodable, Identifiable {
         self.meta = meta
     }
 }
+
+public enum ServerHint {
+    public static let address = "https://159.195.109.117:7787"
+    public static let words = "032D 291D 5B6E 0DF9"
+
+    // Mirrors devices/service.ts fingerprintWords. Only the full digest is a TLS pin.
+    public static func display(_ pin: String) -> String {
+        let base = pin.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        guard let bytes = Data(base64Encoded: base + "="), bytes.count == 32 else { return "" }
+        return stride(from: 0, to: 8, by: 2).map {
+            String(format: "%02X%02X", bytes[$0], bytes[$0+1])
+        }.joined(separator: " ")
+    }
+
+    public static func matches(_ url: URL, pin: String) -> Bool {
+        url.absoluteString != address || display(pin) == words
+    }
+}

@@ -1,12 +1,7 @@
 import SwiftUI
 import AgentProtocol
-
-struct Mark: View {
-    var size: CGFloat
-    var body: some View {
-        Image("AgentMark").resizable().scaledToFit().frame(width: size, height: size).accessibilityHidden(true)
-    }
-}
+import WidgetKit
+import UIKit
 
 struct Welcome: View {
     let title: String
@@ -63,6 +58,41 @@ struct SoundMeter: View {
 struct AgentSettings: View {
     @ObservedObject var model: ChatModel
     @State private var status: String?
+    @Environment(\.colorScheme) private var scheme
+    @EnvironmentObject private var call: LiveCall
+    @AppStorage("accent", store: Look.store) private var accent = "iris"
+    @AppStorage("mascot", store: Look.store) private var mascot = "scout"
+    @State private var picker: Choice?
+    @State private var switching = false
+    @State private var alternate = UIApplication.shared.alternateIconName
+    private var iconTitle: String {
+        switch alternate {
+        case "ForestGhost": return "Forest Ghost"
+        case "VioletGhost": return "Violet Ghost"
+        default: return "Original"
+        }
+    }
+
+    private func iconButton(_ name: String?, _ title: String) -> some View {
+        Button {
+            picker = nil
+            guard alternate != name else { return }
+            UIApplication.shared.setAlternateIconName(name) { error in
+                Task { @MainActor in
+                    alternate = UIApplication.shared.alternateIconName
+                    if let error { status = error.localizedDescription }
+                }
+            }
+        } label: {
+            HStack { Text(title); Spacer(); if name == alternate { Image(systemName: "checkmark") } }
+        }
+    }
+
+    enum Choice: String, Identifiable {
+        case colour = "Accent colour", mascot = "Mascot", theme = "Theme", icon = "Home Screen icon"
+        var id: String { rawValue }
+    }
+    private var palette: Palette { Palette(dark: scheme == .dark, colors: Accent.named(accent)) }
     @AppStorage("appearance") var appearance = "System"
     @AppStorage("showTimes") private var showTimes = true
     @AppStorage("feedback") private var feedback = true
@@ -73,9 +103,19 @@ struct AgentSettings: View {
                     Mark(size: 54)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(model.agentName).font(.title2.bold())
-                        Text(model.link?.name ?? "Offline").foregroundStyle(.secondary)
+                        Text(model.nodeStatus).foregroundStyle(.secondary)
                     }
                 }.padding(.vertical, 8)
+                Button("Switch to server", systemImage: "server.rack") { model.error = nil; switching = true }
+                    .disabled(model.busy || model.recording || call.active)
+            }
+            Section("Appearance") {
+                choice(.colour, accent.capitalized)
+                choice(.mascot, mascot.capitalized)
+                choice(.theme, appearance)
+                if UIApplication.shared.supportsAlternateIcons { choice(.icon, iconTitle) }
+            }
+            Section {
                 NavigationLink { Hub(area:.devices,chat:.constant(false)) } label: { Label("Linked devices", systemImage: "laptopcomputer.and.iphone") }
                 NavigationLink { Hub(area:.profiles,chat:.constant(false)) } label: { Label("Profiles", systemImage: "person.crop.circle") }
             }
@@ -99,8 +139,92 @@ struct AgentSettings: View {
                     LabeledContent("Build", value: info?["CFBundleVersion"] as? String ?? "Unknown")
                 }.navigationTitle("About").navigationBarTitleDisplayMode(.inline)
             } label: { Label("About", systemImage: "info.circle") }
-            Section("Appearance") { Picker("Theme",selection:$appearance) { ForEach(["System","Light","Dark"],id:\.self) { Text($0).tag($0) } } }
             Section("Assistant") { ForEach([Area.profile,.voice,.notifications,.models,.automation,.wakes,.connections]) { target in NavigationLink(value:target){ Label(target.rawValue,systemImage:target.icon) } } }
-        }.navigationTitle("Settings").tint(.accentColor)
+        }.navigationTitle("Settings")
+        .sheet(isPresented: $switching) {
+            NavigationStack {
+                PairView(model: model, palette: palette, switching: true)
+                    .toolbar { Button("Cancel") { switching = false } }
+            }
+        }
+        #if DEBUG
+        .onAppear {
+            if model.fixture && ProcessInfo.processInfo.arguments.contains("--preview-colours") { picker = .colour }
+            if model.fixture && ProcessInfo.processInfo.arguments.contains("--preview-mascots") { picker = .mascot }
+        }
+        #endif
+        .sheet(item: $picker) { target in
+            NavigationStack {
+                Group {
+                    if target == .icon {
+                        List {
+                            iconButton(nil, "Original")
+                            iconButton("ForestGhost", "Forest Ghost")
+                            iconButton("VioletGhost", "Violet Ghost")
+                        }
+                    } else if target == .theme {
+                        List(["System","Light","Dark"], id: \.self) { value in
+                            Button { appearance = value; picker = nil } label: {
+                                HStack { Text(value); Spacer(); if appearance == value { Image(systemName: "checkmark") } }
+                            }
+                        }
+                    } else {
+                        ScrollView {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 94))], spacing: 18) {
+                                if target == .colour {
+                                    ForEach(Accent.all) { item in
+                                        tile(item.id, selected: accent == item.id, action: { accent = item.id }) {
+                                            Circle().fill(item.color(scheme == .dark)).frame(width: 44, height: 44)
+                                        }
+                                    }
+                                } else {
+                                    ForEach(Mascot.all) { item in
+                                        tile(item.id, selected: mascot == item.id, action: { mascot = item.id }) {
+                                            Mark(size: 54, choice: item.id)
+                                        }
+                                    }
+                                }
+                            }.padding()
+                        }
+                    }
+                }
+                .navigationTitle(target.rawValue).navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button("Done") { picker = nil } }
+                .background(palette.canvas)
+            }.presentationDetents(target == .theme || target == .icon ? [.medium,.large] : [.large])
+                .presentationDragIndicator(.visible)
+        }
+        .onChange(of: accent + mascot) { _,_ in
+            #if !SIDELOAD
+            WidgetCenter.shared.reloadAllTimelines()
+            #endif
+        }
+    }
+
+    private func choice(_ item: Choice, _ value: String) -> some View {
+        Button { picker = item } label: {
+            HStack {
+                Text(item.rawValue)
+                Spacer()
+                if item == .colour { Circle().fill(palette.accent).frame(width: 22,height: 22) }
+                if item == .mascot { Mark(size: 32) }
+                Text(value).foregroundStyle(.secondary)
+                Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+            }.frame(minHeight: 44).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+
+    private func tile<Icon: View>(_ id: String, selected: Bool, action: @escaping () -> Void,
+                                  @ViewBuilder icon: () -> Icon) -> some View {
+        Button(action: action) {
+            VStack {
+                icon().frame(width: 60,height: 60)
+                    .overlay { if selected { Circle().stroke(palette.accent, lineWidth: 2) } }
+                HStack(spacing: 3) {
+                    if selected { Image(systemName: "checkmark") }
+                    Text(id.capitalized)
+                }.font(.subheadline)
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

@@ -1,4 +1,5 @@
 import UIKit
+import SwiftUI
 import UniformTypeIdentifiers
 
 final class ShareController: UIViewController {
@@ -28,7 +29,10 @@ final class ShareController: UIViewController {
     }
     private func complete(_ saved: Bool) {
         view.backgroundColor = .systemBackground
-        let config = UIButton.Configuration.filled()
+        var config = UIButton.Configuration.filled()
+        let dark = traitCollection.userInterfaceStyle == .dark
+        config.baseBackgroundColor = UIColor(Look.accent.color(dark))
+        config.baseForegroundColor = UIColor(Look.accent.color(dark, 1))
         let button = UIButton(configuration: config, primaryAction: UIAction(title: saved ? "Saved to Agent · Done" : "Could not save · Close") { [weak self] _ in
             self?.extensionContext?.completeRequest(returningItems: nil)
         })

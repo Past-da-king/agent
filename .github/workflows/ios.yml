@@ -96,6 +96,13 @@ jobs:
           name: preview-${{ matrix.phone }}
           path: ios/artifacts/*.png
           retention-days: 7
+      - name: Publish Build 5 Simulator fixtures
+        uses: actions/upload-artifact@v4
+        with:
+          name: build5-proof-${{ matrix.phone }}
+          path: ios/artifacts/build5-*.png
+          retention-days: 7
+          if-no-files-found: error
       - name: Light interaction tests
         if: always() && steps.boot.outcome == 'success'
         timeout-minutes: 12

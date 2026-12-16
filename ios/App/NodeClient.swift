@@ -4,13 +4,7 @@ import Foundation
 import Security
 import UIKit
 
-struct Link: Codable {
-    let address: URL
-    let fingerprint: String
-    let pass: String
-    let name: String
-    var deviceID: String? = nil
-}
+typealias Link = PairedNode
 
 enum LinkStore {
     private static let key: [String: Any] = [
@@ -19,16 +13,16 @@ enum LinkStore {
         kSecAttrAccount as String: "node-link"
     ]
 
-    static func load() -> Link? {
+    static func load() -> [Link]? {
         var query = key
         query[kSecReturnData as String] = true
         var item: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
               let data = item as? Data else { return nil }
-        return try? JSONDecoder().decode(Link.self, from: data)
+        return PairedNode.restore(data)
     }
 
-    static func save(_ link: Link) throws {
+    static func save(_ link: [Link]) throws {
         let data = try JSONEncoder().encode(link)
         let changes = [kSecValueData as String: data]
         let result = SecItemUpdate(key as CFDictionary, changes as CFDictionary)
@@ -125,6 +119,9 @@ final class NodeClient {
     static func pair(_ offer: PairOffer, checkedFingerprint: String? = nil, progress: (String) -> Void) async throws -> Link {
         guard let fingerprint = offer.fingerprint ?? checkedFingerprint else { throw WireError.invalidOffer }
         var failures: [String] = []
+        guard offer.addresses.allSatisfy({ ServerHint.matches($0, pin: fingerprint) }) else {
+            throw WireError.rejected("The fingerprint does not match impetix. Check the offer on your server.")
+        }
         for address in offer.addresses {
             progress("Connecting to " + address.absoluteString + "…")
             let client = session(NodeTrust(address: address, fingerprint: fingerprint))
@@ -153,7 +150,7 @@ final class NodeClient {
             guard let reply = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let pass = reply["pass"] as? String, !pass.isEmpty else { throw WireError.invalidResponse }
             let node = reply["node"] as? [String: Any]
-            return Link(address: address, fingerprint: fingerprint, pass: pass, name: node?["name"] as? String ?? "Agent node", deviceID: reply["deviceId"] as? String)
+            return Link(address: address, fingerprint: fingerprint, pass: pass, name: node?["name"] as? String ?? "Agent node", deviceID: reply["deviceId"] as? String, alternatives: offer.addresses.filter { $0 != address })
         }
         throw WireError.rejected(failures.joined(separator: "\n") + "\nAllow Local Network in Settings and use the same Wi-Fi as the computer. Tailnet addresses require Tailscale.")
     }
@@ -165,15 +162,27 @@ final class NodeClient {
                 "canOpenLinks": false, "canReceiveFiles": true, "canShowMedia": true, "fingerprint": "", "urls": [String]()]
     }
 
+    func attachment(_ path: String, on link: Link) async throws -> Data {
+        guard var parts = URLComponents(url: link.address.appendingPathComponent("v1/file"), resolvingAgainstBaseURL: false) else { throw WireError.invalidOffer }
+        parts.queryItems = [URLQueryItem(name: "path", value: path)]
+        parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        guard let url = parts.url else { throw WireError.invalidOffer }
+        var request = URLRequest(url: url)
+        request.setValue("Bearer " + link.pass, forHTTPHeaderField: "Authorization")
+        let (bytes, response) = try await session.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw WireError.invalidResponse }
+        return bytes
+    }
+
     func connect(_ link: Link) async throws {
         guard var url = URLComponents(url: link.address, resolvingAgainstBaseURL: false) else { throw WireError.invalidOffer }
         url.scheme = "wss"
         url.path = "/v1/rpc"
         guard let endpoint = url.url else { throw WireError.invalidOffer }
-        var request = URLRequest(url: endpoint)
+        var request = URLRequest(url: endpoint, timeoutInterval: 8)
         request.setValue("Bearer " + link.pass, forHTTPHeaderField: "Authorization")
         let socket = session.webSocketTask(with: request)
-        socket.maximumMessageSize = 32 * 1024 * 1024
+        socket.maximumMessageSize = 80 * 1024 * 1024
         self.socket = socket
         socket.resume()
         Task { await receive(socket) }
@@ -193,7 +202,14 @@ final class NodeClient {
             Task {
                 do {
                     try await send(["type": "call", "id": id, "method": method, "args": arguments], on: socket)
-                    try await Task.sleep(for: .seconds(method == "apps.catalog" || method == "apps.connectLink" ? 65 : 30))
+                    let timeout: Int
+                    switch method {
+                    case "voice.noteAudio": timeout = 180
+                    case "voice.takeChunk": timeout = 60
+                    case "apps.catalog", "apps.connectLink": timeout = 65
+                    default: timeout = 30
+                    }
+                    try await Task.sleep(for: .seconds(timeout))
                     pending.removeValue(forKey: id)?.resume(throwing: WireError.disconnected)
                 } catch {
                     pending.removeValue(forKey: id)?.resume(throwing: error)
@@ -235,5 +251,25 @@ final class NodeClient {
         for continuation in pending.values { continuation.resume(throwing: WireError.disconnected) }
         pending.removeAll()
         session.invalidateAndCancel()
+    }
+}
+
+extension NodeClient {
+    func upload(_ take: VoiceTake) async throws {
+        func checked(_ method: String, _ body: [String: Any]) async throws -> Int {
+            guard let reply = try await call(method, [body]) as? [String: Any],
+                  reply["ok"] as? Bool == true, let count = reply["received"] as? Int,
+                  (0...take.pcm.count).contains(count) else {
+                throw WireError.rejected("The node could not confirm the recording. Your audio is still here. Try sending again.")
+            }
+            return count
+        }
+        var offset = try await checked("voice.takeStart", take.start)
+        while offset < take.pcm.count {
+            let next = try await checked("voice.takeChunk", take.chunk(at: offset))
+            guard next > offset else { throw WireError.invalidResponse }
+            offset = next
+        }
+        guard try await checked("voice.takeEnd", take.finish) == take.pcm.count else { throw WireError.invalidResponse }
     }
 }

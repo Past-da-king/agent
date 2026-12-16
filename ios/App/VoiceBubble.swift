@@ -1,0 +1,187 @@
+import AgentProtocol
+import AVFoundation
+import SwiftUI
+
+private struct Waveform {
+    let duration: Double
+    let peaks: [CGFloat]
+
+    init(_ url: URL) throws {
+        let file = try AVAudioFile(forReading: url)
+        let length = Int(file.length)
+        guard length > 0, let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 8192) else {
+            throw WireError.invalidResponse
+        }
+        duration = Double(length) / file.processingFormat.sampleRate
+        var bins = Array(repeating: Float.zero, count: 48)
+        var at = 0
+        while at < length {
+            try Task.checkCancellation()
+            try file.read(into: buffer)
+            guard let samples = buffer.floatChannelData, buffer.frameLength > 0 else { break }
+            for i in 0..<Int(buffer.frameLength) {
+                let bin = min(47, (at + i) * 48 / length)
+                bins[bin] = max(bins[bin], abs(samples[0][i]))
+            }
+            at += Int(buffer.frameLength)
+        }
+        let maxPeak = max(0.001, bins.max() ?? 0)
+        peaks = bins.map { CGFloat($0/maxPeak).squareRoot() }
+    }
+}
+
+struct VoiceBubble: View {
+    @ObservedObject var model: ChatModel
+    @ObservedObject var audio: AudioLibrary
+    let row: ChatRow
+    let palette: Palette
+    @EnvironmentObject private var call: LiveCall
+    @State private var url: URL?
+    @State private var wave: Waveform?
+    @State private var position = 0.0
+    @State private var failure: String?
+    @State private var attempt = 0
+    @State private var expanded = false
+    @State private var demonstration = false
+
+    private var sent: Bool { row.kind == "user" }
+    private var ink: Color { sent ? palette.onAccent : palette.accent }
+    private var current: Bool { url != nil && audio.playing == url }
+    private var playing: Bool { demonstration || (current && !audio.paused) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let wave, let url {
+                HStack(spacing: 10) {
+                    Button {
+                        demonstration = false
+                        do { try audio.toggle(url, from: position) }
+                        catch { model.error = error.localizedDescription }
+                    } label: {
+                        Image(systemName: playing ? "pause.fill" : "play.fill")
+                            .frame(width: 44, height: 44).background(ink.opacity(0.14), in: Circle())
+                    }.buttonStyle(.plain)
+                        .accessibilityLabel(playing ? "Pause voice note" : "Play voice note")
+                    waveform(wave)
+                    Text(time(playing || position > 0 ? position : wave.duration))
+                        .monospacedDigit().font(.footnote.weight(.medium))
+                }.disabled(model.recording || call.active)
+                .task(id: playing) {
+                    while playing && !Task.isCancelled && !demonstration {
+                        position = audio.position
+                        try? await Task.sleep(for: .milliseconds(90))
+                    }
+                }
+                .onChange(of: audio.playing) { old, next in
+                    if old == url && next != url { position = 0 }
+                }
+                if position > 0 { Text("Duration " + time(wave.duration)).font(.caption) }
+            } else if let failure {
+                Button { attempt += 1 } label: { Label(failure + " Retry", systemImage: "arrow.clockwise") }
+                    .buttonStyle(.plain).frame(minHeight: 44)
+            } else {
+                ProgressView("Loading voice note…").tint(ink).frame(minHeight: 44)
+            }
+            transcript
+        }
+        .foregroundStyle(ink)
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background(sent ? palette.accent : palette.surface, in: RoundedRectangle(cornerRadius: 23))
+        .frame(maxWidth: 350)
+        .frame(maxWidth: .infinity, alignment: sent ? .trailing : .leading)
+        .task(id: LoadKey(source: row.voiceSource, online: model.online, attempt: attempt)) {
+            failure = nil
+            guard let source = row.voiceSource else { failure = "Audio unavailable."; return }
+            do {
+                let file = try await model.noteURL(source)
+                let shape = try await Task.detached { try Waveform(file) }.value
+                try Task.checkCancellation()
+                url = file
+                wave = shape
+                #if DEBUG
+                if model.fixture && row.id == "voice-playing" {
+                    position = 7
+                    demonstration = true
+                }
+                #endif
+            } catch {
+                if !Task.isCancelled { failure = "Cannot load audio." }
+            }
+        }
+    }
+
+    private struct LoadKey: Equatable {
+        let source: VoiceSource?
+        let online: Bool
+        let attempt: Int
+    }
+
+    @ViewBuilder private var transcript: some View {
+        let state = row.metadata["dictation"] as? [String: Any]
+        if state?["pending"] as? Bool == true {
+            Text("Transcribing…").font(.footnote)
+        } else {
+            if state?["failed"] as? Bool == true { Text("Full transcript unavailable").font(.footnote) }
+            if !row.text.isEmpty && row.text != "Listen to this voice note." && row.text != "…" {
+                Button { expanded.toggle() } label: {
+                    Label(expanded ? "Hide transcript" : "Transcript", systemImage: expanded ? "chevron.up" : "chevron.down")
+                        .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                }.buttonStyle(.plain)
+                if expanded { Text(row.text).textSelection(.enabled).foregroundStyle(sent ? palette.onAccent : palette.ink) }
+            }
+        }
+    }
+
+    private func time(_ seconds: Double) -> String {
+        String(format: "%d:%02d", Int(seconds)/60, Int(seconds)%60)
+    }
+
+    private func seek(_ seconds: Double, in wave: Waveform) {
+        position = min(max(0, seconds), max(0, wave.duration - 0.01))
+        if current { audio.seek(position) }
+    }
+
+    private func waveform(_ wave: Waveform) -> some View {
+        GeometryReader { proxy in
+            Canvas { context, size in
+                let pitch = size.width / CGFloat(wave.peaks.count)
+                for (i, peak) in wave.peaks.enumerated() {
+                    let height = max(3, peak * 35)
+                    let rect = CGRect(x: pitch * CGFloat(i), y: (size.height-height)/2, width: max(1,pitch*0.62), height: height)
+                    let elapsed = Double(i) / Double(wave.peaks.count) < position / wave.duration
+                    context.fill(Path(roundedRect: rect, cornerRadius: 2), with: .color(ink.opacity(elapsed ? 1 : 0.42)))
+                }
+            }.contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged {
+                    seek(Double($0.location.x / max(1,proxy.size.width)) * wave.duration, in: wave)
+                })
+        }.frame(height: 44)
+            .accessibilityElement().accessibilityLabel("Playback position")
+            .accessibilityValue(time(position) + " of " + time(wave.duration))
+            .accessibilityAdjustableAction { direction in seek(position + (direction == .increment ? 5 : -5), in: wave) }
+    }
+}
+
+#if DEBUG
+// Local synthetic PCM for Simulator snapshots. Freeze playback at seven seconds for reproducible progress.
+enum VoicePreview {
+    static func audio(_ source: VoiceSource) throws -> URL {
+        let duration = source == .note("reply.wav") ? 12 : 19
+        let url = FileManager.default.temporaryDirectory.appending(path: "fixture-\(duration).wav")
+        if FileManager.default.fileExists(atPath: url.path) { return url }
+        let format = AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1)!
+        let file = try AVAudioFile(forWriting: url, settings: format.settings)
+        let frames = AVAudioFrameCount(duration * 16_000)
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames)!
+        buffer.frameLength = frames
+        let samples = buffer.floatChannelData![0]
+        for i in 0..<Int(frames) {
+            let t = Double(i)/16000
+            let envelope = abs(sin(t * 1.7) * cos(t * 0.78))
+            samples[i] = Float(0.12 * envelope * sin(t * 1382))
+        }
+        try file.write(from: buffer)
+        return url
+    }
+}
+#endif

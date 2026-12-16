@@ -10,6 +10,7 @@ node --test Node/*.test.mjs
 ruby -c fastlane/Fastfile
 ruby ci/release-check.rb
 node ci/distribution.mjs --self-test
+node ci/alternate-icons.mjs
 xcodegen generate
 sdk="$(xcrun --sdk iphonesimulator --show-sdk-version)"
 echo "Selecting an iPhone for the Xcode iOS $sdk simulator SDK"
@@ -38,6 +39,7 @@ fi
 if [[ "$stage" == screens ]]; then
 app=DerivedData/Build/Products/Debug-iphonesimulator/Agent.app
 xcrun simctl install "$simulator" "$app"
+xcrun simctl status_bar "$simulator" override --time 09:41 --batteryState charged --batteryLevel 100
 for theme in light dark; do
   xcrun simctl ui "$simulator" appearance "$theme"
   xcrun simctl launch --terminate-running-process "$simulator" com.past9.agent.ios --ui-fixture
@@ -50,6 +52,16 @@ for theme in light dark; do
     xcrun simctl launch --terminate-running-process "$simulator" com.past9.agent.ios --ui-fixture "--preview-$view"
     sleep 4
     xcrun simctl io "$simulator" screenshot "artifacts/$theme-$view.png"
+  done
+  for proof in settings colours mascots node switch playing; do
+    args=(--ui-fixture --build5 "--preview-$proof")
+    case "$proof" in
+      settings|colours|mascots) args+=(--area-settings) ;;
+      node) args+=(--area-home) ;;
+    esac
+    xcrun simctl launch --terminate-running-process "$simulator" com.past9.agent.ios "${args[@]}"
+    sleep 4
+    xcrun simctl io "$simulator" screenshot "artifacts/build5-iPhone${PHONE:-15}-$theme-$proof.png"
   done
   for area in home chats task connections more approvals helpers project goal memory people devices profiles accounts learned trigger workers wakes live miniapp files recordings settings search profile voice notifications automation models history browser connect vault; do
     xcrun simctl launch --terminate-running-process "$simulator" com.past9.agent.ios --ui-fixture --preview-review "--area-$area"
