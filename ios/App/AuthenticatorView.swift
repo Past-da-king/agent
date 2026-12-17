@@ -13,6 +13,7 @@ struct AuthenticatorView: View {
     @State private var session: String?
     @State private var query = ""
     @State private var problem: String?
+    @State private var setupCode: String?
     @State private var copied: String?
     @State private var route: Route?
     @State private var working: Task<Void, Never>?
@@ -49,7 +50,15 @@ struct AuthenticatorView: View {
                 Label(problem, systemImage: "exclamationmark.circle").foregroundStyle(.secondary)
             }
             if session == nil {
-                if working != nil {
+                if let setupCode {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(setupCode).font(.title2.monospaced().weight(.semibold))
+                        Text("Match this setup code on your paired node, then approve this iPhone.")
+                            .foregroundStyle(.secondary)
+                        ProgressView("Waiting for approval")
+                    }
+                    .padding(.vertical, 8)
+                } else if working != nil {
                     ProgressView("Unlocking Authenticator…")
                 } else {
                     Button("Unlock Authenticator", systemImage: "faceid", action: unlock)
@@ -265,7 +274,8 @@ struct AuthenticatorView: View {
             #endif
             var reply = try await client.list()
             if (reply as? [String: Any])?["needsEnrolment"] as? Bool == true {
-                try await client.enrol()
+                defer { setupCode = nil }
+                try await client.enrol { setupCode = $0 }
                 reply = try await client.list()
             }
             try Task.checkCancellation()
@@ -365,6 +375,7 @@ struct AuthenticatorView: View {
         working?.cancel()
         working = nil
         session = nil
+        setupCode = nil
         codes = []
         lockedCodes = [:]
         copied = nil

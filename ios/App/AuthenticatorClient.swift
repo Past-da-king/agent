@@ -1,10 +1,12 @@
 import AgentProtocol
+import CryptoKit
 import Foundation
 import LocalAuthentication
 import Security
 
 struct AuthenticatorCode: Identifiable {
     let id: String
+    let vaultID: String
     let name: String
     let issuer: String
     let account: String
@@ -22,6 +24,7 @@ struct AuthenticatorCode: Identifiable {
               code.isEmpty || (code.utf8.count == digits && code.utf8.allSatisfy { (48...57).contains($0) })
         else { return nil }
         self.id = ref
+        vaultID = row["id"] as? String ?? ref
         self.name = name
         self.issuer = row["issuer"] as? String ?? ""
         self.account = row["account"] as? String ?? ""
@@ -39,11 +42,15 @@ struct AuthenticatorClient {
         try await model.request("vault.totp.list", [args])
     }
 
-    func enrol() async throws {
+    func enrol(showCode: (String) -> Void) async throws {
         let reply = try await model.request("vault.totp.enrol", [[:]])
         let (challenge, nonce) = try checked(reply, action: nil)
         let (signature, publicKey) = try await sign(challenge, reason: "Set up Authenticator on this iPhone", enrol: true)
         try Task.checkCancellation()
+        guard let spki = Data(base64Encoded: publicKey) else { throw WireError.invalidResponse }
+        let prefix = SHA256.hash(data: spki).prefix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+        let code = String(format: "%06u", prefix % 1_000_000)
+        showCode(String(code.prefix(3)) + " " + String(code.suffix(3)))
         let result = try await model.request("vault.totp.enrol", [["nonce": nonce, "signature": signature, "publicKey": publicKey]])
         guard (result as? [String: Any])?["enrolled"] as? Bool == true else { throw WireError.invalidResponse }
     }
@@ -71,7 +78,8 @@ struct AuthenticatorClient {
         if let action {
             guard fields["kind"] as? String == "use", fields["host"] as? String == "Authenticator",
                   fields["fields"] as? [String] == ["totp"], fields["action"] as? String == action,
-                  fields["itemId"] as? String == (item?.id ?? "authenticator"),
+                  fields["requester"] as? String == "phone:" + device,
+                  fields["itemId"] as? String == (item?.vaultID ?? "authenticator"),
                   item == nil || fields["itemName"] as? String == item?.name,
                   newName == nil || fields["purpose"] as? String == newName else { throw WireError.invalidResponse }
         } else {
@@ -108,7 +116,6 @@ struct AuthenticatorClient {
             kSecClass as String: kSecClassKey,
             kSecAttrApplicationTag as String: tag,
             kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
-            kSecAttrTokenID as String: kSecAttrTokenIDSecureEnclave,
             kSecAttrKeyClass as String: kSecAttrKeyClassPrivate,
             kSecUseAuthenticationContext as String: auth,
             kSecReturnRef as String: true

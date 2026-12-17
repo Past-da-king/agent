@@ -269,7 +269,7 @@ final class NodeClient {
                         switch method {
                         case "files.savePasted": timeout = 120
                         case "voice.noteAudio": timeout = 180
-                        case "vault.totp.enrol": timeout = 120
+                        case "vault.totp.enrol": timeout = 150
                         case "voice.takeChunk": timeout = 60
                         case "apps.catalog", "apps.connectLink": timeout = 65
                         default: timeout = 30
