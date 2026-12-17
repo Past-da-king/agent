@@ -67,8 +67,8 @@ object Needs {
     const val HANDLED = "This was already handled"
     const val MISSING = "This is no longer there"
 
-    private fun meta(i: ChatItem) = runCatching { JSONObject(i.meta) }.getOrDefault(JSONObject())
-    private fun waiting(i: ChatItem) = i.kind == "question" && !meta(i).has("answer")
+    private fun meta(i: ChatItem) = CardLifecycle.meta(i)
+    private fun waiting(i: ChatItem) = CardLifecycle.isLivePending(i)
 
     /** The cards and blocked steps that need him, from the live rows, oldest ask first. */
     fun needs(items: List<ChatItem>, tasks: List<TaskRow>): List<Need> =

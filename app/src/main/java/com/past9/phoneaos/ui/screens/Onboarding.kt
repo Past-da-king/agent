@@ -268,9 +268,18 @@ private fun StyleStep(user: String, agent: String, accent: String, mascot: Strin
     }
 }
 
-/** Live preview + colour swatches + mascot grid. Used in onboarding and in Settings. */
+/** Live preview + colour swatches + Material You toggle + mascot grid. Used in onboarding and in Settings. */
 @Composable
-fun StylePicker(user: String, agent: String, accent: String, mascot: String, onAccent: (String) -> Unit, onMascot: (String) -> Unit) {
+fun StylePicker(
+    user: String,
+    agent: String,
+    accent: String,
+    mascot: String,
+    onAccent: (String) -> Unit,
+    onMascot: (String) -> Unit,
+    dynamicColor: Boolean = true,
+    onDynamicColor: ((Boolean) -> Unit)? = null,
+) {
     val cs = MaterialTheme.colorScheme
     Column {
         // Live preview: the chat as it will look.
@@ -313,6 +322,19 @@ fun StylePicker(user: String, agent: String, accent: String, mascot: String, onA
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(a.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, color = if (selected) cs.onSurface else cs.onSurfaceVariant)
+                }
+            }
+        }
+        if (onDynamicColor != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            Spacer(Modifier.height(18.dp))
+            Surface(onClick = { onDynamicColor(!dynamicColor) }, shape = MaterialTheme.shapes.large, color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Material You surfaces", style = MaterialTheme.typography.titleSmall)
+                        Text("Blend backgrounds with your wallpaper while keeping your accent", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(checked = dynamicColor, onCheckedChange = onDynamicColor)
                 }
             }
         }

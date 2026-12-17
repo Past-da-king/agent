@@ -96,25 +96,29 @@ fun PinnedAppsRow(apps: List<MiniAppInfo>, onOpen: (String) -> Unit, onAll: () -
     val pinned = MiniAppRules.pinned(apps)
     if (pinned.isEmpty()) return
     val cs = MaterialTheme.colorScheme
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        contentPadding = PaddingValues(end = 8.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         items(pinned, key = { it.id }) { app ->
             val openCd = stringResource(R.string.mini_open_app, app.name)
             Surface(shape = RoundedCornerShape(50), color = cs.surfaceContainerHigh, contentColor = cs.onSurface,
-                modifier = Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(50)).combinedClickable(onClick = { onOpen(app.id) }, onLongClick = { pinShortcut(context, app) })
+                modifier = Modifier.heightIn(min = 38.dp).clip(RoundedCornerShape(50)).combinedClickable(onClick = { onOpen(app.id) }, onLongClick = { pinShortcut(context, app) })
                     .semantics { contentDescription = openCd }) {
-                Row(Modifier.padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(28.dp).clip(CircleShape).background(cs.secondaryContainer), contentAlignment = Alignment.Center) {
-                        Icon(miniAppIcon(app.icon), null, Modifier.size(16.dp), tint = cs.onSecondaryContainer)
+                Row(Modifier.padding(start = 5.dp, end = 11.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(24.dp).clip(CircleShape).background(cs.secondaryContainer), contentAlignment = Alignment.Center) {
+                        Icon(miniAppIcon(app.icon), null, Modifier.size(14.dp), tint = cs.onSecondaryContainer)
                     }
-                    Spacer(Modifier.width(8.dp))
-                    Text(app.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(app.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 128.dp))
                 }
             }
         }
         item(key = "all") {
-            Surface(onClick = onAll, shape = RoundedCornerShape(50), color = androidx.compose.ui.graphics.Color.Transparent, contentColor = cs.primary, modifier = Modifier.heightIn(min = 40.dp)) {
-                Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Dashboard, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+            Surface(onClick = onAll, shape = RoundedCornerShape(50), color = androidx.compose.ui.graphics.Color.Transparent, contentColor = cs.primary, modifier = Modifier.heightIn(min = 38.dp)) {
+                Row(Modifier.padding(horizontal = 8.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Dashboard, null, Modifier.size(16.dp)); Spacer(Modifier.width(5.dp))
                     Text(if (apps.size > pinned.size) stringResource(R.string.mini_all_n, apps.size) else stringResource(R.string.mini_all_apps), style = MaterialTheme.typography.labelLarge)
                 }
             }

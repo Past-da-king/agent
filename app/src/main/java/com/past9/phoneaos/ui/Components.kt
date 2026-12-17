@@ -1,5 +1,6 @@
 package com.past9.phoneaos.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -8,6 +9,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -25,11 +30,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,12 +48,14 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.ripple
 import androidx.compose.material3.toPath
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -55,7 +65,9 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -131,6 +143,15 @@ fun AgentAvatar(working: Boolean, modifier: Modifier = Modifier, size: Dp = 40.d
     }
 }
 
+/** Subtle Material 3 Expressive spring press feedback for tappable cards. */
+fun Modifier.pressable(enabled: Boolean = true, onClick: () -> Unit): Modifier = composed {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.975f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "press-scale")
+    graphicsLayer { scaleX = scale; scaleY = scale }
+        .clickable(enabled = enabled, interactionSource = source, indication = ripple(), role = Role.Button, onClick = onClick)
+}
+
 /** Eyebrow + one line saying what the section is for. */
 @Composable
 fun SectionHeader(eyebrow: String, line: String? = null, modifier: Modifier = Modifier, trailing: @Composable RowScope.() -> Unit = {}) {
@@ -141,6 +162,48 @@ fun SectionHeader(eyebrow: String, line: String? = null, modifier: Modifier = Mo
         }
         trailing()
     }
+}
+
+/**
+ * Collapsible section header for compact Android screens: one tappable header row with eyebrow,
+ * optional summary count/subtitle, optional "See all" action, and a spring-rotated chevron.
+ */
+@Composable
+fun CollapsibleSectionHeader(
+    eyebrow: String,
+    summary: String? = null,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+    trailing: @Composable RowScope.() -> Unit = {},
+) {
+    val cs = MaterialTheme.colorScheme
+    val turn by animateFloatAsState(if (expanded) 180f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "section-fold")
+    Row(modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Surface(onClick = onToggle, shape = MaterialTheme.shapes.small, color = Color.Transparent, modifier = Modifier.weight(1f)) {
+            Row(Modifier.padding(vertical = 6.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(eyebrow.uppercase(), style = Eyebrow, color = cs.primary)
+                    if (!summary.isNullOrBlank()) {
+                        Text(summary, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Spacer(Modifier.width(4.dp))
+                Icon(Icons.Rounded.ExpandMore, if (expanded) "Collapse $eyebrow" else "Expand $eyebrow", tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = turn })
+            }
+        }
+        trailing()
+    }
+}
+
+/** Animated collapsible body paired with [CollapsibleSectionHeader]. */
+@Composable
+fun CollapsibleBody(expanded: Boolean, content: @Composable () -> Unit) {
+    AnimatedVisibility(
+        visible = expanded,
+        enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(),
+        exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeOut(),
+    ) { content() }
 }
 
 @Composable

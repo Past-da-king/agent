@@ -62,7 +62,7 @@ class CallController(
 
         /** The question the computer's agent is waiting on in a linked chat: the newest open question or approval card. */
         fun openQuestion(items: List<com.past9.phoneaos.data.ChatItem>): com.past9.phoneaos.data.ChatItem? =
-            items.lastOrNull { (it.kind == "question" || it.kind == "approval") && !JSONObject(it.meta).has("answer") }
+            items.lastOrNull { com.past9.phoneaos.ui.screens.CardLifecycle.isLivePending(it) }
 
         fun isApproval(i: com.past9.phoneaos.data.ChatItem) = i.kind == "approval" || i.text.startsWith("APPROVAL|") ||
             runCatching { JSONObject(i.meta).optString("remoteKind") }.getOrNull() == "approval"
@@ -308,7 +308,7 @@ class CallController(
                             core.patch { it.copy(reply = i.text.take(400)) }
                             tell("[An update on your own work, from your main chat. Tell the user the part that matters, briefly, in the first person] ${i.text.take(1200)}")
                         }
-                        "question", "approval" -> if (!JSONObject(i.meta).has("answer")) { open[i.id] = isApproval(i); tell(cardPrompt(i)) }
+                        "question", "approval" -> if (com.past9.phoneaos.ui.screens.CardLifecycle.isLivePending(i)) { open[i.id] = isApproval(i); tell(cardPrompt(i)) }
                     }
                 }
                 // A card answered anywhere (a tap here, the chat, the computer): the voice stops asking about it.

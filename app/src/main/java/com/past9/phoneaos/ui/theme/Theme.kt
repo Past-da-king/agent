@@ -1,17 +1,23 @@
 package com.past9.phoneaos.ui.theme
 
+import android.content.Context
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -168,18 +174,45 @@ fun accentOf(id: String) = Accents.firstOrNull { it.id == id } ?: Accents.first(
 /** Which mascot shape the user picked. Read by AgentAvatar. */
 val LocalMascot = staticCompositionLocalOf { "scout" }
 
-/** The app's colours for this accent and mode, outside Compose too (cards render them into CSS). */
-fun appColors(dark: Boolean, accent: String): Pair<androidx.compose.material3.ColorScheme, Extra> {
+/**
+ * The app's colours for this accent and mode, outside Compose too (cards render them into CSS).
+ * When [dynamicBase] is supplied on Android 12+ (Material You), tonal surfaces and secondary roles follow the phone's
+ * wallpaper while the user's chosen accent owns primary/primaryContainer and semantic amber owns tertiary ("needs you").
+ */
+fun appColors(dark: Boolean, accent: String, dynamicBase: ColorScheme? = null): Pair<ColorScheme, Extra> {
     val extra = if (dark) Extra(Color(0xFF8FD6A6), Color(0xFF0D3A1D), Color(0xFF1F4D2E)) else Extra(Color(0xFF1E6B3A), Color(0xFFF4FFF6), Color(0xFFCFEBD7))
     val a = accentOf(accent)
-    val scheme = if (dark) Dark.copy(primary = a.dP, onPrimary = a.dOnP, primaryContainer = a.dPC, onPrimaryContainer = a.dOnPC, inversePrimary = a.lP, surfaceTint = a.dP)
-        else Light.copy(primary = a.lP, onPrimary = a.lOnP, primaryContainer = a.lPC, onPrimaryContainer = a.lOnPC, inversePrimary = a.dP, surfaceTint = a.lP)
+    val fallback = if (dark) Dark else Light
+    val base = dynamicBase ?: fallback
+    val scheme = if (dark) base.copy(
+        primary = a.dP, onPrimary = a.dOnP, primaryContainer = a.dPC, onPrimaryContainer = a.dOnPC,
+        inversePrimary = a.lP, surfaceTint = a.dP,
+        // Keep amber reserved for "needs you" so approvals and blockers stay unmistakable across wallpapers.
+        tertiary = Dark.tertiary, onTertiary = Dark.onTertiary, tertiaryContainer = Dark.tertiaryContainer, onTertiaryContainer = Dark.onTertiaryContainer,
+    ) else base.copy(
+        primary = a.lP, onPrimary = a.lOnP, primaryContainer = a.lPC, onPrimaryContainer = a.lOnPC,
+        inversePrimary = a.dP, surfaceTint = a.lP,
+        tertiary = Light.tertiary, onTertiary = Light.onTertiary, tertiaryContainer = Light.tertiaryContainer, onTertiaryContainer = Light.onTertiaryContainer,
+    )
     return scheme to extra
 }
 
+private fun dynamicSchemeOrNull(ctx: Context, dark: Boolean): ColorScheme? =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) runCatching {
+        if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+    }.getOrNull() else null
+
 @Composable
-fun AppTheme(dark: Boolean = isSystemInDarkTheme(), accent: String = "iris", mascot: String = "scout", content: @Composable () -> Unit) {
-    val (scheme, extra) = appColors(dark, accent)
+fun AppTheme(
+    dark: Boolean = isSystemInDarkTheme(),
+    accent: String = "iris",
+    mascot: String = "scout",
+    dynamicColor: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val ctx = LocalContext.current
+    val dynamicBase = if (dynamicColor) dynamicSchemeOrNull(ctx, dark) else null
+    val (scheme, extra) = appColors(dark, accent, dynamicBase)
     androidx.compose.runtime.CompositionLocalProvider(LocalExtra provides extra, LocalMascot provides mascot) {
         MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.expressive(), shapes = AppShapes, typography = AppType, content = content)
     }

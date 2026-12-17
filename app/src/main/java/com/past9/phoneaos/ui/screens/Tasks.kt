@@ -69,8 +69,23 @@ fun TasksScreen(goals: List<GoalRow>, tasks: List<TaskRow>, actions: TaskActions
                     if (todo.isNotEmpty()) item { AppCard(padding = PaddingValues(vertical = 6.dp)) { todo.forEach { TodoLine(it, today, actions.onToggle) } } }
                     val done = mine.filter { it.status == "done" }
                     if (done.isNotEmpty()) {
-                        item { SectionHeader(stringResource(R.string.tasks_done), stringResource(R.string.tasks_done_sub), Modifier.padding(top = 8.dp, start = 4.dp)) }
-                        item { AppCard(padding = PaddingValues(vertical = 6.dp), container = MaterialTheme.colorScheme.surfaceContainerLowest) { done.take(30).forEach { TaskLine(it, actions) } } }
+                        item(key = "done-section") {
+                            var doneOpen by remember { mutableStateOf(false) }
+                            Column {
+                                com.past9.phoneaos.ui.CollapsibleSectionHeader(
+                                    eyebrow = stringResource(R.string.tasks_done),
+                                    summary = "${done.size} completed",
+                                    expanded = doneOpen,
+                                    onToggle = { doneOpen = !doneOpen },
+                                    modifier = Modifier.padding(top = 6.dp),
+                                )
+                                com.past9.phoneaos.ui.CollapsibleBody(doneOpen) {
+                                    AppCard(padding = PaddingValues(vertical = 6.dp), container = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                                        done.take(30).forEach { TaskLine(it, actions) }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             } else {
@@ -100,22 +115,30 @@ fun TasksScreen(goals: List<GoalRow>, tasks: List<TaskRow>, actions: TaskActions
 private fun GoalCard(g: GoalRow, tasks: List<TaskRow>, actions: TaskActions) {
     val done = tasks.count { it.status == "done" }
     val progress = if (tasks.isEmpty()) 0f else done / tasks.size.toFloat()
-    AppCard(padding = PaddingValues(top = 18.dp, bottom = 8.dp)) {
+    var expanded by remember(g.id) { mutableStateOf(false) }
+    val ordered = remember(tasks) { tasks.sortedBy { when (it.status) { "blocked" -> 0; "doing" -> 1; "todo" -> 2; else -> 3 } } }
+    val shown = if (expanded || ordered.size <= 3) ordered else ordered.take(2)
+    AppCard(padding = PaddingValues(top = 16.dp, bottom = 8.dp), onClick = if (ordered.size > 3) ({ expanded = !expanded }) else null) {
         Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.tasks_goal_eyebrow, done, tasks.size), style = Eyebrow, color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(4.dp))
-                Text(g.title, style = MaterialTheme.typography.titleLarge)
-                if (g.why.isNotBlank()) Text(g.why, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(g.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (g.why.isNotBlank()) Text(g.why, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.width(12.dp))
             Box(contentAlignment = Alignment.Center) {
-                CircularWavyProgressIndicator(progress = { progress }, modifier = Modifier.size(52.dp))
-                Text("${(progress * 100).toInt()}%", style = MaterialTheme.typography.labelMedium)
+                CircularWavyProgressIndicator(progress = { progress }, modifier = Modifier.size(46.dp))
+                Text("${(progress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
             }
         }
-        Spacer(Modifier.height(8.dp))
-        tasks.sortedBy { it.status == "done" }.forEach { TaskLine(it, actions) }
+        Spacer(Modifier.height(6.dp))
+        shown.forEach { TaskLine(it, actions) }
+        if (ordered.size > 3) {
+            TextButton(onClick = { expanded = !expanded }, modifier = Modifier.padding(start = 10.dp)) {
+                Text(if (expanded) "Show fewer" else "Show all ${ordered.size} steps")
+            }
+        }
     }
 }
 

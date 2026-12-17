@@ -77,7 +77,7 @@ class MainActivity : ComponentActivity() {
         com.past9.phoneaos.miniapps.MiniAppsHub.start(g.scope)
         setContent {
             val st by g.settings.state.collectAsStateWithLifecycle()
-            AppTheme(accent = st.accent, mascot = st.mascot) {
+            AppTheme(accent = st.accent, mascot = st.mascot, dynamicColor = st.dynamicColor) {
                 androidx.compose.runtime.CompositionLocalProvider(com.past9.phoneaos.ui.screens.LocalStopHelper provides { id: Long -> g.runtime.stopHelper(id); Unit },
                     com.past9.phoneaos.ui.screens.LocalDismissHelper provides { id: Long -> g.runtime.dismissHelper(id) },
                     com.past9.phoneaos.ui.screens.LocalCards provides App.graph(this).cards.cards.collectAsStateWithLifecycle().value) {
@@ -551,9 +551,27 @@ class MainActivity : ComponentActivity() {
         var openCard by remember { mutableStateOf<String?>(null) }
         val needStore = remember { NeedStore.of(applicationContext) }
         var refreshingCard by remember { mutableStateOf<String?>(null) }
+        val linkNow by com.past9.phoneaos.remote.RemoteHub.link.collectAsStateWithLifecycle()
         val home = HomeState(settings.agentName, settings.userName, status, items, goals, tasks, routines,
             notifRows.count { it.postedAt > System.currentTimeMillis() - 86_400_000L }, settings.notifApps.size, browserLive, cards = cards.filter { it.pinned }, miniApps = miniApps,
-            people = everyPerson)
+            people = everyPerson,
+            nodeName = linkNow?.takeIf { it.on }?.nodeName.orEmpty(),
+            nodeOnline = alive)
+        fun dismissApprovalCards(ids: List<Long>) {
+            if (ids.isEmpty()) return
+            val linked = remote
+            if (linked != null) {
+                linked.dismissCards(ids)
+            } else {
+                val nowMs = System.currentTimeMillis()
+                scope.launch {
+                    for (id in ids) {
+                        val cur = g.db.chat().get(id) ?: continue
+                        g.db.chat().update(cur.copy(meta = com.past9.phoneaos.ui.screens.CardLifecycle.markDismissed(cur.meta, nowMs)))
+                    }
+                }
+            }
+        }
         val barRoutes = setOf("home", "tasks", "memory", "routines", "connections")
         // The floating bar sits above the system navigation inset. Pages built on SubScreen already get that inset from
         // their scaffold; Home draws to the screen edge, so it adds the inset itself (3-button navigation is 48dp).
@@ -591,7 +609,27 @@ class MainActivity : ComponentActivity() {
                                 is NeedTarget.Gone -> Unit
                             } },
                             needs = needStore,
+                            onApprovals = { nav.navigate("approvals") { launchSingleTop = true } },
+                            onDevices = { nav.navigate("linked") { launchSingleTop = true } },
+                            onDismissCard = { id -> dismissApprovalCards(listOf(id)) },
+                            onProjectChat = { chat, name -> openFromCard = chat to name },
                         ), bottomPadding = barPad + 24.dp + navInset)
+                    }
+                }
+                composable("approvals") {
+                    androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surface) {
+                        ApprovalsScreen(
+                            items = items,
+                            tasks = tasks,
+                            agentName = settings.agentName,
+                            actions = ApprovalsActions(
+                                onBack = { nav.popBackStack() },
+                                onAnswer = { id, o -> g.runtime.answer(id, o) },
+                                onDismissCards = { ids -> dismissApprovalCards(ids) },
+                                onOpenChatAt = { id -> ChatFocus.id.value = id; nav.navigate("chat") { launchSingleTop = true } },
+                                onOpenTask = { id -> TaskFocus.target = NeedTarget.Task(id, agentTab = true); go("tasks") },
+                            ),
+                        )
                     }
                 }
                 composable("profile") {
@@ -996,7 +1034,7 @@ class MainActivity : ComponentActivity() {
                 composable("style") {
                     com.past9.phoneaos.ui.SubScreen(androidx.compose.ui.res.stringResource(R.string.main_style_title), androidx.compose.ui.res.stringResource(R.string.main_style_sub), { nav.popBackStack() }) { pad ->
                         androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 48.dp)) {
-                            StylePicker(settings.userName, settings.agentName, settings.accent, settings.mascot, g.settings::setAccent, g.settings::setMascot)
+                            StylePicker(settings.userName, settings.agentName, settings.accent, settings.mascot, g.settings::setAccent, g.settings::setMascot, settings.dynamicColor, g.settings::setDynamicColor)
                         }
                     }
                 }
