@@ -116,9 +116,9 @@ struct AuthenticatorTests {
         #expect(rolling.value(at: start.addingTimeInterval(9))?.code == "123456")
         #expect(rolling.value(at: start.addingTimeInterval(10))?.code == "654321")
         #expect(rolling.value(at: start.addingTimeInterval(10))?.ends == start.addingTimeInterval(40))
-        #expect(rolling.value(at: start.addingTimeInterval(40)) == nil)
+        #expect(rolling.value(at: start.addingTimeInterval(40))?.code == nil)
         #expect(rolling.refreshAt == start.addingTimeInterval(11))
         let locked = RollingCode(code: "", next: "", received: start, remaining: 10, period: 30)
-        #expect(locked.value(at: start) == nil)
+        #expect(locked.value(at: start)?.code == nil)
     }
 }
