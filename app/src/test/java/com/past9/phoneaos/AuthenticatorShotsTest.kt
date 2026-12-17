@@ -35,7 +35,7 @@ import java.io.File
 /** The Authenticator's screenshot pass (0.15.130), light and dark, at the A35's size. */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [34], qualifiers = "w390dp-h844dp-xxhdpi")
 class AuthenticatorShotsTest(private val dark: Boolean) {
     companion object {
         @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "dark={0}")
@@ -69,4 +69,8 @@ class AuthenticatorShotsTest(private val dark: Boolean) {
     @Test fun empty() = shot("08-empty", "empty list") { AuthenticatorScreen(null) {} }
     @Test fun settings() = shot("09-settings-sheet", "demo settings") { AuthenticatorScreen(null) {} }
     @Test fun account() = shot("10-account-sheet", "demo account") { AuthenticatorScreen(null) {} }
+    @Test fun passwords() = shot("11-passwords", "demo passwords") { AuthenticatorScreen(null) {} }
+    @Test fun loginSheet() = shot("12-login-sheet", "demo login") { AuthenticatorScreen(null) {} }
+    @Test fun loginShown() = shot("13-login-shown", "demo login shown") { AuthenticatorScreen(null) {} }
+    @Test fun passwordsEmpty() = shot("14-passwords-empty", "empty passwords") { AuthenticatorScreen(null) {} }
 }

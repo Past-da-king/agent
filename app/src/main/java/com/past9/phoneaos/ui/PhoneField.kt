@@ -40,6 +40,7 @@ internal suspend fun Context.signField(payload: String, label: String, action: S
         cont.invokeOnCancellation { signal.cancel() }
         val prompt = BiometricPrompt.Builder(this).setTitle(when {
                 action == "copy" -> "Copy from Vault"
+                action == "passwords-reveal" -> "Use password"
                 action == "authenticator-remove" -> "Remove authenticator account"
                 action == "authenticator-rename" -> "Rename authenticator account"
                 action.startsWith("authenticator") -> "Unlock Authenticator"

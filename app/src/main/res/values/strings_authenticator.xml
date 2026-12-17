@@ -142,4 +142,46 @@
     <string name="auth_vault_locked_line">Your computer asks for your fingerprint before it shows them.</string>
     <string name="auth_vault_unlock_failed">Couldn’t unlock Vault accounts. Check your computer and try again.</string>
     <string name="auth_vault_setup_code">Approve on another linked device and check this code matches</string>
+    <!-- Passwords tab (0.15.131) -->
+    <string name="pw_tab_codes">Codes</string>
+    <string name="pw_tab_passwords">Passwords</string>
+    <string name="pw_eyebrow">Saved passwords</string>
+    <string name="pw_search">Search codes and passwords</string>
+    <plurals name="pw_count">
+        <item quantity="one">%1$d login</item>
+        <item quantity="other">%1$d logins</item>
+    </plurals>
+    <string name="pw_status">from your Vault · fingerprint to show</string>
+    <plurals name="pw_in_passwords">
+        <item quantity="one">%1$d match in Passwords</item>
+        <item quantity="other">%1$d matches in Passwords</item>
+    </plurals>
+    <plurals name="pw_in_codes">
+        <item quantity="one">%1$d match in Codes</item>
+        <item quantity="other">%1$d matches in Codes</item>
+    </plurals>
+    <string name="pw_username">Username</string>
+    <string name="pw_password">Password</string>
+    <string name="pw_no_username">No username saved</string>
+    <string name="pw_no_password">No password saved</string>
+    <string name="pw_show">Show password</string>
+    <string name="pw_hide">Hide password</string>
+    <string name="pw_copy_username">Copy username</string>
+    <string name="pw_copy_password">Copy password</string>
+    <string name="pw_copy_password_for">Copy password for %1$s</string>
+    <string name="pw_copied_password">Password copied · clears in 30 s</string>
+    <string name="pw_copied_username">Username copied</string>
+    <string name="pw_locked_badge">Locked</string>
+    <string name="pw_has_code">Has a two-step code</string>
+    <string name="pw_fingerprint_line">Showing or copying asks for your fingerprint. Copies clear after 30 seconds.</string>
+    <string name="pw_locked_line">Locked in the Vault: only the phone set up for card confirmation can open it.</string>
+    <string name="pw_empty_title">No passwords yet</string>
+    <string name="pw_empty_body">Logins you or your agents save in the Vault show up here, ready to copy.</string>
+    <string name="pw_offline_title">Computer not reachable</string>
+    <string name="pw_offline_body">Passwords stay in the Vault on your computer. Connect to it to see them here.</string>
+    <string name="pw_old_title">Update your computer</string>
+    <string name="pw_old_body">The Agent on your computer is too old to share passwords. Update it, then come back.</string>
+    <string name="pw_refresh">Try again</string>
+    <string name="pw_reveal_failed">Couldn’t open that password. Try again.</string>
+    <string name="pw_reveal_locked">That login is locked to card confirmation in the Vault.</string>
 </resources>

@@ -90,7 +90,7 @@ private class AuthenticatorClient(private val remote: RemoteSession, private val
         return accounts
     }
 
-    private suspend fun enroll() {
+    suspend fun enroll() {
         val challenge = (call("enrol", JSONObject()) as JSONObject).getString("challenge")
         VaultGateLogic.parseEnrol(challenge).getOrThrow()
         val key = VaultGateKey.publicKey() ?: VaultGateKey.create()
@@ -134,6 +134,29 @@ private class AuthenticatorClient(private val remote: RemoteSession, private val
             .put("signature", context.signField(payload, label, action))
     }
 
+    /** Saved logins (names, sites, usernames; never a password). Null when the computer predates the Passwords tab. */
+    suspend fun logins(): List<LoginRow>? {
+        val reply = runCatching { remote.call("vault.login.list", listOf(JSONObject()), 20_000) }
+        reply.exceptionOrNull()?.let { e -> if (e.message.orEmpty().contains("not available on this device", true)) return null else throw e }
+        return LoginRow.parse(reply.getOrNull() as JSONArray)
+    }
+
+    /**
+     * One password, after a fresh fingerprint: the computer sends a one-use challenge for this login, the phone's
+     * Keystore key signs it behind the biometric prompt, and only then does the computer answer with the password.
+     */
+    suspend fun password(row: LoginRow): String {
+        suspend fun ask() = remote.call("vault.login.reveal", listOf(JSONObject().put("id", row.id)), 30_000) as JSONObject
+        var reply = ask()
+        if (reply.optBoolean("needsEnrolment")) { enroll(); reply = ask() }
+        val payload = reply.getString("challenge")
+        val c = VaultGateLogic.parse(payload, System.currentTimeMillis()).getOrThrow()
+        require(c.kind == "use" && c.action == "passwords-reveal" && c.itemId == row.id && c.fields == listOf("password")) { "Unexpected challenge." }
+        val signature = context.signField(payload, row.title, "passwords-reveal")
+        val out = remote.call("vault.login.reveal", listOf(JSONObject().put("id", row.id).put("nonce", c.nonce).put("signature", signature)), 30_000) as JSONObject
+        return out.getString("password")
+    }
+
     private fun rows(result: Any?): List<VaultRow> = VaultRow.parse(result as JSONArray, System.currentTimeMillis())
 }
 
@@ -175,12 +198,19 @@ internal fun AuthenticatorScreen(remote: RemoteSession?, onBack: () -> Unit) {
     val gated = state.loaded && state.lockOn && !unlocked && !state.demo
     val view2 = shots?.getOrNull(1).orEmpty()
     var page by rememberSaveable { mutableStateOf(if (view2 == "scan") "scan" else "list") }
-    var sheet by rememberSaveable { mutableStateOf(view2.takeIf { it in setOf("add", "manual", "settings", "account") }.orEmpty()) }
+    var sheet by rememberSaveable { mutableStateOf(view2.takeIf { it in setOf("add", "manual", "settings", "account", "login") }.orEmpty()) }
     var selectedKey by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var copiedKey by remember { mutableStateOf<String?>(null) }
     var highlightKey by remember { mutableStateOf<String?>(null) }
     var revealed by remember { mutableStateOf(mapOf<String, VaultRow>()) }
+    var tab by rememberSaveable { mutableIntStateOf(if (shots?.contains("passwords") == true || view2 == "login") 1 else 0) }
+    var logins by remember { mutableStateOf<LoginsState>(LoginsCache.rows?.let { LoginsState.Ready(it) } ?: LoginsState.Loading) }
+    var loginsTick by remember { mutableIntStateOf(0) }
+    var loginKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var passwords by remember { mutableStateOf(mapOf<String, String>()) }
+    var pwBusy by remember { mutableStateOf<String?>(null) }
+    var pwCopied by remember { mutableStateOf<Pair<String, String>?>(null) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val listState = rememberLazyListState()
 
@@ -192,7 +222,7 @@ internal fun AuthenticatorScreen(remote: RemoteSession?, onBack: () -> Unit) {
     }
     // Leaving the app locks it again (when the lock is on) and forgets anything revealed.
     DisposableEffect(owner) {
-        val observer = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) { unlocked = false; revealed = emptyMap(); copiedKey = null } }
+        val observer = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) { unlocked = false; revealed = emptyMap(); copiedKey = null; passwords = emptyMap(); pwCopied = null } }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
@@ -228,11 +258,47 @@ internal fun AuthenticatorScreen(remote: RemoteSession?, onBack: () -> Unit) {
     }
     LaunchedEffect(gated) { if (gated) gateUnlock() }
 
+    // Passwords: the list (no secrets) arrives on first visit to the tab, then refreshes in the background.
+    LaunchedEffect(tab, loginsTick, gated, client) {
+        if (tab != 1 || gated) return@LaunchedEffect
+        if (shots != null) { logins = if (shots.firstOrNull() == "empty") LoginsState.Ready(emptyList()) else LoginsState.Ready(demoLogins()); return@LaunchedEffect }
+        val c = client ?: run { if (LoginsCache.rows == null) logins = LoginsState.Offline; return@LaunchedEffect }
+        if (logins !is LoginsState.Ready) logins = LoginsState.Loading
+        runCatching { c.logins() }.onSuccess { rows ->
+            logins = if (rows == null) LoginsState.OldComputer else { LoginsCache.rows = rows; LoginsState.Ready(rows) }
+        }.onFailure { if (it !is kotlinx.coroutines.CancellationException && logins !is LoginsState.Ready) logins = LoginsState.Offline }
+    }
+    // A shown password hides itself after 30 seconds.
+    LaunchedEffect(passwords) { if (passwords.isNotEmpty()) { delay(30_000); passwords = emptyMap() } }
+    LaunchedEffect(pwCopied) { if (pwCopied != null) { delay(1_800); pwCopied = null } }
+
+    fun withPassword(row: LoginRow, then: (String) -> Unit) {
+        passwords[row.id]?.let { then(it); return }
+        val c = client ?: return
+        if (pwBusy != null) return
+        pwBusy = row.id
+        scope.launch {
+            runCatching { c.password(row) }.onSuccess(then).onFailure {
+                if (it !is kotlinx.coroutines.CancellationException && it.message != null) {
+                    view.rejectHaptic()
+                    AppNotice.say(context.getString(if (it.message.orEmpty().contains("locked", true)) R.string.pw_reveal_locked else R.string.pw_reveal_failed))
+                }
+            }
+            pwBusy = null
+        }
+    }
+    fun copyPassword(row: LoginRow) = withPassword(row) { context.copyField(it); view.confirmHaptic(); pwCopied = row.id to "pass" }
+    fun revealPassword(row: LoginRow) = withPassword(row) { passwords = passwords + (row.id to it) }
+    fun copyUsername(row: LoginRow) { context.copyField(row.username); view.confirmHaptic(); pwCopied = row.id to "user" }
+
     val items = remember(state) { (state.local.map { AuthItem.Phone(it) } + state.vaultOnly.map { AuthItem.Vault(it) }).sortedBy { it.title.lowercase() } }
     val shown = remember(items, query) {
         val q = query.trim()
         if (q.isEmpty()) items else items.filter { it.title.contains(q, true) || it.sub.contains(q, true) }
     }
+    val loginRows = (logins as? LoginsState.Ready)?.rows.orEmpty()
+    val shownLogins = remember(loginRows, query) { val q = query.trim(); if (q.isEmpty()) loginRows else loginRows.filter { it.matches(q) } }
+    LaunchedEffect(view2, loginRows) { if (view2 == "login" && loginKey == null) loginKey = loginRows.firstOrNull()?.id }
     LaunchedEffect(view2, items) { if (view2 == "account" && selectedKey == null) selectedKey = items.firstOrNull()?.key }
 
     fun problemFor(p: OtpProblem): ScanVerdict.Problem = when (p) {
@@ -313,7 +379,34 @@ internal fun AuthenticatorScreen(remote: RemoteSession?, onBack: () -> Unit) {
             }
             if (gated) AuthLockGate(reduce, ::gateUnlock)
             else LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 132.dp)) {
-                item("header") { AuthHeader(items.size, state.pending) }
+                item("header") { if (tab == 0) AuthHeader(items.size, state.pending) else PasswordsHeader(loginRows.size) }
+                item("tabs") { AuthTabs(tab, { tab = it }) }
+                if (items.size + loginRows.size > 5) item("search") {
+                    AppTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp), singleLine = true,
+                        placeholder = { Text(stringResource(R.string.pw_search)) }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                        trailingIcon = if (query.isNotEmpty()) { { IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, stringResource(R.string.auth_close)) } } } else null,
+                        shape = RoundedCornerShape(50))
+                }
+                if (tab == 1) {
+                    when (val ls = logins) {
+                        LoginsState.Loading -> item("pw-loading") { LoginSkeleton(reduce) }
+                        LoginsState.Offline, LoginsState.OldComputer -> item("pw-empty") { PasswordsEmpty(ls, reduce, { loginsTick++ }, Modifier.padding(top = 8.dp)) }
+                        is LoginsState.Ready -> {
+                            if (ls.rows.isEmpty()) item("pw-empty") { PasswordsEmpty(ls, reduce, { loginsTick++ }, Modifier.padding(top = 8.dp)) }
+                            if (query.isNotBlank() && shownLogins.isEmpty()) item("pw-nomatch") {
+                                Text(stringResource(R.string.auth_no_match, query.trim()), style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant,
+                                    textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp).padding(top = 32.dp, bottom = 8.dp))
+                                if (shown.isNotEmpty()) OtherTabHint(context.resources.getQuantityString(R.plurals.pw_in_codes, shown.size, shown.size)) { tab = 0 }
+                            }
+                            items(shownLogins, key = { "l:" + it.id }) { row ->
+                                LoginCard(row, pwCopied == (row.id to "pass"), pwBusy == row.id, shots == null,
+                                    onOpen = { loginKey = row.id; sheet = "login" }, onCopyPassword = { copyPassword(row) },
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).animateItem())
+                            }
+                        }
+                    }
+                    return@LazyColumn
+                }
                 if (state.vaultNeedsUnlock && client != null && client.session == null) item("vault-locked") {
                     VaultLockedBanner(client.pendingSetupCode) {
                         scope.launch {
@@ -322,18 +415,13 @@ internal fun AuthenticatorScreen(remote: RemoteSession?, onBack: () -> Unit) {
                         }
                     }
                 }
-                if (items.size > 5) item("search") {
-                    AppTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp), singleLine = true,
-                        placeholder = { Text(stringResource(R.string.auth_search)) }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                        trailingIcon = if (query.isNotEmpty()) { { IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, stringResource(R.string.auth_close)) } } } else null,
-                        shape = RoundedCornerShape(50))
-                }
                 if (state.loaded && items.isEmpty()) item("empty") {
                     AuthEmptyState(reduce, ::startScan, { sheet = "manual" }, ::startScan, Modifier.padding(top = 8.dp))
                 }
                 if (query.isNotBlank() && shown.isEmpty()) item("nomatch") {
                     Text(stringResource(R.string.auth_no_match, query.trim()), style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant,
-                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(32.dp))
+                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp).padding(top = 32.dp, bottom = 8.dp))
+                    if (shownLogins.isNotEmpty()) OtherTabHint(context.resources.getQuantityString(R.plurals.pw_in_passwords, shownLogins.size, shownLogins.size)) { tab = 1 }
                 }
                 items(shown, key = { it.key }) { item ->
                     AccountCard(item, now, copiedKey == item.key, highlightKey == item.key, reduce,
@@ -343,7 +431,7 @@ internal fun AuthenticatorScreen(remote: RemoteSession?, onBack: () -> Unit) {
             }
         }
 
-        if (!gated && items.isNotEmpty()) ExtendedFloatingActionButton(
+        if (!gated && tab == 0 && items.isNotEmpty()) ExtendedFloatingActionButton(
             text = { Text(stringResource(R.string.auth_add), style = MaterialTheme.typography.titleMedium) },
             icon = { Icon(Icons.Rounded.Add, null) },
             onClick = { sheet = "add" }, expanded = !listState.canScrollBackward,
@@ -358,7 +446,12 @@ internal fun AuthenticatorScreen(remote: RemoteSession?, onBack: () -> Unit) {
     }
 
     val selected = items.firstOrNull { it.key == selectedKey }
+    val login = loginRows.firstOrNull { it.id == loginKey }
     when (sheet) {
+        "login" -> if (login == null) LaunchedEffect(loginKey, logins) { val now = logins; if (loginKey != null && now is LoginsState.Ready && now.rows.none { it.id == loginKey }) sheet = "" } else LoginSheet(login, passwords[login.id] ?: if (shots?.contains("shown") == true) "c0rrect-Horse-battery" else null,
+            pwBusy == login.id, pwCopied?.takeIf { it.first == login.id }?.second, shots == null,
+            onDismiss = { sheet = "" }, onCopyUsername = { copyUsername(login) }, onReveal = { revealPassword(login) },
+            onHide = { passwords = passwords - login.id }, onCopyPassword = { copyPassword(login) })
         "add" -> AuthAddSheet(onDismiss = { sheet = "" }, onScan = ::startScan, onManual = { sheet = "manual" }, onImport = ::startScan, onPaste = ::paste)
         "manual" -> AuthManualSheet(now, reduce, onDismiss = { sheet = "" }, onAdd = { a ->
             scope.launch {
@@ -447,4 +540,29 @@ private fun demoVault(): List<VaultRow> {
         VaultRow("v1", "v1", "Hetzner", "Hetzner", "billing", Totp.hotp(k, step, 6, OtpAlgorithm.SHA1), Totp.hotp(k, step + 1, 6, OtpAlgorithm.SHA1), 30, 6, (step + 1) * 30_000L),
         VaultRow("v2", "v2", "Standard Bank", "Standard Bank", "", "", "", 30, 6, (step + 1) * 30_000L),
     )
+}
+
+private fun demoLogins(): List<LoginRow> = listOf(
+    LoginRow("l1", "GitHub", "github.com", "ayanda@past9.dev", true, true, false),
+    LoginRow("l2", "Hetzner Cloud", "console.hetzner.com", "billing@past9.dev", true, false, false),
+    LoginRow("l3", "Capitec", "capitecbank.co.za", "ayanda", true, false, true),
+    LoginRow("l4", "Vercel", "vercel.com", "ap@guavas.co.uk", true, false, false),
+    LoginRow("l5", "Wix", "wix.com", "creek@capecreekcottage.com", true, false, false),
+    LoginRow("l6", "Zernio", "zernio.com", "kkronas952", true, false, false),
+)
+
+/** The Passwords tab's header: the same voice as the codes header, its own count. */
+@Composable
+private fun PasswordsHeader(count: Int) {
+    val cs = MaterialTheme.colorScheme
+    val res = LocalContext.current.resources
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 4.dp, bottom = 16.dp)) {
+        Text(stringResource(R.string.pw_eyebrow).uppercase(), style = com.past9.phoneaos.ui.theme.Eyebrow, color = cs.primary)
+        Spacer(Modifier.height(4.dp))
+        Text(stringResource(R.string.auth_title), style = com.past9.phoneaos.ui.theme.AuthType.title, color = cs.onSurface)
+        if (count > 0) {
+            Spacer(Modifier.height(6.dp))
+            Text(res.getQuantityString(R.plurals.pw_count, count, count) + " · " + stringResource(R.string.pw_status), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+        }
+    }
 }

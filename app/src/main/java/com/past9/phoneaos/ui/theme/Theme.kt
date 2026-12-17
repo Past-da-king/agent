@@ -215,6 +215,16 @@ fun AppTheme(
     val ctx = LocalContext.current
     val dynamicBase = if (dynamicColor) dynamicSchemeOrNull(ctx, dark) else null
     val (scheme, extra) = appColors(dark, accent, dynamicBase)
+    // The status and navigation bar icons follow the theme. MainActivity handles uiMode itself (no recreate), so the
+    // style enableEdgeToEdge() picked at launch would go stale: dark icons on a dark screen after switching to dark.
+    val view = androidx.compose.ui.platform.LocalView.current
+    if (!view.isInEditMode) androidx.compose.runtime.SideEffect {
+        val window = generateSequence(ctx) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<android.app.Activity>().firstOrNull()?.window
+        if (window != null) androidx.core.view.WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
+    }
     androidx.compose.runtime.CompositionLocalProvider(LocalExtra provides extra, LocalMascot provides mascot) {
         MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.expressive(), shapes = AppShapes, typography = AppType, content = content)
     }
