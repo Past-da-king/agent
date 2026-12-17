@@ -126,6 +126,6 @@ struct BuildElevenTests {
         #expect(names.contains("start_work"))
 
         #expect(QuickLaunchCatalog.backTapSteps.count == 3)
-        #expect(QuickLaunchCatalog.backTapSteps.last?.detail.contains("Ask Hina") == true)
+        #expect(QuickLaunchCatalog.backTapSteps.last?.title.contains("Ask Hina") == true)
     }
 }
