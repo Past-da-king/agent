@@ -4,15 +4,18 @@ import Foundation
 import LocalAuthentication
 import Security
 
+/// One Vault account as `vault.totp.list` returns it. Codes tick locally from `code`/`next_code`.
 struct AuthenticatorCode: Identifiable {
     let id: String
     let vaultID: String
     let name: String
     let issuer: String
     let account: String
-    let code: String
+    let digits: Int
     let period: Int
-    let expiry: Date
+    /// Biometric-locked in the Vault: the list never carries its code, a signed reveal does.
+    let locked: Bool
+    let rolling: RollingCode
 
     init?(_ row: [String: Any], received: Date) {
         guard let ref = row["ref"] as? String, !ref.isEmpty,
@@ -22,16 +25,51 @@ struct AuthenticatorCode: Identifiable {
               let period = row["period"] as? Int, period > 0,
               let digits = row["digits"] as? Int, (6...10).contains(digits),
               let remaining = row["remaining_s"] as? Int, (0...period).contains(remaining),
-              code.isEmpty || (code.utf8.count == digits && code.utf8.allSatisfy { (48...57).contains($0) })
+              Self.valid(code, digits)
         else { return nil }
+        let next = row["next_code"] as? String ?? ""
         self.id = ref
         self.vaultID = vaultID
         self.name = name
         self.issuer = row["issuer"] as? String ?? ""
         self.account = row["account"] as? String ?? ""
-        self.code = code
+        self.digits = digits
         self.period = period
-        expiry = received.addingTimeInterval(Double(remaining))
+        self.locked = code.isEmpty
+        rolling = RollingCode(code: code, next: Self.valid(next, digits) ? next : "",
+                              received: received, remaining: remaining, period: period)
+    }
+
+    /// A row restored from the on-device cache: names only, codes arrive with the next refresh.
+    init(cached: Cached) {
+        id = cached.ref
+        vaultID = cached.id
+        name = cached.name
+        issuer = cached.issuer
+        account = cached.account
+        digits = cached.digits
+        period = cached.period
+        locked = cached.locked
+        rolling = RollingCode(code: "", next: "", received: .distantPast, remaining: 0, period: cached.period)
+    }
+
+    var cached: Cached {
+        Cached(ref: id, id: vaultID, name: name, issuer: issuer, account: account, digits: digits, period: period, locked: locked)
+    }
+
+    struct Cached: Codable {
+        let ref: String
+        let id: String
+        let name: String
+        let issuer: String
+        let account: String
+        let digits: Int
+        let period: Int
+        let locked: Bool
+    }
+
+    private static func valid(_ code: String, _ digits: Int) -> Bool {
+        code.isEmpty || (code.utf8.count == digits && code.utf8.allSatisfy { (48...57).contains($0) })
     }
 }
 

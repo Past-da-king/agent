@@ -1,386 +1,606 @@
 import AgentProtocol
-import LocalAuthentication
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
-import VisionKit
 
+/// The Authenticator: opens straight to live codes from this iPhone and the Vault, refreshes
+/// behind the scenes, and only asks for Face ID when the user turned the lock on.
 struct AuthenticatorView: View {
     @ObservedObject var model: ChatModel
+    @ObservedObject private var store = AuthenticatorStore.shared
     @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var quiet
     @AppStorage("accent", store: Look.store) private var accent = "iris"
-    @State private var codes: [AuthenticatorCode] = []
-    @State private var session: String?
+    @AppStorage(AuthenticatorStore.lockKey, store: Look.store) private var requireUnlock = false
     @State private var query = ""
+    @State private var sheet: AuthSheet?
+    @State private var copied: Copied?
+    @State private var copies = 0
+    @State private var locked: Bool
+    @State private var unlocking = false
+    @State private var cameBack = false
     @State private var problem: String?
-    @State private var setupCode: String?
-    @State private var copied: String?
-    @State private var route: Route?
-    @State private var working: Task<Void, Never>?
-    @State private var lockedCodes: [String: AuthenticatorCode] = [:]
-    @State private var rename = ""
-    @State private var sheetError: String?
-    @State private var refreshing = UUID()
+    @State private var revealing: String?
+    @State private var job: Task<Void, Never>?
 
-    private enum Route: Identifiable {
-        case add, scan, manage(AuthenticatorCode), rename(AuthenticatorCode), remove(AuthenticatorCode)
+    private struct Copied: Equatable {
+        let id: String
+        let title: String
+        let seconds: Int
+    }
+
+    private enum AuthSheet: Identifiable {
+        case add(AddStep), manage(String), settings
         var id: String {
             switch self {
-            case .add: "add"
-            case .scan: "scan"
-            case .manage: "manage"
-            case .rename: "rename"
-            case .remove: "remove"
+            case .add(let step): "add-\(step)"
+            case .manage(let entry): "manage-" + entry
+            case .settings: "settings"
             }
         }
     }
 
-    private var client: AuthenticatorClient { AuthenticatorClient(model: model) }
+    #if DEBUG
+    private static let previewLock = ProcessInfo.processInfo.arguments.contains("--preview-auth-locked")
+    #else
+    private static let previewLock = false
+    #endif
+
+    init(model: ChatModel) {
+        _model = ObservedObject(wrappedValue: model)
+        _locked = State(initialValue: Look.store.bool(forKey: AuthenticatorStore.lockKey) || Self.previewLock)
+    }
+
     private var palette: Palette { Palette(dark: scheme == .dark, colors: Accent.named(accent)) }
-    private var filtered: [AuthenticatorCode] {
-        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return term.isEmpty ? codes : codes.filter {
-            [$0.name, $0.account, $0.issuer].contains { $0.localizedCaseInsensitiveContains(term) }
-        }
+    private var lockOn: Bool { requireUnlock || Self.previewLock }
+    private var shielded: Bool { lockOn && locked }
+    private var loopKey: String {
+        "\(phase == .active)-\(shielded)-\(model.online)-\(model.link?.fingerprint ?? "")"
     }
 
     var body: some View {
-        List {
-            if let problem {
-                Label(problem, systemImage: "exclamationmark.circle").foregroundStyle(.secondary)
-            }
-            if session == nil {
-                if let setupCode {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(setupCode).font(.title2.monospaced().weight(.semibold))
-                        Text("Match this setup code on your paired node, then approve this iPhone.")
-                            .foregroundStyle(.secondary)
-                        ProgressView("Waiting for approval")
+        let entries = store.entries
+        let term = query.trimmed
+        let shown = term.isEmpty ? entries : entries.filter { $0.matches(term) }
+        ZStack(alignment: .bottom) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 12) {
+                        notes
+                        if entries.isEmpty {
+                            if store.status == .loading { loading } else {
+                                AuthEmptyState(palette: palette, scan: { sheet = .add(.scan) }, manual: { sheet = .add(.manual) })
+                            }
+                        } else if shown.isEmpty {
+                            ContentUnavailableView.search(text: term).padding(.top, 40)
+                        }
+                        ForEach(shown) { entry in card(entry) }
                     }
-                    .padding(.vertical, 8)
-                } else if working != nil {
-                    ProgressView("Unlocking Authenticator…")
-                } else {
-                    Button("Unlock Authenticator", systemImage: "faceid", action: unlock)
-                        .disabled(!model.online && !model.fixture)
-                        .frame(minHeight: 44)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 120)
+                    .animation(quiet ? nil : .spring(duration: 0.5, bounce: 0.25), value: shown.map(\.id))
+                    .animation(quiet ? nil : .snappy, value: problem)
                 }
-            } else if codes.isEmpty {
-                ContentUnavailableView(
-                    "No accounts yet", systemImage: "lock.shield",
-                    description: Text("Microsoft Authenticator can't export. For each site, set up the authenticator again in its security settings and scan the QR here.")
-                )
-                .listRowBackground(Color.clear)
-                Button("Add account", systemImage: "plus") { route = .add }
-            } else if filtered.isEmpty {
-                ContentUnavailableView.search(text: query)
-                    .listRowBackground(Color.clear)
-            }
-            ForEach(filtered) { item in
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    row(item, now: context.date)
-                }
-                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    Button("Manage", systemImage: "ellipsis") { route = .manage(item) }
-                        .tint(palette.accent)
-                }
-                .contextMenu {
-                    Button("Manage account", systemImage: "ellipsis.circle") { route = .manage(item) }
+                .scrollDismissesKeyboard(.immediately)
+                .refreshable { await store.refresh(model) }
+                .onChange(of: store.fresh) { old, now in
+                    guard let added = now.subtracting(old).first else { return }
+                    withAnimation(quiet ? nil : .spring(duration: 0.6)) { proxy.scrollTo(added, anchor: .center) }
                 }
             }
+            if let copied {
+                toast(copied)
+            } else if !entries.isEmpty && !shielded {
+                fab
+            }
+            if let code = store.setupCode, sheet == nil {
+                AuthSetupCode(code: code, palette: palette)
+                    .shadow(color: .black.opacity(0.12), radius: 18, y: 6)
+                    .padding(16)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(quiet ? nil : .spring(duration: 0.45, bounce: 0.3), value: copied)
+        .background(palette.canvas.ignoresSafeArea())
+        .overlay {
+            if shielded { lockCover }
         }
         .navigationTitle("Authenticator")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: "Search accounts")
         .toolbar {
-            Button("Add account", systemImage: "plus") { route = .add }
-                .disabled(session == nil || working != nil)
-        }
-        .sheet(item: $route, onDismiss: { sheetError = nil }) { sheet in
-            NavigationStack { sheetBody(sheet) }
-                .presentationDetents(sheet.id == "scan" ? [.large] : [.medium, .large])
-                .presentationDragIndicator(.visible)
-        }
-        .task {
-            if model.online || model.fixture { unlock() }
-        }
-        .task(id: refreshing) {
-            guard let token = session, !model.fixture else { return }
-            while !Task.isCancelled {
-                let nextExpiry = codes.filter { !$0.code.isEmpty }.map(\.expiry).min()
-                let delay = nextExpiry.map { max(1, min(30, $0.timeIntervalSinceNow + 0.1)) } ?? 30
-                do {
-                    try await Task.sleep(for: .seconds(delay))
-                    try await refresh(token)
-                } catch is CancellationError {
-                    return
-                } catch {
-                    if session == token { lock(); problem = "Couldn't refresh codes. Unlock to try again." }
-                    return
-                }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button { sheet = .settings } label: { Image(systemName: "gearshape") }
+                    .accessibilityLabel("Authenticator settings")
+                    .accessibilityIdentifier("authenticator-settings")
+                Button { sheet = .add(.choose) } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("Add account")
+                    .accessibilityIdentifier("authenticator-add")
             }
         }
-        .onChange(of: model.online) { _, online in
-            if !online { lock(); problem = "Connect to your paired node to show codes." }
-        }
-        .onChange(of: phase) { _, phase in
-            if phase == .background { lock() }
-        }
-        .onDisappear(perform: lock)
-        .privacySensitive()
-    }
-
-    private func row(_ item: AuthenticatorCode, now: Date) -> some View {
-        let value = lockedCodes[item.id] ?? item
-        let remaining = max(0, value.expiry.timeIntervalSince(now))
-        let visible = phase == .active && !value.code.isEmpty && remaining > 0
-        return Button {
-            if visible, value.expiry > .now, session != nil {
-                UIPasteboard.general.setItems([[UTType.plainText.identifier: value.code]], options: [
-                    .localOnly: true, .expirationDate: value.expiry
-                ])
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                copied = item.id
-                Task {
-                    try? await Task.sleep(for: .seconds(2))
-                    if copied == item.id { copied = nil }
-                }
-            } else if item.code.isEmpty { reveal(item) }
-        } label: {
-            HStack(alignment: .top, spacing: 12) {
-                Text(String((item.issuer.isEmpty ? item.name : item.issuer).prefix(1)).uppercased())
-                    .font(.headline)
-                    .frame(width: 40, height: 40)
-                    .foregroundStyle(palette.accent)
-                    .background(palette.accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 12))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(item.name).font(.headline).foregroundStyle(palette.ink)
-                    if !item.account.isEmpty && item.account != item.name {
-                        Text(item.account).font(.subheadline).foregroundStyle(palette.muted).lineLimit(2)
-                    }
-                    if visible {
-                        let split = value.code.count / 2
-                        Text(String(value.code.prefix(split)) + " " + String(value.code.dropFirst(split)))
-                            .font(.title2.monospaced().weight(.semibold))
-                            .foregroundStyle(palette.ink)
-                            .contentTransition(.identity)
-                            .privacySensitive()
-                    } else {
-                        Label(item.code.isEmpty ? "Unlock code" : "Refreshing code", systemImage: item.code.isEmpty ? "faceid" : "clock")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer(minLength: 0)
-                if visible {
-                    VStack(spacing: 4) {
-                        ZStack {
-                            Circle().strokeBorder(palette.line, lineWidth: 2)
-                            Circle()
-                                .trim(from: 0, to: min(1, remaining / Double(value.period)))
-                                .stroke(palette.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                                .rotationEffect(.degrees(-90))
-                            Text("\(Int(ceil(remaining)))").font(.caption2.monospacedDigit())
-                        }
-                        .frame(width: 32, height: 32)
-                        .accessibilityLabel("\(Int(ceil(remaining))) seconds remaining")
-                        if copied == item.id {
-                            Text("Copied").font(.caption2).foregroundStyle(palette.muted)
-                        }
-                    }
-                }
+        .disabled(unlocking)
+        .sheet(item: $sheet) { item in
+            switch item {
+            case .add(let step): AuthenticatorAddFlow(store: store, model: model, start: step)
+            case .manage(let entry): AuthenticatorManageSheet(store: store, model: model, entryID: entry)
+            case .settings: AuthenticatorSettingsSheet(store: store, model: model)
             }
-            .padding(.vertical, 7)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityHint(visible ? "Copies the current code" : "")
-        .accessibilityIdentifier("authenticator-account-" + item.id)
+        .sensoryFeedback(.success, trigger: copies)
+        .task { await opened() }
+        .task(id: loopKey) { await refreshLoop() }
+        .onChange(of: phase) { _, now in phaseChanged(now) }
+        .onDisappear {
+            job?.cancel()
+            store.forgetRevealed()
+        }
     }
 
-    private func sheetBody(_ sheet: Route) -> some View {
-        Group {
-            switch sheet {
-            case .scan:
-                if DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
-                    PairScanner(found: importLink, failure: { sheetError = $0 },
-                                validate: Self.accepts, invalidMessage: "Scan an Authenticator setup or export QR code.",
-                                unavailableMessage: "Camera unavailable. Paste a setup link instead.")
-                        .overlay(alignment: .bottom) {
-                            if let sheetError { Text(sheetError).padding().background(.regularMaterial) }
-                        }
-                } else {
-                    ContentUnavailableView("Camera unavailable", systemImage: "camera",
-                                           description: Text("Paste a setup link instead."))
-                }
+    // MARK: Pieces
+
+    @ViewBuilder private var notes: some View {
+        if let problem {
+            AuthNote(text: problem, symbol: "exclamationmark.circle.fill", tone: palette.danger, palette: palette,
+                     actionTitle: "Dismiss") { self.problem = nil }
+                .transition(.move(edge: .top).combined(with: .opacity))
+        }
+        if !store.vault.isEmpty || store.pending > 0 {
+            switch store.status {
+            case .offline:
+                AuthNote(text: "You're offline. Codes saved on this iPhone still work.", symbol: "wifi.slash",
+                         tone: palette.muted, palette: palette)
+            case .outdated:
+                AuthNote(text: "Update your node to see Vault codes here.", symbol: "arrow.up.circle.fill",
+                         tone: palette.colorForReview, palette: palette)
+            case .failed:
+                AuthNote(text: "Couldn't reach your Vault. Trying again shortly.", symbol: "arrow.clockwise.circle.fill",
+                         tone: palette.colorForReview, palette: palette)
             default:
-                List {
-                    if let sheetError { Text(sheetError).foregroundStyle(.secondary) }
-                    switch sheet {
-                    case .add:
-                        Button("Scan QR", systemImage: "qrcode.viewfinder") { route = .scan }
-                        PasteButton(payloadType: String.self) { links in
-                            if let link = links.first { importLink(link) }
-                        }.accessibilityLabel("Paste link")
-                    case .manage(let item):
-                        Text(item.name).font(.headline)
-                        Button("Rename", systemImage: "pencil") { rename = item.name; route = .rename(item) }
-                        Button("Remove", systemImage: "trash", role: .destructive) { route = .remove(item) }
-                    case .rename(let item):
-                        TextField("Account name", text: $rename)
-                        Button("Save name") { change(item, name: rename.trimmingCharacters(in: .whitespacesAndNewlines)) }
-                            .disabled(rename.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    case .remove(let item):
-                        Text("Remove the code for \(item.name)?")
-                        Button("Remove code", role: .destructive) { change(item, name: nil) }
-                    case .scan: EmptyView()
-                    }
-                    if working != nil { ProgressView() }
-                }
-                .disabled(working != nil)
+                EmptyView()
             }
-        }
-        .navigationTitle(sheet.id == "scan" ? "Scan QR" : sheet.id == "add" ? "Add account" : "Account")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            Button(sheet.id == "scan" ? "Back" : "Done") {
-                route = sheet.id == "scan" ? .add : nil
-                sheetError = nil
-            }
-            .disabled(working != nil)
-        }
-        .interactiveDismissDisabled(working != nil)
-    }
-
-    private static func accepts(_ value: String) -> Bool {
-        guard let link = URLComponents(string: value) else { return false }
-        return (link.scheme?.lowercased() == "otpauth" && link.host?.lowercased() == "totp")
-            || (link.scheme?.lowercased() == "otpauth-migration" && link.host?.lowercased() == "offline")
-    }
-
-    private func unlock() {
-        run("Couldn't unlock Authenticator. Try Face ID again.") {
-            #if DEBUG
-            if model.fixture {
-                codes = [
-                    AuthenticatorCode(["ref": "example-github", "id": "fixture-vault-item", "name": "GitHub", "issuer": "GitHub",
-                                       "account": "demo@example.com", "code": "024891", "digits": 6,
-                                       "period": 30, "remaining_s": 24], received: .now)!
-                ]
-                session = "fixture"
-                return
-            }
-            #endif
-            var reply = try await client.list()
-            if (reply as? [String: Any])?["needsEnrolment"] as? Bool == true {
-                defer { setupCode = nil }
-                try await client.enrol { setupCode = $0 }
-                reply = try await client.list()
-            }
-            try Task.checkCancellation()
-            let args = try await client.authorize(reply, action: "authenticator-list")
-            try Task.checkCancellation()
-            let requested = Date()
-            let result = try await client.list(args)
-            try Task.checkCancellation()
-            guard let rows = result as? [[String: Any]], let nonce = args["nonce"] else { throw WireError.invalidResponse }
-            codes = rows.compactMap { AuthenticatorCode($0, received: requested) }
-            session = nonce
-            refreshing = UUID()
         }
     }
 
-    private func reveal(_ item: AuthenticatorCode) {
-        run("Couldn't unlock this code. Try Face ID again.") {
-            let challenge = try await client.list(["ref": item.id])
-            try Task.checkCancellation()
-            var args = try await client.authorize(challenge, action: "authenticator-list", item: item)
-            try Task.checkCancellation()
-            args["ref"] = item.id
-            let requested = Date()
-            let result = try await client.list(args)
-            try Task.checkCancellation()
-            guard let rows = result as? [[String: Any]], rows.count == 1,
-                  let row = rows.first.flatMap({ AuthenticatorCode($0, received: requested) }), row.id == item.id else {
-                throw WireError.invalidResponse
+    private var loading: some View {
+        VStack(spacing: 12) {
+            ForEach(0..<3, id: \.self) { index in
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .fill(palette.inset)
+                    .frame(height: 132)
+                    .opacity(1 - Double(index) * 0.25)
             }
-            lockedCodes[item.id] = row
+            Text("Getting your codes").font(.subheadline).foregroundStyle(palette.muted)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func card(_ entry: AuthEntry) -> some View {
+        AuthCodeCard(entry: entry, revealed: store.revealed[entry.id], palette: palette,
+                     hidden: phase != .active || shielded, copied: copied?.id == entry.id,
+                     fresh: store.fresh.contains(entry.id), revealing: revealing == entry.id, waiting: waiting,
+                     copy: { copy(entry, $0) }, reveal: { reveal(entry) }, manage: { sheet = .manage(entry.id) })
+            .contextMenu {
+                Button("Manage account", systemImage: "slider.horizontal.3") { sheet = .manage(entry.id) }
+            }
+            .transition(quiet ? .opacity : .scale(scale: 0.9).combined(with: .opacity))
+    }
+
+    private var waiting: String {
+        switch store.status {
+        case .offline: "Reconnect to your node to show this code"
+        case .outdated: "Update your node to show this code"
+        case .failed: "Couldn't reach your Vault"
+        default: "Refreshing"
         }
     }
 
-    private func refresh(_ token: String) async throws {
-        let requested = Date()
-        let response = try await client.list(["session": token])
-        try Task.checkCancellation()
-        guard session == token else { return }
-        guard let rows = response as? [[String: Any]] else {
-            lock()
-            problem = "Unlock again to refresh your codes."
+    private var fab: some View {
+        Button { sheet = .add(.choose) } label: {
+            Image(systemName: "plus").font(.system(size: 26, weight: .semibold))
+        }
+        .buttonStyle(FloatingAddStyle(palette: palette))
+        .accessibilityLabel("Add account")
+        .accessibilityIdentifier("authenticator-add-floating")
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.trailing, 20)
+        .padding(.bottom, 20)
+        .transition(quiet ? .opacity : .scale(scale: 0.5).combined(with: .opacity))
+    }
+
+    private func toast(_ copied: Copied) -> some View {
+        let unit = copied.seconds == 1 ? "second" : "seconds"
+        return HStack(spacing: 12) {
+            Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(palette.accent)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Copied").font(.headline).foregroundStyle(palette.ink)
+                Text("\(copied.title) code, good for \(copied.seconds) more \(unit)")
+                    .font(.footnote).foregroundStyle(palette.muted)
+            }
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 22)
+        .padding(.vertical, 12)
+        .background(.regularMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(palette.line.opacity(0.4), lineWidth: 0.6))
+        .shadow(color: .black.opacity(0.14), radius: 18, y: 6)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 24)
+        .transition(quiet ? .opacity : .move(edge: .bottom).combined(with: .scale(scale: 0.8)).combined(with: .opacity))
+    }
+
+    private var lockCover: some View {
+        VStack(spacing: 18) {
+            ZStack {
+                Cookie().fill(palette.accentSurface)
+                    .rotationEffect(.degrees(unlocking && !quiet ? 40 : 0))
+                    .animation(quiet ? nil : .spring(duration: 0.9, bounce: 0.4), value: unlocking)
+                Image(systemName: DeviceUnlock.symbol)
+                    .font(.system(size: 46, weight: .medium))
+                    .foregroundStyle(palette.onContainer)
+            }
+            .frame(width: 120, height: 120)
+            .accessibilityHidden(true)
+            Text("Authenticator is locked").font(.title2.bold()).foregroundStyle(palette.ink)
+            Text("Unlock with \(DeviceUnlock.name) to see your codes.")
+                .foregroundStyle(palette.muted).multilineTextAlignment(.center)
+            Button { Task { await unlock() } } label: {
+                Label("Unlock", systemImage: DeviceUnlock.symbol)
+            }
+            .buttonStyle(AuthPillStyle(fill: palette.accent, ink: palette.onAccent))
+            .frame(maxWidth: 260)
+            .disabled(unlocking)
+            .accessibilityIdentifier("authenticator-unlock")
+            .padding(.top, 6)
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(palette.canvas.ignoresSafeArea())
+        .transition(.opacity)
+    }
+
+    // MARK: Behaviour
+
+    private func opened() async {
+        store.attach(model)
+        #if DEBUG
+        if model.fixture {
+            previewSheet()
             return
         }
-        codes = rows.compactMap { AuthenticatorCode($0, received: requested) }
-        lockedCodes = lockedCodes.filter { $0.value.expiry > .now }
+        #endif
+        if shielded { await unlock() }
     }
 
-    private func importLink(_ text: String) {
-        let uri = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard Self.accepts(uri) else { sheetError = "Use an Authenticator setup or export link."; return }
-        guard let session else { return }
-        run("Couldn't add the account. Check the setup link and try again.") {
-            let result = try await model.request("vault.totp.add", [["uri": uri, "session": session]])
-            guard (result as? [String: Any])?["ref"] is String || result is [[String: Any]] else { throw WireError.invalidResponse }
-            try await refresh(session)
-            route = nil
+    private func refreshLoop() async {
+        guard phase == .active, !shielded else { return }
+        while !Task.isCancelled {
+            await store.refresh(model)
+            let wait = min(max(store.nextRefresh.timeIntervalSinceNow, 2), 60)
+            try? await Task.sleep(for: .seconds(wait))
         }
     }
 
-    private func change(_ item: AuthenticatorCode, name: String?) {
-        guard let session else { return }
-        run("Couldn't save this change. Try again.") {
-            let verb = name == nil ? "remove" : "rename"
-            let method = "vault.totp." + verb
-            var args = ["ref": item.id]
-            args["name"] = name
-            let challenge = try await model.request(method, [args])
-            try Task.checkCancellation()
-            args.merge(try await client.authorize(challenge, action: "authenticator-" + verb, item: item, newName: name)) { _, proof in proof }
-            try Task.checkCancellation()
-            let result = try await model.request(method, [args])
-            guard (result as? [String: Any])?["ref"] as? String == item.id else { throw WireError.invalidResponse }
-            lockedCodes[item.id] = nil
-            try await refresh(session)
-            route = nil
+    private func phaseChanged(_ now: ScenePhase) {
+        switch now {
+        case .background:
+            store.forgetRevealed()
+            copied = nil
+            cameBack = true
+            if lockOn {
+                locked = true
+                sheet = nil
+            }
+        case .active:
+            // Only re-prompt after a real trip to the background, so cancelling Face ID doesn't loop.
+            if cameBack && shielded { Task { await unlock() } }
+            cameBack = false
+        default:
+            break
         }
     }
 
-    private func run(_ message: String, operation: @escaping @MainActor () async throws -> Void) {
-        guard working == nil else { return }
+    private func unlock() async {
+        guard !unlocking else { return }
+        unlocking = true
+        let ok = await DeviceUnlock.verify("Unlock Authenticator")
+        unlocking = false
+        if ok { withAnimation(quiet ? nil : .spring(duration: 0.5, bounce: 0.2)) { locked = false } }
+    }
+
+    private func copy(_ entry: AuthEntry, _ live: LiveCode) {
+        // Local-only, and gone from the clipboard soon after the code stops working.
+        UIPasteboard.general.setItems([[UTType.plainText.identifier: live.code]], options: [
+            .localOnly: true, .expirationDate: max(live.ends, Date().addingTimeInterval(10))
+        ])
+        let seconds = max(1, Int(live.ends.timeIntervalSinceNow.rounded(.down)))
+        copied = Copied(id: entry.id, title: entry.title, seconds: seconds)
+        copies += 1
+        AccessibilityNotification.Announcement("Copied").post()
+        let token = copies
+        Task {
+            try? await Task.sleep(for: .seconds(2.4))
+            if copies == token { copied = nil }
+        }
+    }
+
+    private func reveal(_ entry: AuthEntry) {
+        guard revealing == nil else { return }
+        revealing = entry.id
         problem = nil
-        sheetError = nil
-        working = Task {
-            defer { if !Task.isCancelled { working = nil } }
-            do { try await operation() }
-            catch {
-                guard !Task.isCancelled else { return }
-                let reason = error as NSError
-                let feedback = reason.domain == LAError.errorDomain && reason.code == LAError.userCancel.rawValue
-                    ? "Face ID cancelled. Unlock to try again." : message
-                if route == nil { problem = feedback } else { sheetError = feedback }
+        job = Task {
+            defer { revealing = nil }
+            do { try await store.reveal(entry, model: model) }
+            catch is CancellationError {}
+            catch { problem = AuthFeedback.message(error, fallback: "Couldn't show the \(entry.title) code. Try again.") }
+        }
+    }
+
+    #if DEBUG
+    /// Screenshot hooks for CI: `--ui-fixture --area-authenticator --preview-auth-<state>`.
+    private func previewSheet() {
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("--preview-auth-add") { sheet = .add(.choose) }
+        else if args.contains("--preview-auth-scan") { sheet = .add(.scan) }
+        else if args.contains("--preview-auth-manual") { sheet = .add(.manual) }
+        else if args.contains("--preview-auth-manage") { sheet = .manage("example-github") }
+        else if args.contains("--preview-auth-settings") { sheet = .settings }
+    }
+    #endif
+}
+
+// MARK: - Card
+
+private struct AuthCodeCard: View {
+    let entry: AuthEntry
+    let revealed: AuthenticatorCode?
+    let palette: Palette
+    let hidden: Bool
+    let copied: Bool
+    let fresh: Bool
+    let revealing: Bool
+    let waiting: String
+    let copy: (LiveCode) -> Void
+    let reveal: () -> Void
+    let manage: () -> Void
+    @ScaledMetric(relativeTo: .largeTitle) private var digits: CGFloat = 40
+    @Environment(\.accessibilityReduceMotion) private var quiet
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            face(context.date)
+        }
+    }
+
+    private func face(_ now: Date) -> some View {
+        let live = hidden ? nil : entry.live(at: now, revealed: revealed)
+        let left = live.map { max(0, $0.ends.timeIntervalSince(now)) } ?? 0
+        let urgent = live != nil && left <= 5.5
+        return Button {
+            if let live { copy(live) } else if entry.needsProof && !revealing && !hidden { reveal() }
+        } label: {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 12) {
+                    BrandIcon(appName: entry.brand, size: 44)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(entry.title).font(.headline).foregroundStyle(palette.ink).lineLimit(1)
+                        if !entry.subtitle.isEmpty {
+                            Text(entry.subtitle).font(.subheadline).foregroundStyle(palette.muted).lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 56)
+                }
+                HStack(alignment: .center, spacing: 12) {
+                    code(live)
+                    Spacer(minLength: 0)
+                    trailing(live, left: left, urgent: urgent)
+                }
+            }
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .fill(copied ? palette.accentSurface : palette.surface)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 28, style: .continuous)
+                            .strokeBorder(fresh ? palette.accent : palette.line.opacity(0.45), lineWidth: fresh ? 2 : 0.6)
+                    }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        }
+        .buttonStyle(ShapeShiftStyle(radius: 28))
+        .accessibilityLabel(spoken(live, left: left))
+        .accessibilityHint(live != nil ? "Copies the code" : entry.needsProof ? "Shows the code after \(DeviceUnlock.name)" : "")
+        .accessibilityIdentifier("authenticator-account-" + entry.id)
+        .overlay(alignment: .topTrailing) {
+            Button(action: manage) {
+                Image(systemName: "ellipsis")
+                    .font(.body.weight(.bold))
+                    .foregroundStyle(palette.muted)
+                    .frame(width: 44, height: 44)
+                    .background(palette.inset, in: Circle())
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .padding(12)
+            .accessibilityLabel("Manage \(entry.title)")
+            .accessibilityIdentifier("authenticator-manage-" + entry.id)
+        }
+        .animation(quiet ? nil : .spring(duration: 0.4, bounce: 0.35), value: copied)
+        .animation(quiet ? nil : .easeInOut(duration: 0.6), value: fresh)
+    }
+
+    @ViewBuilder private func code(_ live: LiveCode?) -> some View {
+        if let live {
+            let cut = (live.code.count + 1) / 2
+            HStack(spacing: digits * 0.32) {
+                Text(String(live.code.prefix(cut)))
+                Text(String(live.code.dropFirst(cut)))
+            }
+            .font(.system(size: digits, weight: .bold, design: .rounded).monospacedDigit())
+            .tracking(digits * 0.03)
+            .foregroundStyle(copied ? palette.onContainer : palette.ink)
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .contentTransition(quiet ? .identity : .numericText())
+            .animation(quiet ? nil : .snappy(duration: 0.45), value: live.code)
+            .privacySensitive()
+        } else if entry.needsProof && !hidden {
+            HStack(spacing: 12) {
+                Text("••• •••")
+                    .font(.system(size: digits * 0.8, weight: .bold, design: .rounded))
+                    .foregroundStyle(palette.muted.opacity(0.45))
+                HStack(spacing: 6) {
+                    if revealing { ProgressView().tint(palette.onAccent).controlSize(.small) }
+                    else { Image(systemName: DeviceUnlock.symbol) }
+                    Text(revealing ? "Unlocking" : "Show code")
+                }
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 14)
+                .frame(minHeight: 36)
+                .foregroundStyle(palette.onAccent)
+                .background(palette.accent, in: Capsule())
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("––– –––")
+                    .font(.system(size: digits, weight: .bold, design: .rounded))
+                    .foregroundStyle(palette.muted.opacity(0.3))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                if !hidden {
+                    Text(waiting).font(.footnote).foregroundStyle(palette.muted)
+                }
             }
         }
     }
 
-    private func lock() {
-        working?.cancel()
-        working = nil
-        session = nil
-        setupCode = nil
-        codes = []
-        lockedCodes = [:]
-        copied = nil
-        route = nil
-        rename = ""
-        refreshing = UUID()
+    @ViewBuilder private func trailing(_ live: LiveCode?, left: Double, urgent: Bool) -> some View {
+        if copied {
+            Image(systemName: "checkmark")
+                .font(.title3.weight(.bold))
+                .foregroundStyle(palette.onAccent)
+                .frame(width: 48, height: 48)
+                .background(palette.accent, in: Circle())
+                .transition(quiet ? .opacity : .scale(scale: 0.4).combined(with: .opacity))
+                .accessibilityHidden(true)
+        } else if let live {
+            CountdownRing(left: left, period: live.period,
+                          tint: urgent ? palette.colorForReview : palette.accent, track: palette.line.opacity(0.5))
+                .transition(.opacity)
+        }
+    }
+
+    private func spoken(_ live: LiveCode?, left: Double) -> String {
+        var parts = [entry.title]
+        if !entry.subtitle.isEmpty { parts.append(entry.subtitle) }
+        if let live {
+            parts.append("Code " + live.code.map(String.init).joined(separator: " "))
+            parts.append("\(Int(left.rounded(.up))) seconds left")
+        } else if entry.needsProof {
+            parts.append("Code locked")
+        } else if !hidden {
+            parts.append(waiting)
+        }
+        return parts.joined(separator: ", ")
+    }
+}
+
+/// Seconds left, as a ring that drains smoothly and turns amber for the last five.
+private struct CountdownRing: View {
+    let left: Double
+    let period: Int
+    let tint: Color
+    let track: Color
+    @Environment(\.accessibilityReduceMotion) private var quiet
+
+    var body: some View {
+        let length = Double(max(1, period))
+        // Aim for where the ring will be at the next tick, then glide there over that second.
+        let target = max(0, left - 1) / length
+        let restarted = left > length - 1
+        ZStack {
+            Circle().stroke(track, lineWidth: 4)
+            Circle()
+                .trim(from: 0, to: target)
+                .stroke(tint, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .animation(restarted || quiet ? nil : .linear(duration: 1), value: target)
+            Text(String(Int(left.rounded(.up))))
+                .font(.system(.footnote, design: .rounded).weight(.bold).monospacedDigit())
+                .foregroundStyle(tint)
+                .contentTransition(quiet ? .identity : .numericText(countsDown: true))
+        }
+        .frame(width: 48, height: 48)
+        .animation(quiet ? nil : .easeInOut(duration: 0.35), value: tint)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The floating add button: a soft square that rounds into a circle under the finger.
+private struct FloatingAddStyle: ButtonStyle {
+    let palette: Palette
+    @Environment(\.accessibilityReduceMotion) private var quiet
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(palette.onAccent)
+            .frame(width: 64, height: 64)
+            .background(palette.accent, in: RoundedRectangle(cornerRadius: configuration.isPressed ? 32 : 22, style: .continuous))
+            .shadow(color: palette.accent.opacity(0.35), radius: 14, y: 6)
+            .scaleEffect(configuration.isPressed && !quiet ? 0.94 : 1)
+            .animation(quiet ? nil : .spring(duration: 0.3, bounce: 0.5), value: configuration.isPressed)
+    }
+}
+
+private struct AuthEmptyState: View {
+    let palette: Palette
+    let scan: () -> Void
+    let manual: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var quiet
+    @State private var shown = false
+
+    var body: some View {
+        VStack(spacing: 18) {
+            ZStack {
+                Cookie().fill(palette.accentSurface)
+                    .rotationEffect(.degrees(shown || quiet ? 0 : -60))
+                Image(systemName: "qrcode.viewfinder")
+                    .font(.system(size: 50, weight: .medium))
+                    .foregroundStyle(palette.onContainer)
+            }
+            .frame(width: 132, height: 132)
+            .scaleEffect(shown || quiet ? 1 : 0.5)
+            .accessibilityHidden(true)
+            VStack(spacing: 8) {
+                Text("Add your first account")
+                    .font(.title2.bold()).foregroundStyle(palette.ink)
+                Text("When a site asks you to set up an authenticator app, scan its QR code here. Your codes show on this screen and work offline.")
+                    .foregroundStyle(palette.muted)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            VStack(spacing: 10) {
+                Button(action: scan) { Label("Scan QR code", systemImage: "qrcode.viewfinder") }
+                    .buttonStyle(AuthPillStyle(fill: palette.accent, ink: palette.onAccent))
+                    .accessibilityIdentifier("authenticator-empty-scan")
+                Button(action: manual) { Label("Enter a setup key", systemImage: "keyboard") }
+                    .buttonStyle(AuthPillStyle(fill: palette.accentSurface, ink: palette.onContainer))
+                    .accessibilityIdentifier("authenticator-empty-manual")
+            }
+            .padding(.top, 6)
+            Text("Moving from Google Authenticator? Export your accounts there, then scan the export QR code here.")
+                .font(.footnote)
+                .foregroundStyle(palette.muted)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 40)
+        .onAppear {
+            withAnimation(quiet ? nil : .spring(duration: 0.8, bounce: 0.45)) { shown = true }
+        }
     }
 }
