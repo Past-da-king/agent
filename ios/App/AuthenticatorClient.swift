@@ -16,6 +16,7 @@ struct AuthenticatorCode: Identifiable {
 
     init?(_ row: [String: Any], received: Date) {
         guard let ref = row["ref"] as? String, !ref.isEmpty,
+              let vaultID = row["id"] as? String, !vaultID.isEmpty,
               let name = row["name"] as? String,
               let code = row["code"] as? String,
               let period = row["period"] as? Int, period > 0,
@@ -24,7 +25,7 @@ struct AuthenticatorCode: Identifiable {
               code.isEmpty || (code.utf8.count == digits && code.utf8.allSatisfy { (48...57).contains($0) })
         else { return nil }
         self.id = ref
-        vaultID = row["id"] as? String ?? ref
+        self.vaultID = vaultID
         self.name = name
         self.issuer = row["issuer"] as? String ?? ""
         self.account = row["account"] as? String ?? ""

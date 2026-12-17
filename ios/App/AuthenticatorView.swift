@@ -264,7 +264,7 @@ struct AuthenticatorView: View {
             #if DEBUG
             if model.fixture {
                 codes = [
-                    AuthenticatorCode(["ref": "example-github", "name": "GitHub", "issuer": "GitHub",
+                    AuthenticatorCode(["ref": "example-github", "id": "fixture-vault-item", "name": "GitHub", "issuer": "GitHub",
                                        "account": "demo@example.com", "code": "024891", "digits": 6,
                                        "period": 30, "remaining_s": 24], received: .now)!
                 ]
