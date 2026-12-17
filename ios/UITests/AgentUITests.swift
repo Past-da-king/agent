@@ -2,6 +2,28 @@ import XCTest
 
 final class AgentUITests: XCTestCase {
     @MainActor
+    func testAuthenticatorSearchCopyAndAddSheet() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-fixture", "--preview-review", "--area-authenticator"]
+        app.launch()
+        XCTAssertTrue(app.navigationBars["Authenticator"].waitForExistence(timeout: 10))
+        let account = app.buttons["authenticator-account-example-github"]
+        XCTAssertTrue(account.waitForExistence(timeout: 8))
+        screenshot("build12-authenticator")
+        account.tap()
+        XCTAssertTrue(app.staticTexts["Copied"].firstMatch.waitForExistence(timeout: 2))
+        app.navigationBars.buttons["Add account"].tap()
+        XCTAssertTrue(app.buttons["Scan QR"].waitForExistence(timeout: 5))
+        screenshot("build12-authenticator-add")
+        app.buttons["Done"].firstMatch.tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("Other account")
+        XCTAssertFalse(account.exists)
+    }
+
+    @MainActor
     func testPairAndRenderStreamedCard() {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-fixture"]

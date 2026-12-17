@@ -89,6 +89,11 @@ struct AttachmentMenu: View {
                 }
                 Button("Files and documents", systemImage: "folder") { files = true }
                 Button("Paste image", systemImage: "doc.on.clipboard") {
+                    #if DEBUG
+                    if model.fixture && ProcessInfo.processInfo.arguments.contains("--clipboard-fixture") {
+                        UIPasteboard.general.image = UIImage(named: "AgentMark")
+                    }
+                    #endif
                     guard let image = UIPasteboard.general.image else { problem = "Copy an image or screenshot first."; return }
                     model.attach(image)
                     dismiss()

@@ -86,7 +86,10 @@ test("Build 11 wires compact 1:1 PiP chip, Ask Hina overlay drawer, ReplayKit br
   assert.match(screenSwift, /screen_look/);
   assert.match(guideSwift, /Back Tap/);
   assert.match(projectYml, /com\.past9\.agent\.ios\.broadcast/);
-  assert.match(projectYml, /CURRENT_PROJECT_VERSION:\s*"11"/);
+  const versions = [...projectYml.matchAll(/CURRENT_PROJECT_VERSION:\s*"(\d+)"/g)].map(([, version]) => Number(version));
+  assert.equal(versions.length, 4);
+  assert.ok(versions[0] >= 11);
+  assert.ok(versions.every((version) => version === versions[0]));
   assert.match(deviceSh, /check_ext AgentWidget/);
   assert.match(deviceSh, /check_ext AgentBroadcast/);
 });

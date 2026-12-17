@@ -541,7 +541,6 @@ final class ChatModel: ObservableObject {
                 rows = [ChatRow(id: "proof", kind: "agent", text: "```openui-lang\n" + program + "\n```", createdAt: 1)]
                 return
             }
-            if args.contains("--clipboard-fixture") { UIPasteboard.general.image = UIImage(named: "AgentMark") }
             if args.contains("--preview-share") {
                 let pdf = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 400, height: 600)).pdfData { context in
                     context.beginPage()

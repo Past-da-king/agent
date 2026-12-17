@@ -187,6 +187,7 @@ struct AuthenticatorView: View {
         }
         .buttonStyle(.plain)
         .accessibilityHint(visible ? "Copies the current code" : "")
+        .accessibilityIdentifier("authenticator-account-" + item.id)
     }
 
     private func sheetBody(_ sheet: Route) -> some View {
