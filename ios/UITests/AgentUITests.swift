@@ -31,7 +31,8 @@ final class AgentUITests: XCTestCase {
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap()
         search.typeText("Other account")
-        XCTAssertFalse(account.exists)
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: account)
+        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 6), .completed)
     }
 
     @MainActor

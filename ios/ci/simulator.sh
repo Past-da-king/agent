@@ -87,7 +87,7 @@ for theme in light dark; do
     test -s "artifacts/$capture"
   done
   for auth in list empty add scan manual manage settings locked; do
-    args=(--ui-fixture --area-authenticator)
+    args=(--ui-fixture --preview-review --area-authenticator)
     [[ "$auth" == list ]] || args+=("--preview-auth-$auth")
     xcrun simctl launch --terminate-running-process "$simulator" com.past9.agent.ios "${args[@]}"
     sleep 4
