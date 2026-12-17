@@ -23,17 +23,28 @@ struct AuthenticatorView: View {
     @State private var problem: String?
     @State private var revealing: String?
     @State private var job: Task<Void, Never>?
+    @ObservedObject private var logins = LoginsStore.shared
+    @State private var tab: AuthTab = .codes
+    @State private var copyingLogin: String?
+
+    enum AuthTab: String, CaseIterable, Identifiable {
+        case codes = "Codes", passwords = "Passwords"
+        var id: String { rawValue }
+        var symbol: String { self == .codes ? "number.square.fill" : "key.horizontal.fill" }
+    }
 
     private struct Copied: Equatable {
         let id: String
         let title: String
         let seconds: Int
+        var line: String? = nil
     }
 
     private enum AuthSheet: Identifiable {
-        case add(AddStep), manage(String), settings
+        case add(AddStep), manage(String), settings, login(String)
         var id: String {
             switch self {
+            case .login(let id): "login-" + id
             case .add(let step): "add-\(step)"
             case .manage(let entry): "manage-" + entry
             case .settings: "settings"
@@ -50,6 +61,10 @@ struct AuthenticatorView: View {
     init(model: ChatModel) {
         _model = ObservedObject(wrappedValue: model)
         _locked = State(initialValue: Look.store.bool(forKey: AuthenticatorStore.lockKey) || Self.previewLock)
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains(where: { $0.hasPrefix("--preview-passwords") || $0.hasPrefix("--preview-login") }) { _tab = State(initialValue: .passwords) }
+        #endif
     }
 
     private var palette: Palette { Palette(dark: scheme == .dark, colors: Accent.named(accent)) }
@@ -67,6 +82,14 @@ struct AuthenticatorView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 12) {
+                      if tab == .passwords {
+                        if let problem {
+                            AuthNote(text: problem, symbol: "exclamationmark.circle.fill", tone: palette.danger, palette: palette,
+                                     actionTitle: "Dismiss") { self.problem = nil }
+                        }
+                        PasswordsList(model: model, store: logins, palette: palette, term: term,
+                                      open: { sheet = .login($0.id) }, copyPassword: copyPassword, busy: copyingLogin)
+                      } else {
                         notes
                         if entries.isEmpty {
                             if store.status == .loading { loading } else {
@@ -76,6 +99,7 @@ struct AuthenticatorView: View {
                             ContentUnavailableView.search(text: term).padding(.top, 40)
                         }
                         ForEach(shown) { entry in card(entry) }
+                      }
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
@@ -84,7 +108,8 @@ struct AuthenticatorView: View {
                     .animation(quiet ? nil : .snappy, value: problem)
                 }
                 .scrollDismissesKeyboard(.immediately)
-                .refreshable { await store.refresh(model) }
+                .safeAreaInset(edge: .top, spacing: 0) { switcher }
+                .refreshable { if tab == .codes { await store.refresh(model) } else { await logins.refresh(model) } }
                 .onChange(of: store.fresh) { old, now in
                     guard let added = now.subtracting(old).first else { return }
                     withAnimation(quiet ? nil : .spring(duration: 0.6)) { proxy.scrollTo(added, anchor: .center) }
@@ -92,7 +117,7 @@ struct AuthenticatorView: View {
             }
             if let copied {
                 toast(copied)
-            } else if !entries.isEmpty && !shielded {
+            } else if tab == .codes && !entries.isEmpty && !shielded {
                 fab
             }
             if let code = store.setupCode, sheet == nil {
@@ -109,7 +134,7 @@ struct AuthenticatorView: View {
         }
         .navigationTitle("Authenticator")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: "Search accounts")
+        .searchable(text: $query, prompt: tab == .codes ? "Search codes" : "Search passwords")
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button { sheet = .settings } label: { Image(systemName: "gearshape") }
@@ -126,15 +151,22 @@ struct AuthenticatorView: View {
             case .add(let step): AuthenticatorAddFlow(store: store, model: model, start: step)
             case .manage(let entry): AuthenticatorManageSheet(store: store, model: model, entryID: entry)
             case .settings: AuthenticatorSettingsSheet(store: store, model: model)
+            case .login(let id):
+                if let login = logins.logins.first(where: { $0.id == id }) {
+                    LoginSheet(login: login, model: model, store: logins, palette: palette)
+                }
             }
         }
         .sensoryFeedback(.success, trigger: copies)
         .task { await opened() }
         .task(id: loopKey) { await refreshLoop() }
+        .task(id: "\(tab)-\(model.online)-\(shielded)") { if tab == .passwords && !shielded { await logins.refresh(model) } }
+        .tint(palette.accent)
         .onChange(of: phase) { _, now in phaseChanged(now) }
         .onDisappear {
             job?.cancel()
             store.forgetRevealed()
+            logins.forget()
         }
     }
 
@@ -187,6 +219,44 @@ struct AuthenticatorView: View {
             .transition(quiet ? .opacity : .scale(scale: 0.9).combined(with: .opacity))
     }
 
+    private var switcher: some View {
+        Picker("Show", selection: $tab.animation(quiet ? nil : .snappy)) {
+            ForEach(AuthTab.allCases) { item in
+                Label(item.rawValue, systemImage: item.symbol).tag(item)
+            }
+        }
+        .pickerStyle(.segmented)
+        .controlSize(.large)
+        .accessibilityIdentifier("authenticator-tabs")
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
+        .padding(.bottom, 8)
+        .background(palette.canvas)
+        .disabled(shielded)
+    }
+
+    private func copyPassword(_ login: LoginEntry) {
+        guard copyingLogin == nil else { return }
+        copyingLogin = login.id
+        problem = nil
+        job = Task {
+            defer { copyingLogin = nil }
+            do {
+                let value = try await logins.password(for: login, model: model)
+                SecretClipboard.copy(value)
+                copied = Copied(id: login.id, title: login.title, seconds: 30, line: "\(login.title) password, clears in 30 seconds")
+                copies += 1
+                AccessibilityNotification.Announcement("Copied").post()
+                let token = copies
+                try? await Task.sleep(for: .seconds(2.4))
+                if copies == token { copied = nil }
+            } catch is CancellationError {
+            } catch {
+                problem = AuthFeedback.message(error, fallback: "Couldn't get the \(login.title) password. Try again.")
+            }
+        }
+    }
+
     private var waiting: String {
         switch store.status {
         case .offline: "Reconnect to your node to show this code"
@@ -216,7 +286,7 @@ struct AuthenticatorView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Copied").font(.headline).foregroundStyle(palette.ink)
-                Text("\(copied.title) code, good for \(copied.seconds) more \(unit)")
+                Text(copied.line ?? "\(copied.title) code, good for \(copied.seconds) more \(unit)")
                     .font(.footnote).foregroundStyle(palette.muted)
             }
         }
@@ -267,6 +337,7 @@ struct AuthenticatorView: View {
         store.attach(model)
         #if DEBUG
         if model.fixture {
+            await logins.refresh(model)
             previewSheet()
             return
         }
@@ -347,6 +418,7 @@ struct AuthenticatorView: View {
         else if args.contains("--preview-auth-manual") { sheet = .add(.manual) }
         else if args.contains("--preview-auth-manage") { sheet = .manage("example-github") }
         else if args.contains("--preview-auth-settings") { sheet = .settings }
+        else if args.contains("--preview-login-sheet") || args.contains("--preview-login-shown") { sheet = .login("demo-github") }
     }
     #endif
 }

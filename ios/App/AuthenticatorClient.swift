@@ -106,6 +106,33 @@ struct AuthenticatorClient {
         return ["nonce": nonce, "signature": signature]
     }
 
+    /// Saved logins from the Vault: names, sites and usernames only. Passwords never travel in the list.
+    func logins() async throws -> Any {
+        try await model.request("vault.login.list", [[:]])
+    }
+
+    /// One password, only for this enrolled iPhone and only after a fresh Face ID signature over the node's challenge.
+    func revealPassword(_ login: LoginEntry) async throws -> String {
+        let reply = try await model.request("vault.login.reveal", [["id": login.id]])
+        if (reply as? [String: Any])?["needsEnrolment"] as? Bool == true {
+            throw WireError.rejected("Link this iPhone first: open Authenticator settings and turn on Vault codes, then try again.")
+        }
+        let prefix = "agent-vault-gate-v1\n"
+        guard let device = model.link?.deviceID,
+              let challenge = (reply as? [String: Any])?["challenge"] as? String, challenge.hasPrefix(prefix),
+              let fields = try JSONSerialization.jsonObject(with: Data(challenge.dropFirst(prefix.count).utf8)) as? [String: Any],
+              fields["v"] as? Int == 1, let nonce = fields["nonce"] as? String, !nonce.isEmpty,
+              fields["kind"] as? String == "use", fields["fields"] as? [String] == ["password"],
+              fields["action"] as? String == "passwords-reveal",
+              fields["requester"] as? String == "phone:" + device,
+              fields["itemId"] as? String == login.id else { throw WireError.invalidResponse }
+        let (signature, _) = try await sign(challenge, reason: "Show the password for " + login.title)
+        try Task.checkCancellation()
+        let result = try await model.request("vault.login.reveal", [["id": login.id, "nonce": nonce, "signature": signature]])
+        guard let password = (result as? [String: Any])?["password"] as? String else { throw WireError.invalidResponse }
+        return password
+    }
+
     private func checked(_ reply: Any, action: String?, item: AuthenticatorCode? = nil, newName: String? = nil) throws -> (String, String) {
         let prefix = action == nil ? "agent-vault-gate-enrol-v1\n" : "agent-vault-gate-v1\n"
         guard let device = model.link?.deviceID,

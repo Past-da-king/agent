@@ -11,6 +11,7 @@ struct AgentApp: App {
     @StateObject private var call = LiveCall()
 
     @State private var showAuthenticator = false
+    @AppStorage("appearance") private var appearance = "System"
 
     var body: some Scene {
         WindowGroup {
@@ -38,6 +39,9 @@ struct AgentApp: App {
                                 }
                             }
                     }
+                    // A sheet from the shortcut sits outside the Workspace, so it takes the app's appearance here too:
+                    // without it the bar kept the system style and drew dark controls on a dark screen.
+                    .preferredColorScheme(appearance == "System" ? nil : (appearance == "Dark" ? .dark : .light))
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .init("composeIntent"))) { _ in
                     UserDefaults.standard.removeObject(forKey: "shortcutOpenCompose")

@@ -77,6 +77,8 @@ struct VaultView: View {
     @ObservedObject var model: ChatModel
     var onAttach: (() -> Void)? = nil
     var showCloseButton = false
+    @Environment(\.colorScheme) private var scheme
+    @AppStorage("accent", store: Look.store) private var accent = "iris"
     @Environment(\.dismiss) private var dismiss
     @State private var items: [VaultItemRecord] = []
     @State private var query = ""
@@ -143,6 +145,7 @@ struct VaultView: View {
         }
         .navigationTitle("Vault")
         .navigationBarTitleDisplayMode(.inline)
+        .tint(Palette(dark: scheme == .dark, colors: Accent.named(accent)).accent)
         .searchable(text: $query, prompt: "Search vault")
         .toolbar {
             if showCloseButton {

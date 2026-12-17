@@ -67,7 +67,7 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         SWIFT_VERSION: "5.0"
         MARKETING_VERSION: "0.2.0"
-        CURRENT_PROJECT_VERSION: "12"
+        CURRENT_PROJECT_VERSION: "14"
         TARGETED_DEVICE_FAMILY: "1"
   AgentWidget:
     type: app-extension
@@ -90,7 +90,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.past9.agent.ios.widget
         SWIFT_VERSION: "5.0"
         MARKETING_VERSION: "0.2.0"
-        CURRENT_PROJECT_VERSION: "12"
+        CURRENT_PROJECT_VERSION: "14"
         TARGETED_DEVICE_FAMILY: "1"
         SKIP_INSTALL: YES
   AgentShare:
@@ -125,7 +125,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.past9.agent.ios.share
         SWIFT_VERSION: "5.0"
         MARKETING_VERSION: "0.2.0"
-        CURRENT_PROJECT_VERSION: "12"
+        CURRENT_PROJECT_VERSION: "14"
         TARGETED_DEVICE_FAMILY: "1"
         SKIP_INSTALL: YES
   AgentBroadcast:
@@ -153,7 +153,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.past9.agent.ios.broadcast
         SWIFT_VERSION: "5.0"
         MARKETING_VERSION: "0.2.0"
-        CURRENT_PROJECT_VERSION: "12"
+        CURRENT_PROJECT_VERSION: "14"
         TARGETED_DEVICE_FAMILY: "1"
         SKIP_INSTALL: YES
   AgentUITests:
