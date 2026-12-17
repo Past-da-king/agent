@@ -229,8 +229,11 @@ fun HomeScreen(
                         Icon(Icons.Rounded.Shield, "Approvals", tint = if (livePendingCards.isNotEmpty()) cs.tertiary else cs.onSurfaceVariant)
                     }
                 }
-                IconButton(onClick = actions.onAuthenticator) {
-                    Icon(Icons.Rounded.Key, "Authenticator", tint = cs.onSurfaceVariant)
+                // One tap to the Authenticator (17 Dec 2026): the only filled button up here, in the accent container.
+                FilledTonalIconButton(onClick = actions.onAuthenticator, shapes = IconButtonDefaults.shapes(),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = cs.primaryContainer, contentColor = cs.onPrimaryContainer),
+                    modifier = Modifier.testTag("home-authenticator-btn")) {
+                    Icon(Icons.Rounded.Key, stringResource(R.string.auth_title))
                 }
                 IconButton(onClick = actions.onSettings) {
                     Icon(Icons.Rounded.Settings, stringResource(R.string.home_settings), tint = cs.onSurfaceVariant)

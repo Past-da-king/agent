@@ -73,6 +73,8 @@ class MainActivity : ComponentActivity() {
         val g = App.graph(this)
         // A phone linked to a computer picks its link up again (remote/RemoteSession.kt).
         com.past9.phoneaos.remote.RemoteHub.init(this)
+        // Decrypt the Authenticator's cache now so its screen opens with codes already there.
+        g.scope.launch { runCatching { com.past9.phoneaos.auth.AuthVault.warm(this@MainActivity) } }
         // Mini-apps from the linked computer (miniapps/MiniApps.kt): listed slim, opened in a locked-down WebView.
         com.past9.phoneaos.miniapps.MiniAppsHub.start(g.scope)
         setContent {
@@ -134,6 +136,7 @@ class MainActivity : ComponentActivity() {
         // Swap the home-screen icon to the user's character only once they've left the app.
         val st = App.graph(this).settings.state.value
         if (st.onboarded) runCatching { com.past9.phoneaos.system.Identity.applyLauncherIcon(this, st.mascot, st.accent) }
+        if (st.onboarded) com.past9.phoneaos.system.Identity.publishAuthenticatorShortcut(this)
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handle(intent) }

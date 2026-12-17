@@ -47,6 +47,18 @@ object Identity {
         return person
     }
 
+    /** Long-press the app icon: "Authenticator" opens straight to the codes (0.15.130). */
+    fun publishAuthenticatorShortcut(context: Context) {
+        runCatching {
+            val sc = androidx.core.content.pm.ShortcutInfoCompat.Builder(context, "authenticator")
+                .setShortLabel(context.getString(com.past9.phoneaos.R.string.auth_title))
+                .setIcon(androidx.core.graphics.drawable.IconCompat.createWithResource(context, com.past9.phoneaos.R.drawable.ic_shortcut_authenticator))
+                .setActivity(launcherAlias(context))
+                .setIntent(android.content.Intent(context, com.past9.phoneaos.MainActivity::class.java).setAction(android.content.Intent.ACTION_VIEW).putExtra("open", "authenticator")).build()
+            androidx.core.content.pm.ShortcutManagerCompat.pushDynamicShortcut(context, sc)
+        }.onFailure { android.util.Log.w("Identity", "authenticator shortcut rejected", it) }
+    }
+
     /**
      * Android won't rename an installed app, so the closest thing: a home-screen shortcut carrying
      * the agent's own name and face (e.g. "Hina", red ghost) that opens straight into the app.

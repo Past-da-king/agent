@@ -113,6 +113,8 @@ object Media {
     val ring = Color(0x40000000)
     /** A QR code's own background (scanners need black and white). */
     val qr = Color(0xFF000000)
+    /** The dim around the Authenticator scanner's window. */
+    val scanScrim = Color(0xB80E0D12)
     /** A terminal's output block, and its text. */
     val terminal = Color(0xFF15161A)
     val onTerminal = Color(0xFFD8F3DC)
@@ -216,4 +218,16 @@ fun AppTheme(
     androidx.compose.runtime.CompositionLocalProvider(LocalExtra provides extra, LocalMascot provides mascot) {
         MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.expressive(), shapes = AppShapes, typography = AppType, content = content)
     }
+}
+
+/**
+ * Authenticator (0.15.130). The code is the hero: big, tabular, tightly tracked so "123 456" reads as two blocks. The
+ * screen title is the expressive display step (34sp Bold, -1.0), the one loud heading on the page.
+ */
+object AuthType {
+    val code = TextStyle(fontSize = 38.sp, lineHeight = 44.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, fontFeatureSettings = "tnum")
+    val codeLarge = TextStyle(fontSize = 46.sp, lineHeight = 52.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp, fontFeatureSettings = "tnum")
+    val title = TextStyle(fontSize = 34.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1.0).sp)
+    val ringSeconds = TextStyle(fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
+    val monogram = TextStyle(fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)
 }

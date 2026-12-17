@@ -1,60 +1,74 @@
 package com.past9.phoneaos.ui
 
-import android.Manifest
 import android.app.Activity
-import android.content.ContextWrapper
-import android.view.WindowManager
-import android.content.ClipboardManager
+import android.app.KeyguardManager
 import android.content.Context
-import android.content.pm.PackageManager
+import android.content.ContextWrapper
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
+import android.os.Build
+import android.os.CancellationSignal
 import android.util.Base64
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.SecureFlagPolicy
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.past9.phoneaos.remote.QrScanner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import com.past9.phoneaos.App
+import com.past9.phoneaos.BuildConfig
+import com.past9.phoneaos.R
+import com.past9.phoneaos.auth.AuthVault
+import com.past9.phoneaos.auth.OtpAccount
+import com.past9.phoneaos.auth.OtpAlgorithm
+import com.past9.phoneaos.auth.OtpParse
+import com.past9.phoneaos.auth.OtpProblem
+import com.past9.phoneaos.auth.OtpUri
+import com.past9.phoneaos.auth.Totp
+import com.past9.phoneaos.auth.VaultRow
 import com.past9.phoneaos.remote.RemoteSession
 import com.past9.phoneaos.vaultgate.VaultGateKey
 import com.past9.phoneaos.vaultgate.VaultGateLogic
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
-private data class AuthenticatorAccount(
-    val ref: String, val name: String, val issuer: String, val account: String,
-    val code: String, val period: Int, val expiresAt: Long,
-)
-
+/**
+ * The signed side of the Vault's authenticator (0.15.129, unchanged in strength): a locked item's code, and renaming or
+ * removing a Vault account, each need a challenge from the computer signed by this phone's Keystore key behind the
+ * biometric prompt. [unlock] is the older computers' whole-list unlock, kept as the fallback when the paired list
+ * answers with a challenge.
+ */
 private class AuthenticatorClient(private val remote: RemoteSession, private val context: Context) {
-    var session: String? = null
+    var session by mutableStateOf<String?>(null)
         private set
     var pendingSetupCode by mutableStateOf<String?>(null)
         private set
@@ -62,7 +76,7 @@ private class AuthenticatorClient(private val remote: RemoteSession, private val
     private suspend fun call(action: String, args: JSONObject, timeout: Long = 30_000): Any? =
         remote.call("vault.totp.$action", listOf(args), timeout)
 
-    suspend fun unlock(): List<AuthenticatorAccount> {
+    suspend fun unlock(): List<VaultRow> {
         val args = JSONObject()
         var challenge = call("list", args) as JSONObject
         if (challenge.optBoolean("needsEnrolment")) {
@@ -94,18 +108,14 @@ private class AuthenticatorClient(private val remote: RemoteSession, private val
         }
     }
 
-    suspend fun refresh(): List<AuthenticatorAccount>? {
+    suspend fun refresh(): List<VaultRow>? {
         val ticket = session ?: return null
         val reply = call("list", JSONObject().put("session", ticket))
-        if (session != ticket || reply !is JSONArray) return null
+        if (session != ticket || reply !is JSONArray) { session = null; return null }
         return rows(reply)
     }
 
-    suspend fun add(uri: String) {
-        call("add", JSONObject().put("uri", uri).put("session", requireNotNull(session)))
-    }
-
-    suspend fun account(action: String, account: AuthenticatorAccount, name: String = ""): Any? {
+    suspend fun account(action: String, account: VaultRow, name: String = ""): Any? {
         val args = JSONObject().put("ref", account.ref)
         if (action == "rename") args.put("name", name)
         val challenge = (call(action, args) as JSONObject).getString("challenge")
@@ -113,10 +123,7 @@ private class AuthenticatorClient(private val remote: RemoteSession, private val
         return call(action, args.put("nonce", proof.getString("nonce")).put("signature", proof.getString("signature")))
     }
 
-    suspend fun copyLocked(account: AuthenticatorAccount): String =
-        rows(account("list", account)).single().code
-
-    fun lock() { session = null }
+    suspend fun reveal(account: VaultRow): VaultRow = rows(account("list", account)).single()
 
     private suspend fun sign(payload: String, action: String, label: String, id: String?, name: String = ""): JSONObject {
         val challenge = VaultGateLogic.parse(payload, System.currentTimeMillis()).getOrThrow()
@@ -127,263 +134,317 @@ private class AuthenticatorClient(private val remote: RemoteSession, private val
             .put("signature", context.signField(payload, label, action))
     }
 
-    private fun rows(result: Any?): List<AuthenticatorAccount> {
-        val rows = result as JSONArray
-        val now = android.os.SystemClock.elapsedRealtime()
-        return (0 until rows.length()).map { index ->
-            val row = rows.getJSONObject(index)
-            AuthenticatorAccount(row.getString("ref"), row.getString("name"), row.getString("issuer"),
-                row.getString("account"), row.getString("code"), row.getInt("period"),
-                now + row.getInt("remaining_s") * 1_000L)
-        }
-    }
+    private fun rows(result: Any?): List<VaultRow> = VaultRow.parse(result as JSONArray, System.currentTimeMillis())
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Authenticator (0.15.130). Opens at once from the encrypted cache (phone accounts make their own codes locally, RFC
+ * 6238; Vault-only accounts tick from code/next_code), then refreshes from the computer in the background. The lock is
+ * optional and off by default. FLAG_SECURE stays on: codes never show in screenshots or Recents.
+ */
 @Composable
 internal fun AuthenticatorScreen(remote: RemoteSession?, onBack: () -> Unit) {
     val context = LocalContext.current
+    val view = LocalView.current
     val owner = LocalLifecycleOwner.current
+    val cs = MaterialTheme.colorScheme
+    val reduce = reducedMotion()
+    val scope = rememberCoroutineScope()
+    // Debug builds only: `run-as <pkg> sh -c 'echo "demo list" > files/auth-shots'` turns on sample data and lets the
+    // screen be screenshotted (no FLAG_SECURE). Release builds never read it.
+    val shots = remember { if (BuildConfig.DEBUG) runCatching { java.io.File(context.filesDir, "auth-shots").takeIf { it.exists() }?.readText()?.trim()?.split(Regex("\\s+")) }.getOrNull() else null }
+
     DisposableEffect(context) {
-        val window = generateSequence(context) { (it as? ContextWrapper)?.baseContext }
-            .filterIsInstance<Activity>().firstOrNull()?.window
+        val window = generateSequence(context) { (it as? ContextWrapper)?.baseContext }.filterIsInstance<Activity>().firstOrNull()?.window
         val secure = WindowManager.LayoutParams.FLAG_SECURE
         val alreadySecure = (window?.attributes?.flags ?: 0) and secure != 0
-        window?.addFlags(secure)
+        if (shots == null) window?.addFlags(secure)
         onDispose { if (!alreadySecure) window?.clearFlags(secure) }
     }
-    val client = remember(remote, context) { remote?.let { AuthenticatorClient(it, context) } }
-    val scope = rememberCoroutineScope()
-    var accounts by remember(client) { mutableStateOf<List<AuthenticatorAccount>?>(null) }
-    var busy by remember(client) { mutableStateOf(false) }
-    var error by remember(client) { mutableStateOf<String?>(null) }
-    var query by remember(client) { mutableStateOf("") }
-    var sheet by remember(client) { mutableStateOf("") }
-    var selected by remember(client) { mutableStateOf<AuthenticatorAccount?>(null) }
-    var value by remember(client) { mutableStateOf("") }
-    var now by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
-    var work by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
-    fun lock() {
-        work?.cancel()
-        client?.lock()
-        accounts = null
-        selected = null
-        sheet = ""
-        value = ""
+    val state by AuthVault.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) {
+        when (shots?.firstOrNull()) {
+            "demo" -> AuthVault.demo(demoAccounts(), demoVault())
+            "empty" -> AuthVault.demo(emptyList(), emptyList())
+            else -> AuthVault.warm(context)
+        }
     }
+    val client = remember(remote) { remote?.let { AuthenticatorClient(it, context) } }
+    var unlocked by rememberSaveable { mutableStateOf(false) }
+    val gated = state.loaded && state.lockOn && !unlocked && !state.demo
+    val view2 = shots?.getOrNull(1).orEmpty()
+    var page by rememberSaveable { mutableStateOf(if (view2 == "scan") "scan" else "list") }
+    var sheet by rememberSaveable { mutableStateOf(view2.takeIf { it in setOf("add", "manual", "settings", "account") }.orEmpty()) }
+    var selectedKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var copiedKey by remember { mutableStateOf<String?>(null) }
+    var highlightKey by remember { mutableStateOf<String?>(null) }
+    var revealed by remember { mutableStateOf(mapOf<String, VaultRow>()) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val listState = rememberLazyListState()
 
-    DisposableEffect(owner, client) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) lock() }
+    // One clock for every card, on the second boundary, only while the screen is in front.
+    LaunchedEffect(owner) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) { now = System.currentTimeMillis(); delay(1_000L - now % 1_000L + 5L) }
+        }
+    }
+    // Leaving the app locks it again (when the lock is on) and forgets anything revealed.
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) { unlocked = false; revealed = emptyMap(); copiedKey = null } }
         owner.lifecycle.addObserver(observer)
-        onDispose { owner.lifecycle.removeObserver(observer); lock() }
+        onDispose { owner.lifecycle.removeObserver(observer) }
     }
-
-    fun run(failure: String, action: suspend (AuthenticatorClient) -> Unit) {
-        if (busy || client == null) return
-        busy = true
-        error = null
-        work = scope.launch {
-            try {
-                action(client)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                error = failure
-            } finally {
-                busy = false
+    // Background refresh: at once, then when the soonest Vault cycle ends, and on every return to the app.
+    LaunchedEffect(remote, gated, state.demo) {
+        if (gated || state.demo) return@LaunchedEffect
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                AuthVault.refresh(context, remote)
+                val c = client
+                if (c?.session != null && AuthVault.state.value.vaultNeedsUnlock) runCatching { c.refresh() }.getOrNull()?.let { AuthVault.setVault(context, it) }
+                val t = System.currentTimeMillis()
+                val next = AuthVault.state.value.vault.filterNot { it.locked }.minOfOrNull { it.expiresAt(t) - t + 400L }
+                delay((next ?: 30_000L).coerceIn(3_000L, 30_000L))
             }
         }
     }
 
-    fun unlock() = run("Couldn’t unlock Authenticator. Check the linked device and try again.") {
-        accounts = it.unlock()
+    fun gateUnlock() {
+        val km = context.getSystemService(KeyguardManager::class.java)
+        if (km?.isDeviceSecure != true) { unlocked = true; return }
+        val b = BiometricPrompt.Builder(context).setTitle(context.getString(R.string.auth_unlock_prompt))
+        when {
+            Build.VERSION.SDK_INT >= 30 -> b.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+            Build.VERSION.SDK_INT == 29 -> @Suppress("DEPRECATION") b.setDeviceCredentialAllowed(true)
+            else -> b.setNegativeButton(context.getString(android.R.string.cancel), context.mainExecutor) { _, _ -> }
+        }
+        runCatching {
+            b.build().authenticate(CancellationSignal(), context.mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { unlocked = true }
+            })
+        }.onFailure { unlocked = true }
+    }
+    LaunchedEffect(gated) { if (gated) gateUnlock() }
+
+    val items = remember(state) { (state.local.map { AuthItem.Phone(it) } + state.vaultOnly.map { AuthItem.Vault(it) }).sortedBy { it.title.lowercase() } }
+    val shown = remember(items, query) {
+        val q = query.trim()
+        if (q.isEmpty()) items else items.filter { it.title.contains(q, true) || it.sub.contains(q, true) }
+    }
+    LaunchedEffect(view2, items) { if (view2 == "account" && selectedKey == null) selectedKey = items.firstOrNull()?.key }
+
+    fun problemFor(p: OtpProblem): ScanVerdict.Problem = when (p) {
+        OtpProblem.NOT_OTP -> ScanVerdict.Problem(Icons.Rounded.QrCode2, context.getString(R.string.auth_err_not_otp_title), context.getString(R.string.auth_err_not_otp))
+        OtpProblem.HOTP -> ScanVerdict.Problem(Icons.Rounded.Pin, context.getString(R.string.auth_err_hotp_title), context.getString(R.string.auth_err_hotp))
+        OtpProblem.BAD_SECRET -> ScanVerdict.Problem(Icons.Rounded.BrokenImage, context.getString(R.string.auth_err_secret_title), context.getString(R.string.auth_err_secret))
+        OtpProblem.BAD_MIGRATION, OtpProblem.EMPTY_MIGRATION -> ScanVerdict.Problem(Icons.Rounded.SwapHoriz, context.getString(R.string.auth_err_migration_title), context.getString(R.string.auth_err_migration))
     }
 
-    LaunchedEffect(client) { unlock() }
-    LaunchedEffect(client, accounts != null) {
-        if (client == null || accounts == null) return@LaunchedEffect
-        while (true) {
-            delay(250)
-            now = android.os.SystemClock.elapsedRealtime()
-            if (accounts.orEmpty().any { it.code.isNotEmpty() && now >= it.expiresAt } ||
-                now % 5_000L < 250L) {
-                accounts = try { client.refresh() } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) { null }
-                if (accounts == null) {
-                    lock()
-                    break
+    suspend fun addAccounts(list: List<OtpAccount>, skipped: Int): ScanVerdict {
+        return when (val r = AuthVault.add(context, list)) {
+            AuthVault.Added.Duplicate -> ScanVerdict.Problem(Icons.Rounded.ContentCopy, context.getString(R.string.auth_err_dup_title), context.getString(R.string.auth_err_dup))
+            is AuthVault.Added.Ok -> {
+                val res = context.resources
+                val first = r.accounts.first()
+                AppNotice.say(buildString {
+                    append(if (r.accounts.size == 1 && list.size == 1) context.getString(R.string.auth_added, first.title) else res.getQuantityString(R.plurals.auth_imported, r.accounts.size, r.accounts.size))
+                    if (skipped > 0) append(". ").append(res.getQuantityString(R.plurals.auth_imported_skipped, skipped, skipped))
+                })
+                highlightKey = "p:" + first.id
+                // Send to the Vault without holding anything up; a failure stays queued for the next refresh.
+                App.graph(context).scope.launch { runCatching { AuthVault.refresh(context, remote) } }
+                ScanVerdict.Done
+            }
+        }
+    }
+
+    suspend fun addText(text: String): ScanVerdict = when (val p = OtpUri.parse(text, System.currentTimeMillis())) {
+        is OtpParse.Bad -> problemFor(p.problem)
+        is OtpParse.Ok -> addAccounts(p.accounts, p.skipped)
+    }
+
+    LaunchedEffect(highlightKey, items) {
+        val k = highlightKey ?: return@LaunchedEffect
+        val i = items.indexOfFirst { it.key == k }
+        if (i >= 0 && query.isBlank()) runCatching { listState.animateScrollToItem(i + 1) }
+        delay(2_400)
+        highlightKey = null
+    }
+
+    fun copy(item: AuthItem) {
+        val t = System.currentTimeMillis()
+        val code = if (item is AuthItem.Vault && item.r.locked) revealed[item.key]?.codeAt(t).orEmpty() else item.codeAt(t)
+        if (code.isEmpty()) {
+            if (item is AuthItem.Vault && item.r.locked) client?.let { c ->
+                scope.launch {
+                    runCatching { c.reveal(item.r) }.onSuccess { row ->
+                        revealed = revealed + (item.key to row)
+                        row.codeAt(System.currentTimeMillis()).takeIf { it.isNotEmpty() }?.let { context.copyField(it); view.confirmHaptic(); copiedKey = item.key }
+                    }.onFailure { if (it !is kotlinx.coroutines.CancellationException) AppNotice.say(context.getString(R.string.auth_copy_failed)) }
                 }
             }
+            return
         }
+        context.copyField(code)
+        view.confirmHaptic()
+        copiedKey = item.key
     }
+    LaunchedEffect(copiedKey) { if (copiedKey != null) { delay(1_600); copiedKey = null } }
 
-    fun add(uri: String) {
+    fun startScan() { sheet = ""; page = "scan" }
+    fun paste() {
         sheet = ""
-        value = ""
-        run("Couldn’t add that account. Check the setup link and try again.") {
-            it.add(uri.trim())
-            accounts = it.refresh()
-        }
+        val text = clipboardText(context)
+        if (text == null || !OtpUri.isOtp(text)) { AppNotice.say(context.getString(R.string.auth_paste_nothing)); return }
+        scope.launch { (addText(text) as? ScanVerdict.Problem)?.let { AppNotice.say(it.title + ". " + it.line) } }
     }
 
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-        if (allowed) sheet = "scan" else error = "Allow camera access to scan, or paste the setup link."
-    }
+    BackHandler(page == "scan") { page = "list" }
 
-    Scaffold(topBar = {
-        TopAppBar(
-            title = { Text("Authenticator") },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
-            actions = {
-                if (accounts != null) {
-                    IconButton(onClick = { sheet = "add" }, enabled = !busy) { Icon(Icons.Rounded.Add, "Add account") }
-                    IconButton(onClick = { lock() }) { Icon(Icons.Rounded.Lock, "Lock Authenticator") }
-                }
-            },
-        )
-    }) { insets ->
-        Column(Modifier.fillMaxSize().padding(insets).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
-            val rows = accounts
-            when {
-                remote == null -> Text("Connect to your linked computer to use Authenticator.")
-                rows == null -> {
-                    if (busy) {
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                        val setupCode = client?.pendingSetupCode
-                        if (setupCode == null) {
-                            Text("Waiting for biometric confirmation.")
-                        } else {
-                            Text("Approve setup on another linked device and check that the code matches.")
-                            Text(setupCode, style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Monospace),
-                                color = MaterialTheme.colorScheme.primary)
-                        }
-                    } else {
-                        Button(onClick = ::unlock) { Text("Unlock Authenticator") }
-                    }
-                }
-                rows.isEmpty() -> {
-                    Text("Add your first account", style = MaterialTheme.typography.headlineSmall)
-                    Text("Microsoft Authenticator can't export. For each site, open its security settings, choose set up authenticator again, and scan the QR here (and in Microsoft Authenticator if you want both).")
-                    FilledTonalButton(onClick = { sheet = "add" }, enabled = !busy) { Text("Add account") }
-                }
-                else -> {
-                    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
-                        label = { Text("Search accounts") }, leadingIcon = { Icon(Icons.Rounded.Search, null) })
-                    val matches = rows.filter { listOf(it.name, it.issuer, it.account).any { value -> value.contains(query.trim(), true) } }
-                    if (matches.isEmpty()) Text("No matching accounts.")
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-                        items(matches, key = { it.ref }) { account ->
-                            AuthenticatorRow(account, now, enabled = !busy, onActions = {
-                                selected = account
-                                sheet = "actions"
-                            }, onCopy = {
-                                run("Couldn’t copy the code. Unlock and try again.") {
-                                    val code = if (account.code.isEmpty()) it.copyLocked(account) else account.code
-                                    if (code.isNotEmpty()) {
-                                        context.copyField(code)
-                                        Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            })
+    Box(Modifier.fillMaxSize().background(cs.surface)) {
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.auth_back)) }
+                Spacer(Modifier.weight(1f))
+                if (state.lockOn && !gated) IconButton(onClick = { unlocked = false }) { Icon(Icons.Rounded.Lock, stringResource(R.string.auth_lock_now)) }
+                if (!gated) IconButton(onClick = { sheet = "settings" }) { Icon(Icons.Rounded.Tune, stringResource(R.string.auth_settings)) }
+            }
+            if (gated) AuthLockGate(reduce, ::gateUnlock)
+            else LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 132.dp)) {
+                item("header") { AuthHeader(items.size, state.pending) }
+                if (state.vaultNeedsUnlock && client != null && client.session == null) item("vault-locked") {
+                    VaultLockedBanner(client.pendingSetupCode) {
+                        scope.launch {
+                            runCatching { client.unlock() }.onSuccess { AuthVault.setVault(context, it) }
+                                .onFailure { if (it !is kotlinx.coroutines.CancellationException) AppNotice.say(context.getString(R.string.auth_vault_unlock_failed)) }
                         }
                     }
+                }
+                if (items.size > 5) item("search") {
+                    AppTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp), singleLine = true,
+                        placeholder = { Text(stringResource(R.string.auth_search)) }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                        trailingIcon = if (query.isNotEmpty()) { { IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, stringResource(R.string.auth_close)) } } } else null,
+                        shape = RoundedCornerShape(50))
+                }
+                if (state.loaded && items.isEmpty()) item("empty") {
+                    AuthEmptyState(reduce, ::startScan, { sheet = "manual" }, ::startScan, Modifier.padding(top = 8.dp))
+                }
+                if (query.isNotBlank() && shown.isEmpty()) item("nomatch") {
+                    Text(stringResource(R.string.auth_no_match, query.trim()), style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant,
+                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(32.dp))
+                }
+                items(shown, key = { it.key }) { item ->
+                    AccountCard(item, now, copiedKey == item.key, highlightKey == item.key, reduce,
+                        revealed[item.key]?.codeAt(now)?.ifEmpty { null }, onCopy = { copy(item) }, onMore = { selectedKey = item.key; sheet = "account" },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).animateItem())
                 }
             }
         }
+
+        if (!gated && items.isNotEmpty()) ExtendedFloatingActionButton(
+            text = { Text(stringResource(R.string.auth_add), style = MaterialTheme.typography.titleMedium) },
+            icon = { Icon(Icons.Rounded.Add, null) },
+            onClick = { sheet = "add" }, expanded = !listState.canScrollBackward,
+            containerColor = cs.primary, contentColor = cs.onPrimary, shape = MaterialTheme.shapes.large,
+            modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(20.dp).heightIn(min = 64.dp))
+
+        AppNoticeHost(Modifier.align(Alignment.BottomCenter))
+
+        AnimatedVisibility(page == "scan", enter = slideInVertically { it / 3 } + fadeIn(), exit = slideOutVertically { it / 3 } + fadeOut()) {
+            AuthScanner(reduce, onClose = { page = "list" }, onManual = { page = "list"; sheet = "manual" }, onText = { addText(it) })
+        }
     }
 
-    if (sheet.isNotEmpty()) AgentSheet(onDismiss = { sheet = ""; value = "" }, securePolicy = SecureFlagPolicy.SecureOn) {
-        Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            when (sheet) {
-                "add" -> {
-                    Text("Add account", style = MaterialTheme.typography.headlineSmall)
-                    OutlinedButton(onClick = {
-                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) sheet = "scan"
-                        else camera.launch(Manifest.permission.CAMERA)
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Scan QR") }
-                    TextButton(onClick = {
-                        val clipboard = context.getSystemService(ClipboardManager::class.java)
-                        val copied = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.trim()
-                        value = copied?.takeIf { it.startsWith("otpauth://") || it.startsWith("otpauth-migration://") }
-                            ?.toString().orEmpty()
-                        sheet = "paste"
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Paste link") }
+    val selected = items.firstOrNull { it.key == selectedKey }
+    when (sheet) {
+        "add" -> AuthAddSheet(onDismiss = { sheet = "" }, onScan = ::startScan, onManual = { sheet = "manual" }, onImport = ::startScan, onPaste = ::paste)
+        "manual" -> AuthManualSheet(now, reduce, onDismiss = { sheet = "" }, onAdd = { a ->
+            scope.launch {
+                when (val v = addAccounts(listOf(a), 0)) {
+                    ScanVerdict.Done -> sheet = ""
+                    is ScanVerdict.Problem -> AppNotice.say(v.title + ". " + v.line)
                 }
-                "scan" -> {
-                    Text("Scan a setup QR code", style = MaterialTheme.typography.headlineSmall)
-                    QrScanner(Modifier.fillMaxWidth().aspectRatio(1f)) { uri ->
-                        if (sheet == "scan" && (uri.startsWith("otpauth://") || uri.startsWith("otpauth-migration://"))) add(uri)
-                    }
+            }
+        }, onLink = { text -> sheet = ""; scope.launch { (addText(text) as? ScanVerdict.Problem)?.let { AppNotice.say(it.title + ". " + it.line) } } })
+        "settings" -> AuthSettingsSheet(state, onLock = { on -> AuthVault.setLock(context, on); if (on) unlocked = true },
+            onSync = { App.graph(context).scope.launch { AuthVault.refresh(context, remote) } }, onDismiss = { sheet = "" })
+        "account" -> if (selected == null) { if (state.loaded && items.isNotEmpty() && selectedKey != null) LaunchedEffect(Unit) { sheet = "" } } else AuthAccountSheet(selected, onDismiss = { sheet = "" }, onRename = { name ->
+            sheet = ""
+            when (selected) {
+                is AuthItem.Phone -> scope.launch { AuthVault.rename(context, selected.a.id, name) }
+                is AuthItem.Vault -> scope.launch {
+                    runCatching { requireNotNull(client).account("rename", selected.r, name); AuthVault.refresh(context, remote) }
+                        .onFailure { if (it !is kotlinx.coroutines.CancellationException) AppNotice.say(context.getString(R.string.auth_rename_failed)) }
                 }
-                "paste", "rename" -> {
-                    val rename = sheet == "rename"
-                    Text(if (rename) "Rename account" else "Paste setup link", style = MaterialTheme.typography.headlineSmall)
-                    OutlinedTextField(value, { value = it }, Modifier.fillMaxWidth(), singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = if (rename) KeyboardType.Text else KeyboardType.Password),
-                        visualTransformation = if (rename) VisualTransformation.None else PasswordVisualTransformation(),
-                        label = { Text(if (rename) "Account name" else "Setup link") })
-                    Button(enabled = value.isNotBlank(), onClick = {
-                        val input = value.trim()
-                        if (!rename) add(input)
-                        else selected?.let { account ->
-                            sheet = ""
-                            value = ""
-                            run("Couldn’t rename the account.") { it.account("rename", account, input); accounts = it.refresh() }
-                        }
-                    }) { Text(if (rename) "Save name" else "Add account") }
+            }
+        }, onRemove = {
+            sheet = ""
+            when (selected) {
+                is AuthItem.Phone -> scope.launch {
+                    AuthVault.remove(context, selected.a.id)
+                    // Its copy in the Vault goes too (signed, so it asks for a fingerprint); offline, it stays there.
+                    val copy = AuthVault.state.value.vault.firstOrNull { selected.a.sameAs(it.issuer, it.account) }
+                    if (copy != null && client != null) runCatching { client.account("remove", copy); AuthVault.forgetVault(context, copy.ref) }
                 }
-                "actions" -> selected?.let { account ->
-                    Text(account.name, style = MaterialTheme.typography.headlineSmall)
-                    TextButton(onClick = { value = account.name; sheet = "rename" }) { Text("Rename") }
-                    TextButton(onClick = { sheet = "remove" }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                is AuthItem.Vault -> scope.launch {
+                    runCatching { requireNotNull(client).account("remove", selected.r); AuthVault.forgetVault(context, selected.r.ref) }
+                        .onFailure { if (it !is kotlinx.coroutines.CancellationException) AppNotice.say(context.getString(R.string.auth_remove_failed)) }
                 }
-                "remove" -> selected?.let { account ->
-                    Text("Remove account?", style = MaterialTheme.typography.headlineSmall)
-                    Text("Remove the Authenticator code for ${account.name}.")
-                    Button(onClick = {
-                        sheet = ""
-                        run("Couldn’t remove the account.") { it.account("remove", account); accounts = it.refresh() }
-                    }) { Text("Confirm removal") }
+            }
+        })
+    }
+}
+
+/** An older computer that still wants the whole list unlocked with a signature. */
+@Composable
+private fun VaultLockedBanner(setupCode: String?, onUnlock: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Surface(color = cs.secondaryContainer, contentColor = cs.onSecondaryContainer, shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).clip(MaterialShapes.Cookie7Sided.toShape()).background(cs.onSecondaryContainer), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Cloud, null, tint = cs.secondaryContainer)
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.auth_vault_locked_title), style = MaterialTheme.typography.titleSmall)
+                if (setupCode == null) Text(stringResource(R.string.auth_vault_locked_line), style = MaterialTheme.typography.bodySmall)
+                else {
+                    Text(stringResource(R.string.auth_vault_setup_code), style = MaterialTheme.typography.bodySmall)
+                    Text(setupCode, style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace), color = cs.primary)
                 }
+            }
+            Spacer(Modifier.width(8.dp))
+            FilledTonalButton(onClick = onUnlock, enabled = setupCode == null, shapes = ButtonDefaults.shapes()) {
+                Icon(Icons.Rounded.Fingerprint, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.auth_unlock))
             }
         }
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun AuthenticatorRow(account: AuthenticatorAccount, now: Long, enabled: Boolean, onActions: () -> Unit, onCopy: () -> Unit) {
-    val remaining = ((account.expiresAt - now + 999L) / 1_000L).coerceIn(0L, account.period.toLong())
-    val locked = account.code.isEmpty()
-    val expired = !locked && remaining == 0L
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large) {
-        Row(Modifier.fillMaxWidth().combinedClickable(enabled = enabled && !expired, onClickLabel = "Copy code",
-            onLongClickLabel = "Account actions", onClick = onCopy, onLongClick = onActions).padding(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
-                Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
-                    Text((account.issuer.ifBlank { account.name }).take(1).uppercase(), style = MaterialTheme.typography.titleMedium)
-                }
-            }
-            Column(Modifier.weight(1f)) {
-                Text(account.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (account.account.isNotBlank() && !account.name.endsWith(account.account)) {
-                    Text(account.account, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                if (locked) Text("Unlock code", style = MaterialTheme.typography.labelLarge)
-                else Text(if (expired) "Refreshing…" else account.code.chunked(account.code.length / 2).joinToString(" "),
-                    style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Monospace),
-                    color = MaterialTheme.colorScheme.primary)
-            }
-            if (locked) Icon(Icons.Rounded.Lock, "Biometric lock")
-            else Box(Modifier.size(36.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(progress = { remaining.toFloat() / account.period }, modifier = Modifier.fillMaxSize(), strokeWidth = 3.dp)
-                Text(remaining.toString(), style = MaterialTheme.typography.labelSmall)
-            }
-        }
-    }
+// ---- debug screenshots only ---------------------------------------------------------------------
+
+private fun demoKey(seed: String) = java.security.MessageDigest.getInstance("SHA-1").digest(seed.toByteArray())
+
+private fun demoAccounts(): List<OtpAccount> {
+    val t = System.currentTimeMillis()
+    return listOf(
+        OtpAccount("d1", "GitHub", "ayanda@past9.dev", demoKey("gh"), addedAt = t, synced = true),
+        OtpAccount("d2", "Google", "ayanda@gmail.com", demoKey("g"), addedAt = t, synced = true),
+        OtpAccount("d3", "Cloudflare", "ops@past9.dev", demoKey("cf"), addedAt = t, synced = false),
+        OtpAccount("d4", "AWS", "root", demoKey("aws"), OtpAlgorithm.SHA256, 8, 30, addedAt = t, synced = true),
+        OtpAccount("d5", "Microsoft", "ayanda@outlook.com", demoKey("ms"), addedAt = t, synced = true),
+    )
+}
+
+private fun demoVault(): List<VaultRow> {
+    val t = System.currentTimeMillis()
+    val k = demoKey("hz")
+    val step = t / 30_000L
+    return listOf(
+        VaultRow("v1", "v1", "Hetzner", "Hetzner", "billing", Totp.hotp(k, step, 6, OtpAlgorithm.SHA1), Totp.hotp(k, step + 1, 6, OtpAlgorithm.SHA1), 30, 6, (step + 1) * 30_000L),
+        VaultRow("v2", "v2", "Standard Bank", "Standard Bank", "", "", "", 30, 6, (step + 1) * 30_000L),
+    )
 }

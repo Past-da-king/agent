@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Authenticator (0.15.130). English first; the other languages fall back to these until translated. -->
+<resources>
+    <string name="auth_title">Authenticator</string>
+    <string name="auth_eyebrow">Two-step codes</string>
+    <string name="auth_back">Back</string>
+    <string name="auth_settings">Authenticator settings</string>
+    <string name="auth_lock_now">Lock now</string>
+    <string name="auth_add">Add account</string>
+    <string name="auth_search">Search accounts</string>
+    <string name="auth_no_match">Nothing matches “%1$s”.</string>
+    <plurals name="auth_count">
+        <item quantity="one">%1$d account</item>
+        <item quantity="other">%1$d accounts</item>
+    </plurals>
+    <string name="auth_status_offline">made on this phone, even offline</string>
+    <plurals name="auth_status_pending">
+        <item quantity="one">%1$d waiting to sync</item>
+        <item quantity="other">%1$d waiting to sync</item>
+    </plurals>
+
+    <!-- Card -->
+    <string name="auth_copy_label">Copy code</string>
+    <string name="auth_more">More for %1$s</string>
+    <string name="auth_copied">Copied</string>
+    <string name="auth_next">Next %1$s</string>
+    <string name="auth_refreshing">Getting a fresh code…</string>
+    <string name="auth_tap_reveal">Tap to reveal</string>
+    <string name="auth_from_vault">From your Vault</string>
+    <string name="auth_waiting_sync">Waiting to sync</string>
+    <string name="auth_seconds_left">%1$d seconds left</string>
+    <string name="auth_copy_failed">Couldn’t get that code. Check your computer and try again.</string>
+
+    <!-- Empty -->
+    <string name="auth_empty_title">Your codes live here</string>
+    <string name="auth_empty_body">When a site asks you to turn on two-step verification, scan the QR code it shows. Codes are made right here on your phone, even offline.</string>
+    <string name="auth_scan_qr">Scan a QR code</string>
+    <string name="auth_enter_key">Enter a setup key</string>
+    <string name="auth_import_google">Import from Google Authenticator</string>
+
+    <!-- Add sheet -->
+    <string name="auth_add_eyebrow">New account</string>
+    <string name="auth_add_title">Add an account</string>
+    <string name="auth_scan_line">The quickest way. Point at the code the site shows.</string>
+    <string name="auth_enter_key_line">Type or paste the key under the QR code</string>
+    <string name="auth_import_google_line">Transfer accounts, Export, then scan that QR</string>
+    <string name="auth_paste_link">Paste a setup link</string>
+    <string name="auth_paste_link_line">Use an otpauth:// link you copied</string>
+    <string name="auth_paste_nothing">There’s no setup link on the clipboard.</string>
+
+    <!-- Scanner -->
+    <string name="auth_scan_title">Scan QR code</string>
+    <string name="auth_scan_hint">Fit the code inside the frame</string>
+    <string name="auth_scan_sub">From the site’s two-step setup page, or Google Authenticator’s export</string>
+    <string name="auth_torch_on">Turn on the light</string>
+    <string name="auth_torch_off">Turn off the light</string>
+    <string name="auth_close">Close</string>
+    <string name="auth_enter_key_instead">Enter key instead</string>
+    <string name="auth_err_not_otp_title">That’s not a 2FA code</string>
+    <string name="auth_err_not_otp">Look for the QR code on the site’s two-step or authenticator setup page.</string>
+    <string name="auth_err_hotp_title">Counter codes aren’t supported</string>
+    <string name="auth_err_hotp">This code counts taps instead of time. Ask the site for an authenticator app (time-based) code.</string>
+    <string name="auth_err_secret_title">This code looks damaged</string>
+    <string name="auth_err_secret">Its key couldn’t be read. Get a fresh QR from the site.</string>
+    <string name="auth_err_migration_title">Couldn’t read that export</string>
+    <string name="auth_err_migration">Make a new export in Google Authenticator and scan it again.</string>
+    <string name="auth_err_dup_title">Already added</string>
+    <string name="auth_err_dup">That account is already in your Authenticator.</string>
+    <string name="auth_added">Added %1$s</string>
+    <plurals name="auth_imported">
+        <item quantity="one">Imported %1$d account</item>
+        <item quantity="other">Imported %1$d accounts</item>
+    </plurals>
+    <plurals name="auth_imported_skipped">
+        <item quantity="one">%1$d counter-based account was skipped</item>
+        <item quantity="other">%1$d counter-based accounts were skipped</item>
+    </plurals>
+    <string name="auth_cam_title">Scan with your camera</string>
+    <string name="auth_cam_body">Agent only uses the camera to read the QR code. Nothing is recorded or sent.</string>
+    <string name="auth_cam_allow">Allow camera</string>
+    <string name="auth_cam_settings">Open settings</string>
+    <string name="auth_cam_denied">Camera access is off for Agent. Turn it on in settings, or enter the key instead.</string>
+
+    <!-- Manual -->
+    <string name="auth_manual_eyebrow">Enter a setup key</string>
+    <string name="auth_manual_title">Add by hand</string>
+    <string name="auth_field_issuer">Service</string>
+    <string name="auth_field_issuer_hint">e.g. GitHub</string>
+    <string name="auth_field_account">Account</string>
+    <string name="auth_field_account_hint">you@example.com</string>
+    <string name="auth_field_secret">Setup key</string>
+    <string name="auth_field_secret_hint">JBSW Y3DP EHPK 3PXP</string>
+    <string name="auth_paste">Paste</string>
+    <string name="auth_key_ok">Valid key · %1$d-bit</string>
+    <string name="auth_key_bad">Only letters A to Z and digits 2 to 7</string>
+    <string name="auth_key_link_filled">Filled in from the setup link</string>
+    <string name="auth_preview">Code right now</string>
+    <string name="auth_advanced">Advanced</string>
+    <string name="auth_digits">Digits</string>
+    <string name="auth_period">Refreshes every</string>
+    <string name="auth_period_s">%1$d s</string>
+    <string name="auth_period_other">Other</string>
+    <string name="auth_period_custom">Seconds</string>
+    <string name="auth_algorithm">Algorithm</string>
+
+    <!-- Account sheet -->
+    <string name="auth_account_eyebrow">Account</string>
+    <string name="auth_field_name">Name</string>
+    <string name="auth_save_name">Save name</string>
+    <string name="auth_where_phone">Stored on this phone and in your Vault</string>
+    <string name="auth_where_phone_pending">Stored on this phone, waiting to sync to your Vault</string>
+    <string name="auth_where_vault">Stored in your Vault on your computer</string>
+    <string name="auth_vault_needs_finger">Changing a Vault account asks for your fingerprint.</string>
+    <string name="auth_remove">Remove account</string>
+    <string name="auth_remove_title">Remove %1$s?</string>
+    <string name="auth_remove_body">Before you remove it, turn off two-step verification on the site or set up another way in. Without it you can’t make codes for this account.</string>
+    <string name="auth_remove_confirm">Remove</string>
+    <string name="auth_keep">Keep it</string>
+    <string name="auth_rename_failed">Couldn’t rename it. Check your computer and try again.</string>
+    <string name="auth_remove_failed">Couldn’t remove it. Check your computer and try again.</string>
+    <string name="auth_details">%1$s · %2$d digits · every %3$d s</string>
+
+    <!-- Settings -->
+    <string name="auth_settings_eyebrow">Authenticator</string>
+    <string name="auth_settings_title">Settings</string>
+    <string name="auth_lock_title">Require unlock</string>
+    <string name="auth_lock_line">Ask for your fingerprint, face or screen lock each time you open Authenticator</string>
+    <string name="auth_safe_title">How your keys are kept</string>
+    <string name="auth_safe_line">Keys are encrypted on this phone with a key locked in Android’s Keystore. Codes are made here, and a copy goes to your Vault so you can’t lose them.</string>
+    <string name="auth_sync_now">Sync now</string>
+    <string name="auth_synced_all">Every account is in your Vault</string>
+    <string name="auth_done">Done</string>
+
+    <!-- Lock -->
+    <string name="auth_locked_title">Authenticator is locked</string>
+    <string name="auth_locked_body">Unlock to see your codes. You can turn this off in settings.</string>
+    <string name="auth_unlock">Unlock</string>
+    <string name="auth_unlock_prompt">Unlock Authenticator</string>
+
+    <!-- Vault on an older computer -->
+    <string name="auth_vault_locked_title">Vault accounts are locked</string>
+    <string name="auth_vault_locked_line">Your computer asks for your fingerprint before it shows them.</string>
+    <string name="auth_vault_unlock_failed">Couldn’t unlock Vault accounts. Check your computer and try again.</string>
+    <string name="auth_vault_setup_code">Approve on another linked device and check this code matches</string>
+</resources>
