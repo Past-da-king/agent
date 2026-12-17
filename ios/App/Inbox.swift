@@ -20,6 +20,29 @@ actor Inbox {
         var next = 0, bytes = 0
     }
 
+    func receiveLegacy(_ input: [String: Any]) throws -> [String: Any] {
+        guard let name = input["name"] as? String, Self.validName(name),
+              let raw = input["data"] as? String, raw.utf8.count <= 22_369_624,
+              let data = Data(base64Encoded: raw), data.count <= 16 * 1024 * 1024,
+              (input["size"] == nil && !data.isEmpty) || input["size"] as? Int == data.count else {
+            throw WireError.invalidResponse
+        }
+        let manager = FileManager.default
+        try manager.createDirectory(at: Self.directory, withIntermediateDirectories: true)
+        var output = Self.directory.appendingPathComponent(name)
+        if manager.fileExists(atPath: output.path) {
+            output = Self.directory.appendingPathComponent(String(UUID().uuidString.prefix(8)) + "-" + name)
+        }
+        try data.write(to: output, options: [.atomic, .completeFileProtection])
+        let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        return ["type": "file", "path": output.path, "size": data.count, "sha256": hash]
+    }
+
+    private static func validName(_ name: String) -> Bool {
+        !name.isEmpty && name.utf8.count <= 240 && !name.hasPrefix(".")
+            && !name.contains("/") && !name.contains("\\") && !name.contains("\0")
+    }
+
     func receive(_ input: [String: Any]) throws -> [String: Any] {
         guard let id = input["transferId"] as? String, !id.isEmpty, id.count < 256,
               let index = input["index"] as? Int, index >= 0,
@@ -34,8 +57,7 @@ actor Inbox {
         if fm.fileExists(atPath: state.path) {
             transfer = try JSONDecoder().decode(Transfer.self, from: Data(contentsOf: state))
         } else {
-            guard index == 0, let name = input["name"] as? String, !name.isEmpty, name.utf8.count <= 240,
-                  !name.hasPrefix("."), !name.contains("/"), !name.contains("\\"), !name.contains("\0"),
+            guard index == 0, let name = input["name"] as? String, Self.validName(name),
                   let hash = input["sha256"] as? String, hash.count == 64, hash.allSatisfy({ $0.isHexDigit }),
                   let size = input["size"] as? Int, (0...1073741824).contains(size),
                   let total = input["total"] as? Int, (1...65536).contains(total) else { throw WireError.invalidResponse }

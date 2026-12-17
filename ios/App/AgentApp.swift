@@ -10,17 +10,33 @@ struct AgentApp: App {
     @StateObject private var model = ChatModel()
     @StateObject private var call = LiveCall()
 
+    @State private var showAuthenticator = false
+
     var body: some Scene {
         WindowGroup {
             RootView(model: model).environmentObject(model).environmentObject(call)
                 .task {
                     await model.start()
+                    openAuthenticatorShortcut()
                     if UserDefaults.standard.bool(forKey: "shortcutStartCall") {
                         UserDefaults.standard.removeObject(forKey: "shortcutStartCall")
                         await call.begin(model)
                     } else if UserDefaults.standard.bool(forKey: "shortcutOpenCompose") {
                         UserDefaults.standard.removeObject(forKey: "shortcutOpenCompose")
                         model.openComposer = true
+                    }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .init("showAuthenticatorIntent"))) { _ in
+                    openAuthenticatorShortcut()
+                }
+                .sheet(isPresented: $showAuthenticator) {
+                    NavigationStack {
+                        AuthenticatorView(model: model)
+                            .toolbar {
+                                ToolbarItem(placement: .topBarLeading) {
+                                    Button("Done") { showAuthenticator = false }
+                                }
+                            }
                     }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .init("composeIntent"))) { _ in
@@ -56,6 +72,12 @@ struct AgentApp: App {
                 .onReceive(NotificationCenter.default.publisher(for: .init("pushError"))) { model.error = $0.object as? String }
         }
     }
+    private func openAuthenticatorShortcut() {
+        guard UserDefaults.standard.bool(forKey: "shortcutShowAuthenticator") else { return }
+        UserDefaults.standard.removeObject(forKey: "shortcutShowAuthenticator")
+        showAuthenticator = true
+    }
+
 }
 
 struct Palette {
@@ -235,15 +257,15 @@ struct PairView: View {
         .onChange(of: model.link?.fingerprint) { _, _ in if switching { dismiss() } }
         .sheet(isPresented: $scanning) {
             NavigationStack {
-                PairScanner { result in
+                PairScanner(found: { result in
                     useCode = false
                     link = result
                     scanning = false
                     Task { await submit() }
-                } failure: { message in
+                }, failure: { message in
                     model.error = message
                     scanning = false
-                }
+                })
                 .navigationTitle("Scan pairing code")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("Cancel") { scanning = false } }
@@ -486,6 +508,7 @@ struct ChatView: View {
                 RunningTray(model: model, data: data, palette: palette)
                 composer
             }
+            .background(palette.canvas)
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

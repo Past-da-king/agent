@@ -1,0 +1,154 @@
+import AgentProtocol
+import Foundation
+import LocalAuthentication
+import Security
+
+struct AuthenticatorCode: Identifiable {
+    let id: String
+    let name: String
+    let issuer: String
+    let account: String
+    let code: String
+    let period: Int
+    let expiry: Date
+
+    init?(_ row: [String: Any], received: Date) {
+        guard let ref = row["ref"] as? String, !ref.isEmpty,
+              let name = row["name"] as? String,
+              let code = row["code"] as? String,
+              let period = row["period"] as? Int, period > 0,
+              let digits = row["digits"] as? Int, (6...10).contains(digits),
+              let remaining = row["remaining_s"] as? Int, (0...period).contains(remaining),
+              code.isEmpty || (code.utf8.count == digits && code.utf8.allSatisfy { (48...57).contains($0) })
+        else { return nil }
+        self.id = ref
+        self.name = name
+        self.issuer = row["issuer"] as? String ?? ""
+        self.account = row["account"] as? String ?? ""
+        self.code = code
+        self.period = period
+        expiry = received.addingTimeInterval(Double(remaining))
+    }
+}
+
+@MainActor
+struct AuthenticatorClient {
+    let model: ChatModel
+
+    func list(_ args: [String: Any] = [:]) async throws -> Any {
+        try await model.request("vault.totp.list", [args])
+    }
+
+    func enrol() async throws {
+        let reply = try await model.request("vault.totp.enrol", [[:]])
+        let (challenge, nonce) = try checked(reply, action: nil)
+        let (signature, publicKey) = try await sign(challenge, reason: "Set up Authenticator on this iPhone", enrol: true)
+        try Task.checkCancellation()
+        let result = try await model.request("vault.totp.enrol", [["nonce": nonce, "signature": signature, "publicKey": publicKey]])
+        guard (result as? [String: Any])?["enrolled"] as? Bool == true else { throw WireError.invalidResponse }
+    }
+
+    func authorize(_ reply: Any, action: String, item: AuthenticatorCode? = nil, newName: String? = nil) async throws -> [String: String] {
+        let (challenge, nonce) = try checked(reply, action: action, item: item, newName: newName)
+        let reason: String
+        switch action {
+        case "authenticator-remove": reason = "Remove the code for " + (item?.name ?? "")
+        case "authenticator-rename": reason = "Rename the account to " + (newName ?? "")
+        default: reason = item.map { "Show the code for " + $0.name } ?? "Show your Authenticator codes"
+        }
+        let (signature, _) = try await sign(challenge, reason: reason)
+        return ["nonce": nonce, "signature": signature]
+    }
+
+    private func checked(_ reply: Any, action: String?, item: AuthenticatorCode? = nil, newName: String? = nil) throws -> (String, String) {
+        let prefix = action == nil ? "agent-vault-gate-enrol-v1\n" : "agent-vault-gate-v1\n"
+        guard let device = model.link?.deviceID,
+              let challenge = (reply as? [String: Any])?["challenge"] as? String, challenge.hasPrefix(prefix),
+              let fields = try JSONSerialization.jsonObject(with: Data(challenge.dropFirst(prefix.count).utf8)) as? [String: Any],
+              fields["v"] as? Int == 1, let nonce = fields["nonce"] as? String, !nonce.isEmpty else {
+            throw WireError.invalidResponse
+        }
+        if let action {
+            guard fields["kind"] as? String == "use", fields["host"] as? String == "Authenticator",
+                  fields["fields"] as? [String] == ["totp"], fields["action"] as? String == action,
+                  fields["itemId"] as? String == (item?.id ?? "authenticator"),
+                  item == nil || fields["itemName"] as? String == item?.name,
+                  newName == nil || fields["purpose"] as? String == newName else { throw WireError.invalidResponse }
+        } else {
+            guard fields["deviceId"] as? String == device else { throw WireError.invalidResponse }
+        }
+        return (challenge, nonce)
+    }
+
+    private func sign(_ challenge: String, reason: String, enrol: Bool = false) async throws -> (String, String) {
+        guard let device = model.link?.deviceID else { throw WireError.disconnected }
+        let auth = LAContext()
+        return try await withTaskCancellationHandler {
+            let job = Task.detached {
+                try Self.sign(challenge, reason: reason, device: device, enrol: enrol, auth: auth)
+            }
+            return try await job.value
+        } onCancel: {
+            auth.invalidate()
+        }
+    }
+
+    private nonisolated static func sign(_ challenge: String, reason: String, device: String,
+                                         enrol: Bool, auth: LAContext) throws -> (String, String) {
+        defer { auth.invalidate() }
+        auth.localizedReason = reason
+        auth.localizedFallbackTitle = ""
+        auth.touchIDAuthenticationAllowableReuseDuration = 0
+        guard auth.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else {
+            throw WireError.rejected("Set up Face ID in Settings to use Authenticator.")
+        }
+
+        let tag = Data(("com.past9.agent.authenticator." + device).utf8)
+        let keyMatch: [String: Any] = [
+            kSecClass as String: kSecClassKey,
+            kSecAttrApplicationTag as String: tag,
+            kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
+            kSecAttrTokenID as String: kSecAttrTokenIDSecureEnclave,
+            kSecAttrKeyClass as String: kSecAttrKeyClassPrivate,
+            kSecUseAuthenticationContext as String: auth,
+            kSecReturnRef as String: true
+        ]
+        var match: CFTypeRef?
+        let status = SecItemCopyMatching(keyMatch as CFDictionary, &match)
+        let key: SecKey
+        if status == errSecSuccess, let match {
+            key = match as! SecKey
+        } else {
+            guard status == errSecItemNotFound, enrol,
+                  let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
+                                                                [.privateKeyUsage, .biometryCurrentSet], nil),
+                  let created = SecKeyCreateRandomKey([
+                    kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
+                    kSecAttrKeySizeInBits as String: 256,
+                    kSecAttrTokenID as String: kSecAttrTokenIDSecureEnclave,
+                    kSecPrivateKeyAttrs as String: [
+                        kSecAttrIsPermanent as String: true,
+                        kSecAttrApplicationTag as String: tag,
+                        kSecAttrAccessControl as String: access,
+                        kSecUseAuthenticationContext as String: auth
+                    ]
+                  ] as CFDictionary, nil) else {
+                throw WireError.rejected("The Authenticator key is unavailable on this iPhone.")
+            }
+            key = created
+        }
+        var error: Unmanaged<CFError>?
+        guard let signature = SecKeyCreateSignature(key, .ecdsaSignatureMessageX962SHA256,
+                                                     Data(challenge.utf8) as CFData, &error) else {
+            if let error { throw error.takeRetainedValue() as Error }
+            throw WireError.invalidResponse
+        }
+        guard enrol else { return ((signature as Data).base64EncodedString(), "") }
+        guard let publicKey = SecKeyCopyPublicKey(key),
+              let point = SecKeyCopyExternalRepresentation(publicKey, nil) as Data?,
+              point.count == 65, point.first == 4 else { throw WireError.invalidResponse }
+        let prefix: [UInt8] = [0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01,
+                               0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00]
+        return ((signature as Data).base64EncodedString(), (Data(prefix) + point).base64EncodedString())
+    }
+}

@@ -215,7 +215,10 @@ final class NodeClient {
             "readOnly": false,
             "params": ["type": "object", "properties": [String: Any]()]
         ]
-        return [receiveFile] + AgentBrowser.toolManifest + ScreenShareManager.toolManifest
+        var legacyFile = receiveFile
+        legacyFile["name"] = "file_receive"
+        legacyFile["description"] = "Receive a file up to 16 MB in one request."
+        return [receiveFile, legacyFile] + AgentBrowser.toolManifest + ScreenShareManager.toolManifest
     }
 
     func attachment(_ path: String, on link: Link) async throws -> Data {
@@ -266,6 +269,7 @@ final class NodeClient {
                         switch method {
                         case "files.savePasted": timeout = 120
                         case "voice.noteAudio": timeout = 180
+                        case "vault.totp.enrol": timeout = 120
                         case "voice.takeChunk": timeout = 60
                         case "apps.catalog", "apps.connectLink": timeout = 65
                         default: timeout = 30

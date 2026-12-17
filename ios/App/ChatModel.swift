@@ -983,6 +983,10 @@ final class ChatModel: ObservableObject {
     private func visible(_ row: ChatRow) -> Bool {
         guard ["user", "agent", "notice", "media", "question", "approval", "voice_note"].contains(row.kind) else { return false }
         if row.isPendingApproval || row.isPendingQuestion { return true }
+        if row.kind == "notice", row.metadata["workers"] as? Bool == true,
+           row.text.hasPrefix("Routine "), row.text.contains(" could not hand its events to its desk: ") { return false }
+        if row.kind == "notice", row.metadata["routine"] != nil,
+           ["failed", "error"].contains(row.metadata["state"] as? String ?? "") { return false }
         return row.belongsToMain && row.metadata["visibility"] as? String != "background"
     }
 
@@ -1020,11 +1024,18 @@ final class ChatModel: ObservableObject {
            let tool = payload["tool"] as? String,
            let id = payload["id"] as? String, let client {
             let args = payload["args"] as? [String: Any] ?? [:]
-            if tool == "receive_file" {
+            if tool == "receive_file" || tool == "file_receive" {
                 Task {
                     do {
-                        let result = try await Inbox.shared.receive(args)
-                        if result["status"] as? String == "received" { received = Inbox.files }
+                        let result: Fields
+                        if tool == "file_receive" {
+                            result = try await Inbox.shared.receiveLegacy(args)
+                        } else {
+                            result = try await Inbox.shared.receive(args)
+                        }
+                        if result["status"] as? String == "received" || result["type"] as? String == "file" {
+                            received = Inbox.files
+                        }
                         _ = try? await client.call("device.result", [id, true, result])
                     } catch { _ = try? await client.call("device.result", [id, false, error.localizedDescription]) }
                 }

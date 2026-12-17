@@ -5,6 +5,10 @@ import AgentProtocol
 struct PairScanner: UIViewControllerRepresentable {
     let found: (String) -> Void
     let failure: (String) -> Void
+    var validate: (String) -> Bool = { (try? PairOffer(link: $0)) != nil }
+    var invalidMessage = "This QR code is not a valid Agent offer. Open Devices and choose Add a device."
+    var unavailableMessage = "Camera unavailable. Paste a pairing link instead."
+
     func makeCoordinator() -> Coordinator { Coordinator(owner: self) }
     func makeUIViewController(context: Context) -> DataScannerViewController {
         let scanner = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])],
@@ -12,7 +16,7 @@ struct PairScanner: UIViewControllerRepresentable {
         scanner.delegate = context.coordinator
         DispatchQueue.main.async {
             do { try scanner.startScanning() }
-            catch { failure("Camera unavailable. Paste a pairing link instead.") }
+            catch { failure(unavailableMessage) }
         }
         return scanner
     }
@@ -29,8 +33,8 @@ struct PairScanner: UIViewControllerRepresentable {
                 if case let .barcode(code) = item {
                     complete = true
                     scanner.stopScanning()
-                    guard let text = code.payloadStringValue, (try? PairOffer(link: text)) != nil else {
-                        owner.failure("This QR code is not a valid Agent offer. Open Devices and choose Add a device.")
+                    guard let text = code.payloadStringValue, owner.validate(text) else {
+                        owner.failure(owner.invalidMessage)
                         return
                     }
                     owner.found(text)

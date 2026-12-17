@@ -5,7 +5,7 @@ import QuickLook
 
 enum Area: String, CaseIterable, Identifiable {
     case home = "Home", chats = "Chats", task = "Tasks", connections = "Connections", more = "More"
-    case project = "Projects", goal = "Goals", helpers = "Helpers", approvals = "Approvals", recordings = "Recordings", files = "Files", memory = "Memory", people = "People", devices = "Devices", settings = "Settings", profiles = "Profiles", accounts = "Accounts", learned = "Learned apps", trigger = "Routines", workers = "Workers", wakes = "Wake-ups", live = "Live", miniapp = "Mini-apps", vault = "Vault", browser = "Browser", search = "Search", connect = "Add an app", profile = "My profile", voice = "Voice", notifications = "Notifications", automation = "Shortcuts", models = "Models", history = "Chat history"
+    case project = "Projects", goal = "Goals", helpers = "Helpers", approvals = "Approvals", recordings = "Recordings", files = "Files", memory = "Memory", people = "People", devices = "Devices", settings = "Settings", profiles = "Profiles", accounts = "Accounts", learned = "Learned apps", trigger = "Routines", workers = "Workers", wakes = "Wake-ups", live = "Live", miniapp = "Mini-apps", vault = "Vault", authenticator = "Authenticator", browser = "Browser", search = "Search", connect = "Add an app", profile = "My profile", voice = "Voice", notifications = "Notifications", automation = "Shortcuts", models = "Models", history = "Chat history"
     var id: String { rawValue }
     var key: String {
         switch self {
@@ -52,6 +52,7 @@ enum Area: String, CaseIterable, Identifiable {
         case .live: "phone"
         case .miniapp: "square.grid.2x2"
         case .vault: "key"
+        case .authenticator: "lock.shield"
         case .browser: "globe"
         case .search: "magnifyingglass"
         case .connect: "plus.circle"
@@ -224,6 +225,7 @@ struct Hub: View {
         switch area {
         case .settings: AgentSettings(model: model)
         case .automation: QuickLaunchGuideView(model: model, screenShare: model.screenShare)
+        case .authenticator: AuthenticatorView(model: model)
         case .vault: VaultView(model: model, onAttach: { chat = true })
         case .connect: ConnectApp()
         case .recordings: Recordings(audio: model.library)
@@ -290,7 +292,7 @@ extension Hub {
         case .home: dashboard
         case .more:
             Section("Activity") { links([.approvals, .helpers, .project, .trigger, .workers, .wakes]) }
-            Section("Library") { links([.files, .recordings, .memory, .people, .miniapp, .vault]) }
+            Section("Library") { links([.files, .recordings, .memory, .people, .miniapp, .vault, .authenticator]) }
             Section("Assistant") { links([.live, .voice, .devices, .browser, .profile, .settings]) }
         case .connections:
             connectionsView
@@ -500,7 +502,7 @@ extension Hub {
             }
 
             Section("Quick access") {
-                links([.project, .memory, .vault, .browser, .automation, .files, .settings])
+                links([.authenticator, .project, .memory, .vault, .browser, .automation, .files, .settings])
             }
         }
     }
@@ -569,7 +571,7 @@ extension Hub {
                 id: "connections-section-tools"
             )
             if openToolsSection {
-                links([.learned, .devices, .browser, .miniapp, .vault])
+                links([.learned, .devices, .browser, .miniapp, .vault, .authenticator])
             }
         }
     }

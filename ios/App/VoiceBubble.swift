@@ -48,7 +48,7 @@ struct VoiceBubble: View {
     private var ink: Color { sent ? palette.onAccent : palette.accent }
     private var current: Bool { url != nil && audio.playing == url }
     private var playing: Bool { demonstration || (current && !audio.paused) }
-    private var isLiveStreaming: Bool { row.metadata["live"] as? Bool == true }
+    private var isLiveStreaming: Bool { row.metadata["streaming"] as? Bool == true }
     private var dictationState: [String: Any]? { row.metadata["dictation"] as? [String: Any] }
     private var isTranscribing: Bool { dictationState?["pending"] as? Bool == true }
     private var transcriptFailed: Bool { dictationState?["failed"] as? Bool == true }
@@ -146,7 +146,9 @@ struct VoiceBubble: View {
         }
         .foregroundStyle(ink)
         .padding(.horizontal, 12).padding(.vertical, 9)
-        .background(sent ? palette.accent : palette.surface, in: RoundedRectangle(cornerRadius: 23))
+        .background(sent ? palette.accent : palette.surface,
+                    in: UnevenRoundedRectangle(topLeadingRadius: 23, bottomLeadingRadius: sent ? 23 : 7,
+                                               bottomTrailingRadius: sent ? 7 : 23, topTrailingRadius: 23))
         .frame(maxWidth: 350)
         .frame(maxWidth: .infinity, alignment: sent ? .trailing : .leading)
         .task(id: LoadKey(source: row.voiceSource, meta: row.meta, online: model.online, attempt: attempt)) {
@@ -155,29 +157,21 @@ struct VoiceBubble: View {
                 if !isLiveStreaming { failure = "Audio unavailable." }
                 return
             }
-            let maxTries = isLiveStreaming ? 4 : 1
-            for tryIndex in 0..<maxTries {
-                do {
-                    let file = try await model.noteURL(source)
-                    let shape = try await Task.detached { try Waveform(file) }.value
-                    try Task.checkCancellation()
-                    url = file
-                    wave = shape
-                    #if DEBUG
-                    if model.fixture && row.id == "voice-playing" {
-                        position = 7
-                        demonstration = true
-                    }
-                    #endif
-                    return
-                } catch {
-                    if Task.isCancelled { return }
-                    if tryIndex + 1 < maxTries {
-                        try? await Task.sleep(for: .milliseconds(900))
-                        continue
-                    }
-                    failure = "Cannot load audio."
+            if isLiveStreaming { return }
+            do {
+                let file = try await model.noteURL(source)
+                let shape = try await Task.detached { try Waveform(file) }.value
+                try Task.checkCancellation()
+                url = file
+                wave = shape
+                #if DEBUG
+                if model.fixture && row.id == "voice-playing" {
+                    position = 7
+                    demonstration = true
                 }
+                #endif
+            } catch {
+                if !Task.isCancelled { failure = "Cannot load audio." }
             }
         }
     }

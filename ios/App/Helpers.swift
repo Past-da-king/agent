@@ -55,36 +55,42 @@ struct RunningTray: View {
                             .buttonStyle(.plain)
                             .accessibilityLabel("Collapse running helpers")
                         }
-                        ForEach(selected.members.filter { $0.info.running || $0.info.waiting }) { member in
-                            let entry = Entry(raw: member.raw)
-                            HStack(alignment: .center, spacing: 10) {
-                                Circle()
-                                    .fill(member.info.waiting ? palette.colorForReview : palette.accent)
-                                    .frame(width: 7, height: 7)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(entry.title).font(.footnote.weight(.semibold)).lineLimit(1)
-                                    if !member.info.latest.isEmpty {
-                                        Text(member.info.latest).font(.caption).foregroundStyle(palette.muted).lineLimit(1)
-                                    }
-                                }
-                                Spacer(minLength: 6)
-                                if member.info.running {
-                                    Button(role: .destructive) {
-                                        stoppingID = member.id
-                                        Task {
-                                            defer { stoppingID = nil }
-                                            do { try await data.stop(member.info, model) }
-                                            catch { model.error = error.localizedDescription }
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 8) {
+                                ForEach(selected.members.filter { $0.info.running || $0.info.waiting }) { member in
+                                    let entry = Entry(raw: member.raw)
+                                    HStack(alignment: .center, spacing: 10) {
+                                        Circle()
+                                            .fill(member.info.waiting ? palette.colorForReview : palette.accent)
+                                            .frame(width: 7, height: 7)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(entry.title).font(.footnote.weight(.semibold)).lineLimit(1)
+                                            if !member.info.latest.isEmpty {
+                                                Text(member.info.latest).font(.caption).foregroundStyle(palette.muted).lineLimit(1)
+                                            }
                                         }
-                                    } label: {
-                                        Text("Stop").font(.caption.weight(.semibold))
+                                        Spacer(minLength: 6)
+                                        if member.info.running {
+                                            Button(role: .destructive) {
+                                                stoppingID = member.id
+                                                Task {
+                                                    defer { stoppingID = nil }
+                                                    do { try await data.stop(member.info, model) }
+                                                    catch { model.error = error.localizedDescription }
+                                                }
+                                            } label: {
+                                                Text("Stop").font(.caption.weight(.semibold))
+                                            }
+                                            .buttonStyle(.bordered)
+                                            .controlSize(.mini)
+                                            .disabled(!model.online || stoppingID != nil)
+                                        }
                                     }
-                                    .buttonStyle(.bordered)
-                                    .controlSize(.mini)
-                                    .disabled(!model.online || stoppingID != nil)
                                 }
                             }
                         }
+                        .frame(maxHeight: 128)
+                        .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(12)
                     .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))

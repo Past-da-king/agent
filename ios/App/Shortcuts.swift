@@ -68,8 +68,27 @@ struct TalkToHinaIntent: AppIntent {
     }
 }
 
+struct ShowCodesIntent: AppIntent {
+    static var title: LocalizedStringResource = "Show codes"
+    static var description = IntentDescription("Open Authenticator in Agent.")
+    static var openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        UserDefaults.standard.set(true, forKey: "shortcutShowAuthenticator")
+        NotificationCenter.default.post(name: .init("showAuthenticatorIntent"), object: nil)
+        return .result()
+    }
+}
+
 struct AgentShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
+        AppShortcut(
+            intent: ShowCodesIntent(),
+            phrases: ["Show codes in \(.applicationName)"],
+            shortTitle: "Show codes",
+            systemImageName: "lock.shield"
+        )
         AppShortcut(
             intent: AskHinaIntent(),
             phrases: [
