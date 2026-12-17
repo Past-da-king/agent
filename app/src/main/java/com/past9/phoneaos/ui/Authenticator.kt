@@ -252,8 +252,14 @@ internal fun AuthenticatorScreen(remote: RemoteSession?, onBack: () -> Unit) {
                 rows == null -> {
                     if (busy) {
                         LinearProgressIndicator(Modifier.fillMaxWidth())
-                        Text(client?.pendingSetupCode?.let { "Approve this phone on your linked device. Setup code $it." }
-                            ?: "Waiting for biometric confirmation.")
+                        val setupCode = client?.pendingSetupCode
+                        if (setupCode == null) {
+                            Text("Waiting for biometric confirmation.")
+                        } else {
+                            Text("Approve setup on another linked device and check that the code matches.")
+                            Text(setupCode, style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Monospace),
+                                color = MaterialTheme.colorScheme.primary)
+                        }
                     } else {
                         Button(onClick = ::unlock) { Text("Unlock Authenticator") }
                     }
