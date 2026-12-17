@@ -2,9 +2,11 @@ package com.past9.phoneaos.remote
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,10 +14,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Icon
@@ -24,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import com.past9.phoneaos.R
 import androidx.compose.runtime.LaunchedEffect
@@ -279,6 +287,115 @@ fun RunningBlock(ui: LiveCardsUi, modifier: Modifier = Modifier, current: String
     if (openRow != null && open == null) openRow = null
     if (open != null) HelperSheet(ui.view(open), onStop = { ui.stop(open) }, onDismiss = { openRow = null }, now = now,
         onGoToChat = { openRow = null; ui.openChat(open.homeChat, if (open.homeChat == "main") "" else open.ownerName.ifBlank { open.label }) })
+}
+
+/**
+ * Compact horizontal running-helper chips for Home (inspired by iOS RunningTray, built in Android Material 3).
+ * Shows one pill chip per active project/helper group; tapping expands a compact inline detail list without
+ * bloating the Hero card. Draws nothing when nothing is running and nobody needs input.
+ */
+@Composable
+fun HomeRunningChips(
+    modifier: Modifier = Modifier,
+    cards: List<LiveCard>? = null,
+    projects: List<ProjectInfo>? = null,
+    states: Map<String, ChatState>? = null,
+    onOpenChat: ((chat: String, name: String) -> Unit)? = null,
+) {
+    val session = RemoteHub.session.collectAsStateWithLifecycle().value
+    val list = cards ?: session?.cards?.collectAsStateWithLifecycle()?.value ?: return
+    if (projects == null || states == null) RunningFeed.Follow()
+    val ps = projects ?: RunningFeed.projects
+    val st = states ?: RunningFeed.states
+    val counts = remember(list, st) { RunningList.counts(list, st) }
+    if (counts.running == 0 && counts.needsYou == 0) return
+    val groups = remember(list, ps, st) { RunningList.groups(list, ps, RunningList.MAIN, st) }
+        .filter { it.working > 0 || RunningList.shown(it, true, st).isNotEmpty() }
+    if (groups.isEmpty()) return
+    var expandedKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val cs = MaterialTheme.colorScheme
+
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(end = 12.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            items(groups, key = { it.key }) { g ->
+                val selected = expandedKey == g.key
+                val needs = RunningList.shown(g, true, st).isNotEmpty()
+                val chipBg = when {
+                    needs -> cs.tertiaryContainer
+                    selected -> cs.primaryContainer
+                    else -> cs.surfaceContainerHigh
+                }
+                val chipFg = when {
+                    needs -> cs.onTertiaryContainer
+                    selected -> cs.onPrimaryContainer
+                    else -> cs.onSurface
+                }
+                Surface(
+                    onClick = { expandedKey = if (selected) null else g.key },
+                    shape = RoundedCornerShape(50),
+                    color = chipBg,
+                    contentColor = chipFg,
+                    modifier = Modifier.heightIn(min = 38.dp),
+                ) {
+                    Row(Modifier.padding(start = 10.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.size(8.dp).clip(CircleShape)
+                                .background(if (needs) cs.tertiary else com.past9.phoneaos.ui.theme.Lights.live),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(g.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (needs) stringResource(R.string.home_needs_you) else "${g.working}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = chipFg.copy(alpha = 0.78f),
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+        groups.firstOrNull { it.key == expandedKey }?.let { g ->
+            Surface(shape = MaterialTheme.shapes.large, color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(g.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(R.string.link_working_count, g.working), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                        Spacer(Modifier.width(4.dp))
+                        androidx.compose.material3.IconButton(onClick = { expandedKey = null }, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Rounded.Close, "Collapse running helpers", Modifier.size(18.dp), tint = cs.onSurfaceVariant)
+                        }
+                    }
+                    g.cards.filter { it.state == "working" || RunningList.needsYou(it, st) }.take(4).forEach { c ->
+                        val needs = RunningList.needsYou(c, st)
+                        Surface(
+                            onClick = {
+                                onOpenChat?.invoke(c.homeChat, if (c.homeChat == "main") "" else c.ownerName.ifBlank { c.label })
+                            },
+                            enabled = onOpenChat != null,
+                            shape = MaterialTheme.shapes.small,
+                            color = cs.surfaceContainer,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(16.dp), tint = if (needs) cs.tertiary else cs.primary)
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(c.label.ifBlank { c.ownerName }, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (c.line.isNotBlank()) Text(c.line, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                if (needs) StatusPill(stringResource(R.string.home_needs_you), cs.tertiaryContainer, cs.onTertiaryContainer)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /**

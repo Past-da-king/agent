@@ -856,6 +856,31 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         runCatching { App.graph(app).phone.notify(title, body, lid, if (approval) listOf("Approve", "Decline") else opts) }
     }
 
+    /**
+     * Dismiss one or more approval/question cards locally AND sync to the paired computer via `chat.dismiss`.
+     * Never approves anything: undecided cards are closed with `closedReason = "dismissed"`.
+     * Falls back quietly if an older node does not implement `chat.dismiss` yet.
+     */
+    fun dismissCards(itemIds: List<Long>) {
+        if (itemIds.isEmpty()) return
+        val now = System.currentTimeMillis()
+        scope.launch {
+            val rids = mutableListOf<String>()
+            for (itemId in itemIds) {
+                runCatching { androidx.core.app.NotificationManagerCompat.from(app).cancel(itemId.toInt()) }
+                val cur = db.chat().get(itemId)
+                if (cur != null) {
+                    val updatedMeta = com.past9.phoneaos.ui.screens.CardLifecycle.markDismissed(cur.meta, now)
+                    db.chat().update(cur.copy(meta = updatedMeta))
+                }
+                ids.remote(itemId)?.let { rids += it }
+            }
+            if (rids.isNotEmpty()) {
+                runCatching { call("chat.dismiss", listOf(org.json.JSONArray(rids))) }
+            }
+        }
+    }
+
     private fun isYes(o: String): Boolean = o.trim().lowercase().let { s -> listOf("approve", "yes", "allow", "ok", "go", "send", "do it", "confirm").any { s.startsWith(it) } }
 
     override fun stop() { scope.launch { runCatching { call("chat.stop", listOf()) } } }

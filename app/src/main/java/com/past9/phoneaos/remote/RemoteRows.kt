@@ -151,13 +151,16 @@ object RemoteRows {
     }
 
     /**
-     * A question or approval on the computer that nobody has answered (desktop runtime/runner.ts isOpenCardRow), from
-     * any of its chats: the computer counts it as waiting for you, so the phone shows it too.
+     * A question or approval on the computer that nobody has answered (desktop shared/card-state.ts needsHim), from
+     * any of its chats: closed, dismissed, or routed-to-main-agent cards are NOT open.
      */
     fun isOpenCard(o: JSONObject): Boolean {
         val kind = o.optString("kind")
         if (kind != "question" && kind != "approval") return false
         val m = runCatching { JSONObject(o.optString("meta").ifBlank { "{}" }) }.getOrDefault(JSONObject())
+        if (m.optLong("closedAt") > 0L || m.optString("closedReason").isNotBlank()) return false
+        if (m.optLong("dismissedAt") > 0L || m.optBoolean("dismissed")) return false
+        if (m.optLong("routedAt") > 0L && m.optLong("escalatedAt") == 0L) return false
         return if (kind == "question") m.optString("answer").isEmpty() else m.optString("decision").let { it != "approve" && it != "decline" }
     }
 

@@ -133,6 +133,8 @@ fun ConnectionsScreen(state: ConnectionsState, actions: ConnectionsActions, bott
     var query by remember { mutableStateOf("") }
     // Your apps start folded: a summary of what's connected; open it to manage or add.
     var appsOpen by remember { mutableStateOf(initialAppsOpen) }
+    // Phone capabilities fold compactly so Machines, Profiles and Connected Apps sit above the fold.
+    var builtInOpen by remember { mutableStateOf(false) }
     // Machines: "list", "new", or a machine id being edited.
     var sheet by remember { mutableStateOf(initialSheet) }
     val logos = state.toolkits.associate { it.slug to it.logo }
@@ -158,22 +160,42 @@ fun ConnectionsScreen(state: ConnectionsState, actions: ConnectionsActions, bott
     SubScreen(stringResource(R.string.conn_title), if (state.hasKey) pluralStringResource(R.plurals.conn_apps_connected, activeCount, activeCount) else stringResource(R.string.conn_connect_your_apps), actions.onBack,
         actions = { if (state.hasKey) IconButton(onClick = actions.onRefresh) { Icon(Icons.Rounded.Refresh, stringResource(R.string.conn_refresh)) } }) { pad ->
         LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(start = com.past9.phoneaos.ui.sidePad(16.dp), end = com.past9.phoneaos.ui.sidePad(16.dp), bottom = bottomPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { SectionHeader(stringResource(R.string.conn_built_in), stringResource(R.string.conn_built_in_sub), Modifier.padding(start = 4.dp, top = 4.dp)) }
             item {
                 AppCard(padding = PaddingValues(vertical = 4.dp)) {
-                    PhoneLine(Icons.Rounded.Language, stringResource(R.string.conn_browser), stringResource(R.string.conn_browser_sub), true, null)
-                    PhoneLine(Icons.Rounded.IosShare, stringResource(R.string.conn_share), stringResource(R.string.conn_share_sub), true, null)
-                    PhoneLine(Icons.Rounded.Notifications, stringResource(R.string.conn_notifications), if (state.notificationsAllowed) stringResource(R.string.conn_notifications_on) else stringResource(R.string.conn_notifications_off),
-                        state.notificationsAllowed, if (state.notificationsAllowed) null else actions.onAllowNotifications)
-                    Surface(onClick = actions.onNotifications, color = androidx.compose.ui.graphics.Color.Transparent) {
-                        PhoneLine(Icons.Rounded.MarkEmailUnread, stringResource(R.string.conn_read_notifications), stringResource(R.string.conn_read_notifications_sub), false, null)
-                    }
-                    PhoneLine(Icons.Rounded.FolderOpen, stringResource(R.string.conn_files), if (state.phoneFiles) stringResource(R.string.conn_files_on) else stringResource(R.string.conn_files_off),
-                        state.phoneFiles, if (state.phoneFiles) null else actions.onAllowPhoneFiles)
                     if (!state.remote) MachinesLine(state.machines) { sheet = "list" }
                     LearnedLine(state.learned, state.remote) { sheet = "learned" }
                     MiniAppsLine(state.miniApps, actions.onMiniApps)
                     PayPalLine(state.paypal, actions.onSavePayPal, actions.onRemovePayPal)
+                }
+            }
+            item {
+                val activeCaps = 2 + (if (state.notificationsAllowed) 1 else 0) + (if (state.phoneFiles) 1 else 0)
+                val capSummary = buildString {
+                    append("$activeCaps of 4 enabled")
+                    if (!state.phoneFiles) append(" · Files off")
+                    if (!state.notificationsAllowed) append(" · Notifications off")
+                }
+                com.past9.phoneaos.ui.CollapsibleSectionHeader(
+                    eyebrow = stringResource(R.string.conn_built_in),
+                    summary = capSummary,
+                    expanded = builtInOpen,
+                    onToggle = { builtInOpen = !builtInOpen },
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            item {
+                com.past9.phoneaos.ui.CollapsibleBody(builtInOpen) {
+                    AppCard(padding = PaddingValues(vertical = 4.dp)) {
+                        PhoneLine(Icons.Rounded.Language, stringResource(R.string.conn_browser), stringResource(R.string.conn_browser_sub), true, null)
+                        PhoneLine(Icons.Rounded.IosShare, stringResource(R.string.conn_share), stringResource(R.string.conn_share_sub), true, null)
+                        PhoneLine(Icons.Rounded.Notifications, stringResource(R.string.conn_notifications), if (state.notificationsAllowed) stringResource(R.string.conn_notifications_on) else stringResource(R.string.conn_notifications_off),
+                            state.notificationsAllowed, if (state.notificationsAllowed) null else actions.onAllowNotifications)
+                        Surface(onClick = actions.onNotifications, color = androidx.compose.ui.graphics.Color.Transparent) {
+                            PhoneLine(Icons.Rounded.MarkEmailUnread, stringResource(R.string.conn_read_notifications), stringResource(R.string.conn_read_notifications_sub), false, null)
+                        }
+                        PhoneLine(Icons.Rounded.FolderOpen, stringResource(R.string.conn_files), if (state.phoneFiles) stringResource(R.string.conn_files_on) else stringResource(R.string.conn_files_off),
+                            state.phoneFiles, if (state.phoneFiles) null else actions.onAllowPhoneFiles)
+                    }
                 }
             }
             // Linked: his machines are the computers, servers and phones on the link, shown with their state.
@@ -517,7 +539,7 @@ internal fun LinkedMachines(devices: List<com.past9.phoneaos.remote.MeshDevice>,
         devices.firstOrNull { it.state == com.past9.phoneaos.remote.MeshDevice.State.ANSWERING }?.let { answering ->
             Text(answering.line, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
         }
-        AppCard(padding = PaddingValues(vertical = 4.dp)) {
+        if (devices.isNotEmpty() || ssh.isNotEmpty()) AppCard(padding = PaddingValues(vertical = 4.dp)) {
             devices.forEach { d ->
                 Row(Modifier.fillMaxWidth().clickable(onClick = onDevices).heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(40.dp).clip(MaterialTheme.shapes.small).background(cs.secondaryContainer), contentAlignment = Alignment.Center) {

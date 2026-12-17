@@ -75,7 +75,8 @@ fun ProfileScreen(home: HomeState, memories: List<MemoryRow>, actions: ProfileAc
     val stop = LocalStopHelper.current
     val dismiss = LocalDismissHelper.current
     helpers.firstOrNull { it.id == openHelper }?.let { h -> HelperSheet(h, stop, onDismiss = { openHelper = null }, now = home.now) }
-    val about = (memories.filter { it.pinned } + memories.filter { !it.pinned }.sortedByDescending { it.updatedAt }).distinctBy { it.id }.take(6)
+    val about = (memories.filter { it.pinned } + memories.filter { !it.pinned }.sortedByDescending { it.updatedAt }).distinctBy { it.id }.take(3)
+    val shownGoals = remember(goals, home.tasks) { profileGoals(goals, home.tasks, PROFILE_GOALS_MAX) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = com.past9.phoneaos.ui.sidePad(0.dp), end = com.past9.phoneaos.ui.sidePad(0.dp), bottom = 48.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Box(Modifier.fillMaxWidth().background(cs.primaryContainer, MaterialTheme.shapes.extraLarge.copy(topStart = androidx.compose.foundation.shape.CornerSize(0.dp), topEnd = androidx.compose.foundation.shape.CornerSize(0.dp)))) {
@@ -85,8 +86,8 @@ fun ProfileScreen(home: HomeState, memories: List<MemoryRow>, actions: ProfileAc
                         Spacer(Modifier.weight(1f))
                         IconButton(onClick = actions.onStyle) { Icon(Icons.Rounded.Palette, stringResource(R.string.profile_change_look), tint = cs.onPrimaryContainer) }
                     }
-                    AgentAvatar(working = home.status.working, needsYou = home.items.any { it.kind == "question" && !org.json.JSONObject(it.meta).has("answer") }, size = 128.dp)
-                    Spacer(Modifier.height(16.dp))
+                    AgentAvatar(working = home.status.working, needsYou = home.items.any { CardLifecycle.isLivePending(it) }, size = 96.dp)
+                    Spacer(Modifier.height(12.dp))
                     Text(if (home.agentName == "Your agent") stringResource(R.string.profile_your_agent) else home.agentName, style = MaterialTheme.typography.headlineMedium, color = cs.onPrimaryContainer)
                     Spacer(Modifier.height(4.dp))
                     Text(nowLine(home), style = MaterialTheme.typography.bodyLarge, color = cs.onPrimaryContainer, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 32.dp))
@@ -140,11 +141,20 @@ fun ProfileScreen(home: HomeState, memories: List<MemoryRow>, actions: ProfileAc
                 }
             }
         }
-        item { SectionHeader(stringResource(R.string.profile_goals), if (goals.isEmpty()) (if (achieved > 0) stringResource(R.string.profile_goals_none_achieved, achieved) else stringResource(R.string.profile_goals_none)) else (if (achieved > 0) stringResource(R.string.profile_goals_open_achieved, goals.size, achieved) else stringResource(R.string.profile_goals_open, goals.size)), Modifier.padding(horizontal = 20.dp, vertical = 2.dp)) }
+        item {
+            SectionHeader(
+                stringResource(R.string.profile_goals),
+                if (goals.isEmpty()) (if (achieved > 0) stringResource(R.string.profile_goals_none_achieved, achieved) else stringResource(R.string.profile_goals_none))
+                else (if (achieved > 0) stringResource(R.string.profile_goals_open_achieved, goals.size, achieved) else stringResource(R.string.profile_goals_open, goals.size)),
+                Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+            ) {
+                if (goals.size > PROFILE_GOALS_MAX) TextButton(onClick = actions.onGoals) { Text("See all (${goals.size})") }
+            }
+        }
         if (goals.isEmpty()) item {
             Text(stringResource(R.string.profile_goals_empty), Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
         }
-        items(goals, key = { it.id }) { g -> GoalDetail(g, home.tasks.filter { it.goalId == g.id }) }
+        items(shownGoals, key = { it.id }) { g -> GoalDetail(g, home.tasks.filter { it.goalId == g.id }) }
     }
 }
 
@@ -187,7 +197,15 @@ private fun GoalDetail(g: GoalRow, tasks: List<TaskRow>) {
                 }
             }
             Spacer(Modifier.height(4.dp))
-            tasks.sortedBy { when (it.status) { "doing" -> 0; "blocked" -> 1; "todo" -> 2; else -> 3 } }.forEach { t -> StepLine(t) }
+            var expandedSteps by remember(g.id) { mutableStateOf(false) }
+            val ordered = remember(tasks) { tasks.sortedBy { when (it.status) { "doing" -> 0; "blocked" -> 1; "todo" -> 2; else -> 3 } } }
+            val visibleSteps = if (expandedSteps) ordered else ordered.take(3)
+            visibleSteps.forEach { t -> StepLine(t) }
+            if (ordered.size > 3) {
+                TextButton(onClick = { expandedSteps = !expandedSteps }, modifier = Modifier.padding(start = 10.dp)) {
+                    Text(if (expandedSteps) "Show fewer" else "Show all ${ordered.size} steps")
+                }
+            }
         }
     }
 }

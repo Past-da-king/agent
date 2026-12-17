@@ -36,6 +36,7 @@ fun AppDrawer(agentName: String, counts: NavCounts, onGo: (String) -> Unit) {
             Spacer(Modifier.height(16.dp))
             Text(stringResource(R.string.ui_drawer_your_agent), style = Eyebrow, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             Item(Icons.Rounded.ChatBubble, stringResource(R.string.ui_nav_chat), null) { onGo("chat") }
+            Item(Icons.Rounded.Shield, "Approvals", null) { onGo("approvals") }
             Item(Icons.Rounded.TaskAlt, stringResource(R.string.ui_nav_tasks), counts.tasks.takeIf { it > 0 }?.let { stringResource(R.string.ui_nav_tasks_open, it) }) { onGo("tasks") }
             Item(Icons.Rounded.Psychology, stringResource(R.string.ui_nav_memory), counts.memories.takeIf { it > 0 }?.toString()) { onGo("memory") }
             Item(Icons.Rounded.Schedule, stringResource(R.string.ui_nav_routines), counts.routines.takeIf { it > 0 }?.let { stringResource(R.string.ui_nav_routines_on, it) }) { onGo("routines") }

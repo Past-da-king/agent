@@ -92,6 +92,9 @@
     <string name="chat_working">Working</string>
     <string name="chat_attach_photo">Photo</string>
     <string name="chat_attach_photo_sub">From your gallery</string>
+    <string name="chat_attach_camera_sub">Use your camera</string>
+    <string name="chat_paste_image">Paste image</string>
+    <string name="chat_attach_image_failed">Couldn’t attach the image</string>
     <string name="chat_attach_document">Document</string>
     <string name="chat_attach_document_sub">PDF, Word, text, CSV, scans</string>
     <string name="chat_remove">Remove</string>

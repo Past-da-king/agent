@@ -77,7 +77,7 @@ class MainActivity : ComponentActivity() {
         com.past9.phoneaos.miniapps.MiniAppsHub.start(g.scope)
         setContent {
             val st by g.settings.state.collectAsStateWithLifecycle()
-            AppTheme(accent = st.accent, mascot = st.mascot) {
+            AppTheme(accent = st.accent, mascot = st.mascot, dynamicColor = st.dynamicColor) {
                 androidx.compose.runtime.CompositionLocalProvider(com.past9.phoneaos.ui.screens.LocalStopHelper provides { id: Long -> g.runtime.stopHelper(id); Unit },
                     com.past9.phoneaos.ui.screens.LocalDismissHelper provides { id: Long -> g.runtime.dismissHelper(id) },
                     com.past9.phoneaos.ui.screens.LocalCards provides App.graph(this).cards.cards.collectAsStateWithLifecycle().value) {
@@ -320,9 +320,23 @@ class MainActivity : ComponentActivity() {
         // Linked: no model pill and no machine name in the chat; the computer picks its own model.
         val modelLabel = if (remote != null) ""
             else if (onSub) prettyModel(settings.subModel) else settings.model.substringAfterLast('/')
+        fun importPhotos(box: com.past9.phoneaos.ui.ComposerBox, uris: List<Uri>, permission: android.os.Bundle? = null) {
+            scope.launch {
+                try {
+                    for (uri in uris) {
+                        val path = importImage(uri)
+                        if (path != null) box.addPhoto(path)
+                        else com.past9.phoneaos.ui.AppNotice.say(getString(R.string.chat_attach_image_failed))
+                    }
+                } finally {
+                    // Compose keeps the IME's temporary URI permission in the extras bundle.
+                    java.lang.ref.Reference.reachabilityFence(permission)
+                }
+            }
+        }
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(4)) { uris ->
             val box = boxFor ?: mainBox
-            scope.launch { uris.forEach { u -> importImage(u)?.let { box.attachments += it } } }
+            importPhotos(box, uris)
         }
         var conn by remember { mutableStateOf(ConnectionsState(hasKey = settings.composioEnabled)) }
         // Linked to a computer: an app being added, waiting for which of the computer's profiles it goes into.
@@ -463,6 +477,8 @@ class MainActivity : ComponentActivity() {
         }
         val composerTools = remember {
             object : com.past9.phoneaos.ui.ComposerTools {
+                override fun pasteImages(box: com.past9.phoneaos.ui.ComposerBox, uris: List<Uri>, permission: android.os.Bundle?) =
+                    importPhotos(box, uris, permission)
                 override fun pickPhotos(box: com.past9.phoneaos.ui.ComposerBox) { boxFor = box; picker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
                 override fun pickDocs(box: com.past9.phoneaos.ui.ComposerBox) { boxFor = box; docPicker.launch(arrayOf("*/*")) }
                 override fun camera(box: com.past9.phoneaos.ui.ComposerBox, origin: androidx.compose.ui.geometry.Rect) { boxFor = box; cameraOrigin = origin }
@@ -535,9 +551,27 @@ class MainActivity : ComponentActivity() {
         var openCard by remember { mutableStateOf<String?>(null) }
         val needStore = remember { NeedStore.of(applicationContext) }
         var refreshingCard by remember { mutableStateOf<String?>(null) }
+        val linkNow by com.past9.phoneaos.remote.RemoteHub.link.collectAsStateWithLifecycle()
         val home = HomeState(settings.agentName, settings.userName, status, items, goals, tasks, routines,
             notifRows.count { it.postedAt > System.currentTimeMillis() - 86_400_000L }, settings.notifApps.size, browserLive, cards = cards.filter { it.pinned }, miniApps = miniApps,
-            people = everyPerson)
+            people = everyPerson,
+            nodeName = linkNow?.takeIf { it.on }?.nodeName.orEmpty(),
+            nodeOnline = alive)
+        fun dismissApprovalCards(ids: List<Long>) {
+            if (ids.isEmpty()) return
+            val linked = remote
+            if (linked != null) {
+                linked.dismissCards(ids)
+            } else {
+                val nowMs = System.currentTimeMillis()
+                scope.launch {
+                    for (id in ids) {
+                        val cur = g.db.chat().get(id) ?: continue
+                        g.db.chat().update(cur.copy(meta = com.past9.phoneaos.ui.screens.CardLifecycle.markDismissed(cur.meta, nowMs)))
+                    }
+                }
+            }
+        }
         val barRoutes = setOf("home", "tasks", "memory", "routines", "connections")
         // The floating bar sits above the system navigation inset. Pages built on SubScreen already get that inset from
         // their scaffold; Home draws to the screen edge, so it adds the inset itself (3-button navigation is 48dp).
@@ -575,7 +609,27 @@ class MainActivity : ComponentActivity() {
                                 is NeedTarget.Gone -> Unit
                             } },
                             needs = needStore,
+                            onApprovals = { nav.navigate("approvals") { launchSingleTop = true } },
+                            onDevices = { nav.navigate("linked") { launchSingleTop = true } },
+                            onDismissCard = { id -> dismissApprovalCards(listOf(id)) },
+                            onProjectChat = { chat, name -> openFromCard = chat to name },
                         ), bottomPadding = barPad + 24.dp + navInset)
+                    }
+                }
+                composable("approvals") {
+                    androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surface) {
+                        ApprovalsScreen(
+                            items = items,
+                            tasks = tasks,
+                            agentName = settings.agentName,
+                            actions = ApprovalsActions(
+                                onBack = { nav.popBackStack() },
+                                onAnswer = { id, o -> g.runtime.answer(id, o) },
+                                onDismissCards = { ids -> dismissApprovalCards(ids) },
+                                onOpenChatAt = { id -> ChatFocus.id.value = id; nav.navigate("chat") { launchSingleTop = true } },
+                                onOpenTask = { id -> TaskFocus.target = NeedTarget.Task(id, agentTab = true); go("tasks") },
+                            ),
+                        )
                     }
                 }
                 composable("profile") {
@@ -637,7 +691,7 @@ class MainActivity : ComponentActivity() {
                                 g.runtime.send(it + docText, attachments.toList() + docs.values.flatMap { d -> d.second }.take(12), docPaths.values.toList(), voiceReply = true)
                                 attachments.clear(); docs.clear() }, onStop = { g.runtime.stop() },
                             onAttachDoc = { composerTools.pickDocs(mainBox) }, onCamera = { composerTools.camera(mainBox, it) }, onRemoveDoc = { docs.remove(it); docPaths.remove(it) },
-                            onAttach = { composerTools.pickPhotos(mainBox) },
+                            onAttach = { composerTools.pickPhotos(mainBox) }, onPasteImages = mainActs.onPasteImages,
                             onRemoveAttachment = { attachments.remove(it) }, onModel = { openModels() }, onCall = { startCall() }, callReady = settings.let { g.call.unavailableReason(remote != null) == null },onStopSpeaking = if (speakingNow) ({ g.stopSpeaking() }) else null,
                             onAnswer = { id, o -> g.runtime.answer(id, o) },
                             onReport = { path -> nav.navigate("report?path=" + Uri.encode(path)) },
@@ -980,7 +1034,7 @@ class MainActivity : ComponentActivity() {
                 composable("style") {
                     com.past9.phoneaos.ui.SubScreen(androidx.compose.ui.res.stringResource(R.string.main_style_title), androidx.compose.ui.res.stringResource(R.string.main_style_sub), { nav.popBackStack() }) { pad ->
                         androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 48.dp)) {
-                            StylePicker(settings.userName, settings.agentName, settings.accent, settings.mascot, g.settings::setAccent, g.settings::setMascot)
+                            StylePicker(settings.userName, settings.agentName, settings.accent, settings.mascot, g.settings::setAccent, g.settings::setMascot, settings.dynamicColor, g.settings::setDynamicColor)
                         }
                     }
                 }
@@ -1169,7 +1223,8 @@ class MainActivity : ComponentActivity() {
                 val w = info.size.width; val h = info.size.height; val scale = minOf(1f, 1568f / maxOf(w, h))
                 d.setTargetSize((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1)); d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
             }
-            val f = java.io.File(filesDir, "uploads/${System.currentTimeMillis()}.jpg").apply { parentFile?.mkdirs() }
+            val folder = java.io.File(filesDir, "uploads").apply { mkdirs() }
+            val f = java.io.File.createTempFile("photo-", ".jpg", folder)
             f.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, it) }
             f.path
         }.getOrNull()

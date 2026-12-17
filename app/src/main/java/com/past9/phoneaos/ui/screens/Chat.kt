@@ -38,6 +38,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import com.past9.phoneaos.ui.composerImagePaste
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
@@ -126,11 +133,12 @@ data class ChatActions(
     /** Send and Delete on the recording bar of a voice message (voice/VoiceMessage.kt). */
     val composerVoiceSend: (() -> Unit)? = null,
     val composerVoiceDelete: () -> Unit = {},
+    val onPasteImages: ((List<android.net.Uri>, android.os.Bundle?) -> Unit)? = null,
 ) {
     /** The message box's part: the same [com.past9.phoneaos.ui.ComposerActions] every chat's box takes. */
     fun composer() = com.past9.phoneaos.ui.ComposerActions(onSend = composerSend ?: onSend, onSendVoice = composerVoice ?: onSendVoice, onStop = onStop, onAttach = onAttach, onAttachDoc = onAttachDoc,
         onCamera = onCamera, onMic = onMic, onRemoveAttachment = onRemoveAttachment, onRemoveDoc = onRemoveDoc, onRecordings = onRecordings,
-        onVoiceSend = composerVoiceSend, onVoiceDelete = composerVoiceDelete)
+        onVoiceSend = composerVoiceSend, onVoiceDelete = composerVoiceDelete, onPasteImages = onPasteImages)
 }
 
 /**
@@ -1543,11 +1551,13 @@ fun MessageComposer(draft: String, onDraft: (String) -> Unit, working: Boolean, 
                     listening: Boolean = false, placeholder: String? = null, inset: Boolean = true, dictationOwner: Any? = null, sending: Boolean = false, waiting: Boolean = false,
                     failed: String? = null, onRetry: (() -> Unit)? = null) {
     var attachMenu by remember { mutableStateOf(false) }
+    var attachBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     if (attachMenu) com.past9.phoneaos.ui.ChoiceSheet(Icons.Rounded.AttachFile, stringResource(R.string.chat_attach_title), stringResource(R.string.chat_attach_sub), listOfNotNull(
         com.past9.phoneaos.ui.SheetChoice("photo", stringResource(R.string.chat_attach_photo), stringResource(R.string.chat_attach_photo_sub), Icons.Rounded.Image),
+        com.past9.phoneaos.ui.SheetChoice("camera", stringResource(R.string.chat_take_photo), stringResource(R.string.chat_attach_camera_sub), Icons.Rounded.PhotoCamera),
         com.past9.phoneaos.ui.SheetChoice("doc", stringResource(R.string.chat_attach_document), stringResource(R.string.chat_attach_document_sub), Icons.Rounded.Description),
         actions.onRecordings?.let { com.past9.phoneaos.ui.SheetChoice("rec", stringResource(R.string.chat_recordings), stringResource(R.string.chat_recordings_sub), Icons.Rounded.Mic) }),
-        onPick = { c -> attachMenu = false; when (c.id) { "photo" -> actions.onAttach(); "doc" -> actions.onAttachDoc(); else -> actions.onRecordings?.invoke() } }, onDismiss = { attachMenu = false })
+        onPick = { c -> attachMenu = false; when (c.id) { "photo" -> actions.onAttach(); "camera" -> actions.onCamera(attachBounds); "doc" -> actions.onAttachDoc(); else -> actions.onRecordings?.invoke() } }, onDismiss = { attachMenu = false })
     // The box keeps its caret here, so the '@' word at the caret can be found and replaced (an outside change to the
     // draft, a dictation or a send, puts the caret at the end).
     // '@' offers the computer's projects (remote/Mentions.kt); only while linked to a computer, which routes the message.
@@ -1560,22 +1570,32 @@ fun MessageComposer(draft: String, onDraft: (String) -> Unit, working: Boolean, 
     val words = chip?.second ?: draft
     val lead = if (chip != null) CHIP_MARK else ""
     val fieldText = lead + words
-    var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(fieldText, androidx.compose.ui.text.TextRange(fieldText.length))) }
-    val shown = if (field.text == fieldText) field else androidx.compose.ui.text.input.TextFieldValue(fieldText, androidx.compose.ui.text.TextRange(fieldText.length))
-    val caretInWords = (shown.selection.start - lead.length).coerceIn(0, words.length)
+    val field = remember { TextFieldState(fieldText, TextRange(fieldText.length)) }
+    val syncedText = remember { mutableStateOf(fieldText) }
+    fun setField(value: TextFieldValue) {
+        syncedText.value = value.text
+        if (field.text.toString() == value.text && field.selection == value.selection) return
+        field.edit {
+            if (asCharSequence().toString() != value.text) replace(0, length, value.text)
+            selection = value.selection
+        }
+    }
+    LaunchedEffect(fieldText) {
+        if (syncedText.value != fieldText) setField(TextFieldValue(fieldText, TextRange(fieldText.length)))
+    }
+    val caretInWords = (field.selection.start - lead.length).coerceIn(0, words.length)
     val typing = if (session == null) null else M.atCaret(words, caretInWords)
     var dismissedAt by remember { mutableIntStateOf(-1) }
     LaunchedEffect(typing != null, session) { if (typing != null) session?.refreshMentions() }
     val picks = if (typing == null || typing.first == dismissedAt || M.done(typing.second, known)) emptyList() else M.rank(typing.second, known)
     if (picks.isNotEmpty()) androidx.activity.compose.BackHandler { dismissedAt = typing?.first ?: -1 }
     val setChip: (com.past9.phoneaos.remote.Mentions.Chip) -> Unit = { c ->
-        field = androidx.compose.ui.text.input.TextFieldValue(CHIP_MARK + c.rest, androidx.compose.ui.text.TextRange(1 + c.caret))
+        setField(TextFieldValue(CHIP_MARK + c.rest, TextRange(1 + c.caret)))
         onDraft(M.withChip(c.project, c.rest))
     }
     val onField: (androidx.compose.ui.text.input.TextFieldValue) -> Unit = { v ->
         if (chip != null && !v.text.contains(CHIP_MARK)) {
             // Backspace right after the chip: the whole chip goes in one press, the words stay.
-            field = androidx.compose.ui.text.input.TextFieldValue(v.text, androidx.compose.ui.text.TextRange(v.selection.start.coerceIn(0, v.text.length)))
             onDraft(v.text)
             android.util.Log.i("Mentions", "chip removed")
         } else {
@@ -1587,12 +1607,24 @@ fun MessageComposer(draft: String, onDraft: (String) -> Unit, working: Boolean, 
                 android.util.Log.i("Mentions", "chip from typing: ${made.project.name}")
             } else {
                 // Nothing goes in front of the mark: the caret stays after it.
-                field = if (chip != null) afterMark(v) else v
+                if (chip != null) setField(afterMark(v))
                 val next = if (chip != null) M.withChip(chip.first, raw) else raw
-                if (next != draft) onDraft(next)
+                onDraft(next)
             }
             if (dismissedAt >= 0 && M.atCaret(raw, at)?.first != dismissedAt) dismissedAt = -1
         }
+    }
+    val currentOnField by rememberUpdatedState(onField)
+    LaunchedEffect(field) {
+        snapshotFlow { TextFieldValue(field.text.toString(), field.selection, field.composition) }
+            .collect { value ->
+                if (value.text != syncedText.value) {
+                    syncedText.value = value.text
+                    currentOnField(value)
+                } else if (value.text.startsWith(CHIP_MARK)) {
+                    setField(afterMark(value))
+                }
+            }
     }
     // inset: the box sits at the bottom of a screen (system bars and keyboard); false inside a card.
     Surface(color = if (inset) MaterialTheme.colorScheme.surface else androidx.compose.ui.graphics.Color.Transparent) {
@@ -1627,20 +1659,21 @@ fun MessageComposer(draft: String, onDraft: (String) -> Unit, working: Boolean, 
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.Bottom) {
             Surface(shape = RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.lg), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, end = 4.dp)) {
-                    IconButton(onClick = { attachMenu = true }) { Icon(Icons.Rounded.AttachFile, stringResource(R.string.chat_attach), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    IconButton(onClick = { attachMenu = true }, modifier = Modifier.onGloballyPositioned { attachBounds = it.boundsInRoot() }) { Icon(Icons.Rounded.AttachFile, stringResource(R.string.chat_attach), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                     var camBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
                     IconButton(onClick = { actions.onCamera(camBounds) }, modifier = Modifier.onGloballyPositioned { camBounds = it.boundsInRoot() }) { Icon(Icons.Rounded.PhotoCamera, stringResource(R.string.chat_take_photo), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                     // The chip sits on its own line above the words, so the words keep the full width of the box.
                     Column(Modifier.weight(1f).padding(vertical = if (chip != null) 8.dp else 16.dp)) {
                         if (chip != null) {
-                            MentionChip(chip.first) { onDraft(words); field = androidx.compose.ui.text.input.TextFieldValue(words, androidx.compose.ui.text.TextRange(words.length)) }
+                            MentionChip(chip.first) { onDraft(words); setField(TextFieldValue(words, TextRange(words.length))) }
                             Spacer(Modifier.height(6.dp))
                         }
                         Box(Modifier.fillMaxWidth()) {
                             if (draft.isEmpty()) Text(placeholder ?: if (session != null) stringResource(R.string.chat_ask_or_mention) else stringResource(R.string.chat_ask_for_anything), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             // While the mic is on, what is in the box is only the live caption: faint and slanted until the whole take replaces it.
-                            BasicTextField(shown, onField, textStyle = MaterialTheme.typography.bodyLarge.copy(color = if (listening) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface, fontStyle = if (listening) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal),
-                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), maxLines = 6, modifier = Modifier.fillMaxWidth())
+                            BasicTextField(field, textStyle = MaterialTheme.typography.bodyLarge.copy(color = if (listening) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface, fontStyle = if (listening) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
+                                modifier = Modifier.fillMaxWidth().composerImagePaste(actions.onPasteImages))
                         }
                     }
                     IconButton(onClick = actions.onMic) { Icon(if (listening) Icons.Rounded.Stop else Icons.Rounded.Mic, if (listening) stringResource(R.string.chat_stop_listening) else stringResource(R.string.chat_speak), tint = if (listening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) }

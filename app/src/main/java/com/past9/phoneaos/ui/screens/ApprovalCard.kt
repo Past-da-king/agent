@@ -33,6 +33,64 @@ import com.past9.phoneaos.ui.theme.LocalExtra
 import org.json.JSONObject
 
 /**
+ * Shared card lifecycle rules matching desktop shared/card-state.ts (`isLiveCard` / `needsHim`), plus the 48-hour
+ * archive threshold for non-pending cards and stale-pending detection.
+ */
+object CardLifecycle {
+    const val ARCHIVE_AGE_MS = 48L * 3_600_000L
+
+    fun meta(item: ChatItem): JSONObject = runCatching { JSONObject(item.meta) }.getOrDefault(JSONObject())
+
+    fun isCard(item: ChatItem): Boolean = item.kind == "question" || item.kind == "approval"
+
+    fun isClosed(m: JSONObject): Boolean = m.optLong("closedAt") > 0L || m.optString("closedReason").isNotBlank()
+
+    fun isDismissed(m: JSONObject): Boolean = m.optLong("dismissedAt") > 0L || m.optBoolean("dismissed")
+
+    /** Handed to the main agent to answer silently and not escalated back to the user. */
+    fun isRoutedPending(m: JSONObject): Boolean = m.optLong("routedAt") > 0L && m.optLong("escalatedAt") == 0L
+
+    fun isAnswered(m: JSONObject): Boolean = m.optString("answer").isNotBlank() || m.optString("decision").isNotBlank()
+
+    /** True only when the card is genuinely live and waiting for the person right now. */
+    fun isLivePending(item: ChatItem): Boolean {
+        if (!isCard(item)) return false
+        val m = meta(item)
+        return !isAnswered(m) && !isClosed(m) && !isDismissed(m) && !isRoutedPending(m)
+    }
+
+    /** Timestamp when a non-pending card was decided, closed, or dismissed (falls back to createdAt). */
+    fun resolvedAt(item: ChatItem, m: JSONObject = meta(item)): Long =
+        listOf(m.optLong("decisionAt"), m.optLong("answerAt"), m.optLong("closedAt"), m.optLong("dismissedAt"), item.createdAt)
+            .firstOrNull { it > 0L } ?: 0L
+
+    /** Non-pending cards older than 48h are auto-archived out of active lists. */
+    fun isArchivedDone(item: ChatItem, now: Long): Boolean {
+        if (!isCard(item) || isLivePending(item)) return false
+        val m = meta(item)
+        if (isDismissed(m)) return true
+        val at = resolvedAt(item, m)
+        return at > 0L && (now - at) > ARCHIVE_AGE_MS
+    }
+
+    /** Live pending cards older than 48h are considered stale and eligible for "Dismiss stale" (never auto-approved). */
+    fun isStalePending(item: ChatItem, now: Long): Boolean =
+        isLivePending(item) && item.createdAt > 0L && (now - item.createdAt) > ARCHIVE_AGE_MS
+
+    /** Mark a card's meta as dismissed locally without EVER approving it. */
+    fun markDismissed(rawMeta: String, now: Long): String {
+        val m = runCatching { JSONObject(rawMeta) }.getOrDefault(JSONObject())
+        m.put("dismissedAt", now)
+        if (!isAnswered(m) && !isClosed(m)) {
+            m.put("closedAt", now)
+            m.put("closedReason", "dismissed")
+            m.put("closedWhy", "Dismissed by user")
+        }
+        return m.toString()
+    }
+}
+
+/**
  * An approval as a person reads it: what will happen ([summary]), on what ([target]), the whole content ([details],
  * never trimmed), who asked, and what was decided. One shape for both paths: the computer's approval rows
  * (meta summary and details, decided through chat.decide) and the phone's own agent ("APPROVAL|what|details").
@@ -52,11 +110,25 @@ data class Approval(
     val note: String = "",
     val request: String = "",
     val recommendation: String = "",
+    val closedReason: String = "",
+    val closedWhy: String = "",
+    val closedAt: Long = 0L,
+    val dismissedAt: Long = 0L,
+    val createdAt: Long = 0L,
+    val resolvedAt: Long = 0L,
 ) {
-    val pending get() = answer.isEmpty()
+    val closed get() = closedAt > 0L || closedReason.isNotBlank()
+    val dismissed get() = dismissedAt > 0L
+    val pending get() = answer.isEmpty() && !closed && !dismissed
     val approved get() = answer == "Approve"
     val isCommand get() = details.startsWith("$ ")
-    val decided get() = when { approved -> "Approved"; answer == "Decline" -> "Declined"; else -> "Answered" }
+    val decided get() = when {
+        approved -> "Approved"
+        answer == "Decline" -> "Declined"
+        dismissed || closedReason == "dismissed" -> "Dismissed"
+        closed -> "Closed"
+        else -> "Answered"
+    }
 
     companion object {
         const val FAILED = "That did not go through. Try again."
@@ -91,7 +163,18 @@ data class Approval(
                 val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(at))
                 "You asked for this at $time: \"${source.optString("text")}\""
             } else ""
-            return Approval(item.id, summary, details, target, askedBy, why, m.optString("answer"), m.optBoolean(FAILED_KEY), m.optString(NOTE_KEY), request, m.optString("escalatedWhy"))
+            val closedReason = m.optString("closedReason")
+            val closedWhy = m.optString("closedWhy")
+            val closedAt = m.optLong("closedAt")
+            val dismissedAt = m.optLong("dismissedAt")
+            val resolvedAt = CardLifecycle.resolvedAt(item, m)
+            return Approval(
+                id = item.id, summary = summary, details = details, target = target, askedBy = askedBy, why = why,
+                answer = m.optString("answer"), failed = m.optBoolean(FAILED_KEY), note = m.optString(NOTE_KEY).ifBlank { closedWhy },
+                request = request, recommendation = m.optString("escalatedWhy"),
+                closedReason = closedReason, closedWhy = closedWhy, closedAt = closedAt, dismissedAt = dismissedAt,
+                createdAt = item.createdAt, resolvedAt = resolvedAt,
+            )
         }
     }
 }
@@ -202,7 +285,13 @@ fun ApprovalSheet(a: Approval, onDecide: (String) -> Unit, onDismiss: () -> Unit
                 } else Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (a.approved) Icons.Rounded.Check else Icons.Rounded.Close, null, Modifier.size(20.dp), tint = if (a.approved) LocalExtra.current.success else cs.onSurfaceVariant)
                     Spacer(Modifier.width(8.dp))
-                    Text(when { a.approved -> stringResource(R.string.chat_you_approved); a.answer == "Decline" -> stringResource(R.string.chat_you_declined); else -> stringResource(R.string.chat_you_answered_x, a.answer) },
+                    Text(when {
+                        a.approved -> stringResource(R.string.chat_you_approved)
+                        a.answer == "Decline" -> stringResource(R.string.chat_you_declined)
+                        a.dismissed || a.closedReason == "dismissed" -> "Dismissed without approving"
+                        a.closed -> a.closedWhy.ifBlank { "Closed" }
+                        else -> stringResource(R.string.chat_you_answered_x, a.answer)
+                    },
                         style = MaterialTheme.typography.titleMedium, color = if (a.approved) LocalExtra.current.success else cs.onSurfaceVariant)
                 }
             }
@@ -212,7 +301,13 @@ fun ApprovalSheet(a: Approval, onDecide: (String) -> Unit, onDismiss: () -> Unit
 
 /** [Approval.decided] in the phone's language; the English stays in the model for its tests. */
 @Composable
-private fun decidedLabel(a: Approval) = when { a.approved -> stringResource(R.string.chat_approved); a.answer == "Decline" -> stringResource(R.string.chat_declined); else -> stringResource(R.string.chat_answered) }
+private fun decidedLabel(a: Approval) = when {
+    a.approved -> stringResource(R.string.chat_approved)
+    a.answer == "Decline" -> stringResource(R.string.chat_declined)
+    a.dismissed || a.closedReason == "dismissed" -> "Dismissed"
+    a.closed -> "Closed"
+    else -> stringResource(R.string.chat_answered)
+}
 
 /** The stock words [Approval.of] fills in, in the phone's language; names from the row are shown as they are. */
 @Composable

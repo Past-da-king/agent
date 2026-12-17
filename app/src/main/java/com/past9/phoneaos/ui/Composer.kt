@@ -127,6 +127,7 @@ data class ComposerActions(
     val onVoiceSend: (() -> Unit)? = null,
     /** Delete on the recording bar: the recording stops and is thrown away. */
     val onVoiceDelete: () -> Unit = {},
+    val onPasteImages: ((List<android.net.Uri>, android.os.Bundle?) -> Unit)? = null,
 )
 
 /**
@@ -134,6 +135,7 @@ data class ComposerActions(
  * them its own [ComposerBox] and the result lands in that box. Provided once by MainActivity.
  */
 interface ComposerTools {
+    fun pasteImages(box: ComposerBox, uris: List<android.net.Uri>, permission: android.os.Bundle?) {}
     fun pickPhotos(box: ComposerBox)
     fun pickDocs(box: ComposerBox)
     /** The in-place camera grows out of [origin]; its shot lands in [box] as a photo to send, and nothing is sent. */
@@ -244,6 +246,7 @@ fun composerActionsFor(box: ComposerBox, tools: ComposerTools?, working: Boolean
     return ComposerActions(
         onSend = { go(it, send) }, onSendVoice = sendVoice?.let { v -> { w: String -> go(w, v) } }, onStop = stop,
         onAttach = { tools?.pickPhotos(box) }, onAttachDoc = { tools?.pickDocs(box) },
+        onPasteImages = tools?.let { t -> { uris, permission -> t.pasteImages(box, uris, permission) } },
         // The shot lands in this box as a photo to send. Nothing goes out until he presses Send.
         onCamera = { r -> tools?.camera(box, r) },
         onMic = { tools?.mic(box) },

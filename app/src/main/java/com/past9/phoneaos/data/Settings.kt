@@ -92,6 +92,8 @@ data class AgentSettings(
      * the desktop's, so the same switch means the same thing on both.
      */
     val showBackgroundMessages: Boolean = false,
+    /** Material You: blend Android 12+ wallpaper tonal surfaces with the user's chosen accent. */
+    val dynamicColor: Boolean = true,
 ) {
     val ready: Boolean get() = when (mode) {
         PowerMode.API_KEY -> hasKey
@@ -151,6 +153,7 @@ class SettingsStore(context: Context) {
             helperRoster = HelperModel.listFrom(prefs.getString(rosterKey(), null)),
             routes = ModelRoute.entries.mapNotNull { r -> RouteChoice.fromJson(prefs.getString("x_route_${r.name}", null))?.let { r to it } }.toMap(),
             showBackgroundMessages = prefs.getBoolean(com.past9.phoneaos.remote.Background.SETTING, false),
+            dynamicColor = prefs.getBoolean("dynamicColor", true),
         )
     }
 
@@ -205,6 +208,7 @@ class SettingsStore(context: Context) {
     fun setSubKind(k: SubKind) = edit { putString("subKind", k.name) }
     fun setAccent(a: String) = edit { putString("accent", a) }
     fun setMascot(m: String) = edit { putString("mascot", m) }
+    fun setDynamicColor(on: Boolean) = edit { putBoolean("dynamicColor", on) }
     fun setModel(model: String) = edit { putString("model", model.trim()) }
     fun setHelperModel(model: String) = edit { putString("helperModel", model.trim()) }
     fun setUserName(name: String) = edit { putString("userName", name.trim()) }
