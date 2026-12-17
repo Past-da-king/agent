@@ -217,8 +217,9 @@ struct BrandIcon: View {
 
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let letter = String((clean.first ?? "A")).uppercased()
-        let hash = abs(key.hashValue)
+        // hashValue is seeded per launch; a fixed fold keeps each name's colour the same every time.
+        let hash = key.unicodeScalars.reduce(UInt32(5381)) { ($0 &* 33) &+ $1.value }
         let palette: [Color] = [.blue, .indigo, .teal, .green, .orange, .pink, .purple]
-        return Spec(background: palette[hash % palette.count], foreground: .white, symbol: nil, monogram: letter)
+        return Spec(background: palette[Int(hash % UInt32(palette.count))], foreground: .white, symbol: nil, monogram: letter)
     }
 }
