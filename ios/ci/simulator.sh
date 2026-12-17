@@ -86,6 +86,15 @@ for theme in light dark; do
     xcrun simctl io "$simulator" screenshot "artifacts/$capture"
     test -s "artifacts/$capture"
   done
+  for auth in list empty add scan manual manage settings locked; do
+    args=(--ui-fixture --area-authenticator)
+    [[ "$auth" == list ]] || args+=("--preview-auth-$auth")
+    xcrun simctl launch --terminate-running-process "$simulator" com.past9.agent.ios "${args[@]}"
+    sleep 4
+    capture="build13-iPhone${PHONE:-15}-$theme-authenticator-$auth.png"
+    xcrun simctl io "$simulator" screenshot "artifacts/$capture"
+    test -s "artifacts/$capture"
+  done
   for area in home chats task connections more approvals helpers project goal memory people devices profiles accounts learned trigger workers wakes live miniapp files recordings settings search profile voice notifications automation models history browser connect vault authenticator; do
     xcrun simctl launch --terminate-running-process "$simulator" com.past9.agent.ios --ui-fixture --preview-review "--area-$area"
     sleep 3
