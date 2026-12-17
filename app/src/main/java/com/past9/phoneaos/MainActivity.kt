@@ -598,6 +598,7 @@ class MainActivity : ComponentActivity() {
                             onAnswer = { id, o -> g.runtime.answer(id, o) },
                             onToggleTask = { t -> ops.updateTask(t.copy(status = if (t.status == "done") "todo" else "done", updatedAt = System.currentTimeMillis())) },
                             onTasks = { go("tasks") }, onGoal = { nav.navigate("profile") }, onRoutines = { go("routines") },
+                            onAuthenticator = { nav.navigate("authenticator") { launchSingleTop = true } },
                             onSettings = { nav.navigate("settings") }, onCall = { startCall() }, onBrowser = { nav.navigate("browser") }, onNotifications = { nav.navigate("notifications") },
                             onCard = { openCard = it.id },
                             onPeople = { nav.navigate("people") { launchSingleTop = true } }, onPerson = { p -> nav.navigate("person/${p.id}") { launchSingleTop = true } },
@@ -932,6 +933,9 @@ class MainActivity : ComponentActivity() {
                         onRefresh = { refreshConnections() }, onOpenUrl = ::open,
                         onAllowNotifications = { if (com.past9.phoneaos.system.Background.canAskNotifications(this@MainActivity)) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS) else com.past9.phoneaos.system.Background.openNotificationSettings(this@MainActivity) },
                     ))
+                }
+                composable("authenticator") {
+                    com.past9.phoneaos.ui.AuthenticatorScreen(remote) { nav.popBackStack() }
                 }
                 composable("settings") {
                     var info by remember { mutableStateOf(sub.info()) }
