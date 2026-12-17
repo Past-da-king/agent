@@ -36,26 +36,39 @@ public struct AssistOutcome: Equatable, Sendable {
 /// Cleans Hina's chat replies for the compact iOS overlay snippet and spoken Siri/Shortcuts dialog.
 public enum AssistReplyFormatter {
     public static func cleanText(_ raw: String) -> String {
-        var text = raw.replacingOccurrences(of: "\r\n", with: "\n")
-        // Strip openui-lang blocks cleanly.
-        let blocks = MarkdownParser.parse(text)
+        let blocks = MarkdownBlocks.parse(raw)
         var parts: [String] = []
         for block in blocks {
             switch block {
-            case .openUI:
-                continue
-            case .code(_, let body):
-                let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+            case .heading(_, let heading):
+                let clean = stripMarkdownFormatting(heading)
+                if !clean.isEmpty { parts.append(clean) }
+            case .paragraph(let body):
+                let clean = stripMarkdownFormatting(body)
+                if !clean.isEmpty { parts.append(clean) }
+            case .codeBlock(let language, let code):
+                if language.lowercased() == "openui-lang" { continue }
+                let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty { parts.append(trimmed) }
-            case .markdown(let md):
-                let stripped = stripMarkdownFormatting(md)
-                if !stripped.isEmpty { parts.append(stripped) }
+            case .bulletList(let items):
+                let joined = items.map { stripMarkdownFormatting($0) }.filter { !$0.isEmpty }.joined(separator: "; ")
+                if !joined.isEmpty { parts.append(joined) }
+            case .numberedList(let items):
+                let joined = items.map { stripMarkdownFormatting($0.text) }.filter { !$0.isEmpty }.joined(separator: "; ")
+                if !joined.isEmpty { parts.append(joined) }
+            case .quote(let body):
+                let clean = stripMarkdownFormatting(body)
+                if !clean.isEmpty { parts.append(clean) }
+            case .table(let table):
+                let header = table.headers.joined(separator: ", ")
+                if !header.isEmpty { parts.append(header) }
+            case .divider:
+                continue
             }
         }
-        text = parts.joined(separator: "\n")
+        return parts.joined(separator: "\n")
             .replacingOccurrences(of: #"\n{3,}"#, with: "\n\n", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        return text
     }
 
     public static func format(
