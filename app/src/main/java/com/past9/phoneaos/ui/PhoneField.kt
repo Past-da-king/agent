@@ -38,7 +38,13 @@ internal suspend fun Context.signField(payload: String, label: String, action: S
     val result = suspendCancellableCoroutine<String?> { cont ->
         val signal = CancellationSignal()
         cont.invokeOnCancellation { signal.cancel() }
-        val prompt = BiometricPrompt.Builder(this).setTitle(if (action == "copy") "Copy from Vault" else "Show from Vault")
+        val prompt = BiometricPrompt.Builder(this).setTitle(when {
+                action == "copy" -> "Copy from Vault"
+                action == "authenticator-remove" -> "Remove authenticator account"
+                action == "authenticator-rename" -> "Rename authenticator account"
+                action.startsWith("authenticator") -> "Unlock Authenticator"
+                else -> "Show from Vault"
+            })
             .setSubtitle(label)
             .apply { if (Build.VERSION.SDK_INT >= 30) setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG) }
             .setNegativeButton("Cancel", mainExecutor) { _, _ -> if (cont.isActive) cont.resume(null) }.build()
