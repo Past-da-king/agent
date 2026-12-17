@@ -215,7 +215,7 @@ final class NodeClient {
             "readOnly": false,
             "params": ["type": "object", "properties": [String: Any]()]
         ]
-        return [receiveFile] + AgentBrowser.toolManifest
+        return [receiveFile] + AgentBrowser.toolManifest + ScreenShareManager.toolManifest
     }
 
     func attachment(_ path: String, on link: Link) async throws -> Data {

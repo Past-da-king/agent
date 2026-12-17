@@ -4,10 +4,10 @@ project = YAML.load_file('project.yml')
 workflow = YAML.load_file('../.github/workflows/ios.yml')
 targets = project.fetch('targets')
 bundle = 'com.past9.agent.ios'
-{ 'Agent' => bundle, 'AgentWidget' => "#{bundle}.widget", 'AgentShare' => "#{bundle}.share" }.each do |target, id|
+{ 'Agent' => bundle, 'AgentWidget' => "#{bundle}.widget", 'AgentShare' => "#{bundle}.share", 'AgentBroadcast' => "#{bundle}.broadcast" }.each do |target, id|
   abort "Wrong ID for #{target}" unless targets.dig(target, 'settings', 'base', 'PRODUCT_BUNDLE_IDENTIFIER') == id
 end
-%w[Agent AgentShare].each do |target|
+%w[Agent AgentShare AgentBroadcast].each do |target|
   abort "Wrong group for #{target}" unless targets.dig(target, 'entitlements', 'properties', 'com.apple.security.application-groups') == ["group.#{bundle}"]
 end
 events = workflow['on'] || workflow[true]

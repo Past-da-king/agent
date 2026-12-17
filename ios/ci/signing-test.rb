@@ -25,7 +25,7 @@ end
 def build_app(**args)
   profiles = args.fetch(:export_options).fetch(:provisioningProfiles)
   project = Xcodeproj::Project.open(args.fetch(:project))
-  raise 'Missing profiles' unless profiles.keys.sort == @ids.sort && profiles.length == 3
+  raise 'Missing profiles' unless profiles.keys.sort == @ids.sort && profiles.length == 4
   project.targets.each do |target|
     config = target.build_configurations.find { |c| c.name == 'Release' }
     settings = config.build_settings

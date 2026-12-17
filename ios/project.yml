@@ -13,11 +13,12 @@ targets:
   Agent:
     type: application
     platform: iOS
-    sources: [App, Shared]
+    sources: [App, Shared, ControlIntents]
     dependencies:
       - package: AgentProtocol
       - target: AgentWidget
       - target: AgentShare
+      - target: AgentBroadcast
     entitlements:
       path: App/Agent.entitlements
       properties:
@@ -66,12 +67,12 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         SWIFT_VERSION: "5.0"
         MARKETING_VERSION: "0.2.0"
-        CURRENT_PROJECT_VERSION: "10"
+        CURRENT_PROJECT_VERSION: "11"
         TARGETED_DEVICE_FAMILY: "1"
   AgentWidget:
     type: app-extension
     platform: iOS
-    sources: [Widget, Shared]
+    sources: [Widget, Shared, ControlIntents]
     entitlements:
       path: Widget/AgentWidget.entitlements
       properties:
@@ -89,7 +90,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.past9.agent.ios.widget
         SWIFT_VERSION: "5.0"
         MARKETING_VERSION: "0.2.0"
-        CURRENT_PROJECT_VERSION: "10"
+        CURRENT_PROJECT_VERSION: "11"
         TARGETED_DEVICE_FAMILY: "1"
         SKIP_INSTALL: YES
   AgentShare:
@@ -124,7 +125,35 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.past9.agent.ios.share
         SWIFT_VERSION: "5.0"
         MARKETING_VERSION: "0.2.0"
-        CURRENT_PROJECT_VERSION: "10"
+        CURRENT_PROJECT_VERSION: "11"
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
+  AgentBroadcast:
+    type: app-extension
+    platform: iOS
+    sources: [Broadcast]
+    dependencies:
+      - package: AgentProtocol
+    entitlements:
+      path: Broadcast/AgentBroadcast.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.past9.agent.ios]
+    info:
+      path: Broadcast/Info.plist
+      properties:
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleDisplayName: Share screen with Hina
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.broadcast-services-upload
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ScreenBroadcastHandler
+          RPBroadcastProcessMode: RPBroadcastProcessModeSampleBuffer
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.past9.agent.ios.broadcast
+        SWIFT_VERSION: "5.0"
+        MARKETING_VERSION: "0.2.0"
+        CURRENT_PROJECT_VERSION: "11"
         TARGETED_DEVICE_FAMILY: "1"
         SKIP_INSTALL: YES
   AgentUITests:

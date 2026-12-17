@@ -352,6 +352,37 @@ final class AgentUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Copied"].waitForExistence(timeout: 5))
     }
 
+    @MainActor
+    func testBuild11QuickLaunchGuideAndSnippetPreview() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-fixture", "--build6", "--area-automation"]
+        app.launch()
+        XCTAssertTrue(app.navigationBars["Quick launch setup"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["Open iPhone Settings"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["Pick Ask Hina under Shortcuts"].waitForExistence(timeout: 6))
+        screenshot("27-build11-quick-launch")
+
+        let preview = app.buttons["quick-launch-preview-snippet"].firstMatch
+        if !preview.isHittable { app.swipeUp() }
+        XCTAssertTrue(preview.waitForExistence(timeout: 6))
+        preview.tap()
+        XCTAssertTrue(app.staticTexts["assist-snippet-reply"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Reply"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Open in app"].firstMatch.waitForExistence(timeout: 5))
+        screenshot("28-build11-assist-snippet")
+    }
+
+    @MainActor
+    func testBuild11LiveCallFloatAndShareScreen() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-fixture", "--build6", "--preview-home-b6", "--area-home", "--preview-call-b6"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["call-status"].firstMatch.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.buttons["call-float-pip"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.descendants(matching: .any)["share-screen-button"].firstMatch.waitForExistence(timeout: 6))
+        screenshot("29-build11-live-call-float-share")
+    }
+
     private func screenshot(_ name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name

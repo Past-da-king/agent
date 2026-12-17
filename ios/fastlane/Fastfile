@@ -17,7 +17,7 @@ platform :ios do
       key_content: ENV.fetch("ASC_KEY_P8_BASE64"), is_key_content_base64: true, in_house: false
     )
     bundle = "com.past9.agent.ios"
-    identifiers = { "Agent" => bundle, "AgentWidget" => "#{bundle}.widget", "AgentShare" => "#{bundle}.share" }
+    identifiers = { "Agent" => bundle, "AgentWidget" => "#{bundle}.widget", "AgentShare" => "#{bundle}.share", "AgentBroadcast" => "#{bundle}.broadcast" }
     profiles = {}
     project_path = File.join(ENV.fetch("GITHUB_WORKSPACE"), "ios", "Agent.xcodeproj")
     keychain = "agent-#{SecureRandom.hex(8)}"

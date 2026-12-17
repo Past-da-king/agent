@@ -62,3 +62,31 @@ test("Voice processing AEC, Dynamic Island LiveCallActivity, and Talk/Ask Hina i
   assert.match(shortcutsSwift, /"Talk to Hina"/);
   assert.match(shortcutsSwift, /"Ask Hina"/);
 });
+
+test("Build 11 wires compact 1:1 PiP chip, Ask Hina overlay drawer, ReplayKit broadcast, and Control Center widgets", () => {
+  const pipSwift = readFileSync(join(here, "../App/LivePiP.swift"), "utf8");
+  const screenSwift = readFileSync(join(here, "../App/ScreenShare.swift"), "utf8");
+  const broadcastSwift = readFileSync(join(here, "../Broadcast/ScreenBroadcastHandler.swift"), "utf8");
+  const shortcutsSwift = readFileSync(join(here, "../App/Shortcuts.swift"), "utf8");
+  const widgetSwift = readFileSync(join(here, "../Widget/AgentWidget.swift"), "utf8");
+  const guideSwift = readFileSync(join(here, "../App/QuickLaunchGuide.swift"), "utf8");
+  const projectYml = readFileSync(join(here, "../project.yml"), "utf8");
+  const deviceSh = readFileSync(join(here, "../ci/device.sh"), "utf8");
+
+  assert.match(pipSwift, /AVPictureInPictureController/);
+  assert.match(pipSwift, /AVSampleBufferDisplayLayer/);
+  assert.match(pipSwift, /requiresLinearPlayback = true/);
+  assert.match(pipSwift, /canStartPictureInPictureAutomaticallyFromInline/);
+  assert.match(shortcutsSwift, /openAppWhenRun:\s*Bool\s*=\s*false/);
+  assert.match(shortcutsSwift, /ShowsSnippetView/);
+  assert.match(shortcutsSwift, /ProvidesDialog/);
+  assert.match(widgetSwift, /ControlWidget/);
+  assert.match(widgetSwift, /accessoryCircular/);
+  assert.match(broadcastSwift, /RPBroadcastSampleHandler/);
+  assert.match(screenSwift, /screen_look/);
+  assert.match(guideSwift, /Back Tap/);
+  assert.match(projectYml, /com\.past9\.agent\.ios\.broadcast/);
+  assert.match(projectYml, /CURRENT_PROJECT_VERSION:\s*"11"/);
+  assert.match(deviceSh, /check_ext AgentWidget/);
+  assert.match(deviceSh, /check_ext AgentBroadcast/);
+});

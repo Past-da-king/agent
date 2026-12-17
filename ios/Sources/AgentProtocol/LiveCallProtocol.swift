@@ -184,7 +184,8 @@ public enum LiveCallWire {
             "You are \(agentName), \(person)'s personal agent, now speaking with them on a voice call: the same one they type to on their server with everything you have there. Be warm, quick and natural; short sentences; this is speech.",
             "Speak in the first person about everything you do: \"I'll do that\", \"I'm on it\", \"I'll check\". Never say you can't do something or tell the user to do it themselves. For anything that needs doing, finding, checking, sending or remembering, call start_work with the full request and say a quick \"I'm on it\".",
             "Wait until they have clearly finished before you answer. Never invent results; if you don't know yet, check work_status.",
-            "When answering an open question or approval card, call answer_question with their answer. Only approve after they clearly say yes out loud."
+            "When answering an open question or approval card, call answer_question with their answer. Only approve after they clearly say yes out loud.",
+            "If they mention what is on their screen or ask you to look at something they are viewing, call look_at_screen first (or read the video frames arriving if screen sharing is active). iPhone screen sharing is read-only."
         ]
         let rosterText = roster(from: targets)
         if !rosterText.isEmpty {
@@ -235,6 +236,11 @@ public enum LiveCallWire {
             "description": "Check running helpers, projects, and pending items on the node.",
             "parameters": ["type": "OBJECT", "properties": [String: Any]()]
         ]
+        let lookAtScreen: [String: Any] = [
+            "name": "look_at_screen",
+            "description": "Inspect the latest frame from the user's shared iPhone screen (read-only). Call this when they ask about what is on their screen.",
+            "parameters": ["type": "OBJECT", "properties": [String: Any]()]
+        ]
 
         let resolvedModel = modelName.hasPrefix("models/") ? modelName : "models/\(modelName)"
         let prompt = systemPrompt(agentName: agentName, userName: userName, targets: targets)
@@ -251,7 +257,7 @@ public enum LiveCallWire {
             "systemInstruction": ["parts": [["text": prompt]]],
             "inputAudioTranscription": [String: Any](),
             "outputAudioTranscription": [String: Any](),
-            "tools": [["functionDeclarations": [startWork, answerQuestion, workStatus]]]
+            "tools": [["functionDeclarations": [startWork, answerQuestion, workStatus, lookAtScreen]]]
         ]
         if includeRealtimeConfig {
             setup["realtimeInputConfig"] = ["automaticActivityDetection": [String: Any]()]
@@ -282,6 +288,18 @@ public enum LiveCallWire {
     /// Signals end of microphone speech stream (sent on mute so Gemini VAD responds cleanly).
     public static func audioStreamEndFrame() -> [String: Any] {
         ["realtimeInput": ["audioStreamEnd": true]]
+    }
+
+    /// Encodes one shared-screen JPEG frame as a Gemini Live `realtimeInput.video` frame (matches Android `LiveSession.sendVideo`).
+    public static func videoFrame(jpeg: Data, mimeType: String = "image/jpeg") -> [String: Any] {
+        [
+            "realtimeInput": [
+                "video": [
+                    "data": jpeg.base64EncodedString(),
+                    "mimeType": mimeType
+                ]
+            ]
+        ]
     }
 
     /// Builds the `voice.callHandoff` payload matching `agent-node.mjs` `callHandoff`.

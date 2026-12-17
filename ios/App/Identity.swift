@@ -116,6 +116,10 @@ struct AgentSettings: View {
                 if UIApplication.shared.supportsAlternateIcons { choice(.icon, iconTitle) }
             }
             Section {
+                NavigationLink { QuickLaunchGuideView(model: model, screenShare: model.screenShare) } label: {
+                    Label("Quick launch & Screen sharing", systemImage: "hand.tap.fill")
+                }
+                .accessibilityIdentifier("settings-quick-launch")
                 NavigationLink { Hub(area:.devices,chat:.constant(false)) } label: { Label("Linked devices", systemImage: "laptopcomputer.and.iphone") }
                 NavigationLink { Hub(area:.profiles,chat:.constant(false)) } label: { Label("Profiles", systemImage: "person.crop.circle") }
             }

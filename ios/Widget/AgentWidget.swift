@@ -1,5 +1,6 @@
 import WidgetKit
 import ActivityKit
+import AppIntents
 import SwiftUI
 
 struct Entry: TimelineEntry { let date: Date }
@@ -11,20 +12,140 @@ struct Provider: TimelineProvider {
     }
 }
 
+/// Home Screen + Lock Screen widget to open Ask Hina.
 struct Launcher: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "AgentLauncher", provider: Provider()) { _ in
+            AskHinaWidgetView()
+                .widgetURL(URL(string: "agent://compose"))
+        }
+        .configurationDisplayName("Ask Hina")
+        .description("Quickly ask Hina from your Lock Screen or Home Screen.")
+        .supportedFamilies([.systemSmall, .accessoryCircular, .accessoryRectangular, .accessoryInline])
+    }
+}
+
+private struct AskHinaWidgetView: View {
+    @Environment(\.widgetFamily) private var family
+
+    var body: some View {
+        switch family {
+        case .accessoryCircular:
+            ZStack {
+                AccessoryWidgetBackground()
+                Mark(size: 32).widgetAccentable()
+            }
+            .containerBackground(.clear, for: .widget)
+        case .accessoryRectangular:
+            HStack(spacing: 10) {
+                Mark(size: 30).widgetAccentable()
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Ask Hina").font(.headline).widgetAccentable()
+                    Text("Tap to write or speak").font(.caption2).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .containerBackground(.clear, for: .widget)
+        case .accessoryInline:
+            Label("Ask Hina", systemImage: "bubble.left.fill")
+                .containerBackground(.clear, for: .widget)
+        default:
             VStack(alignment: .leading) {
                 Mark(size: 42).widgetAccentable()
                 Spacer()
                 Text("Ask Hina").font(.headline)
                 Text("Write or record").font(.caption).foregroundStyle(.secondary)
-            }.frame(maxWidth: .infinity, alignment: .leading)
-                .containerBackground(Color("Canvas"), for: .widget).widgetURL(URL(string: "agent://compose"))
-        }.configurationDisplayName("Ask Hina").description("Open your conversation.").supportedFamilies([.systemSmall])
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .containerBackground(Color("Canvas"), for: .widget)
+        }
     }
 }
 
+/// Lock Screen + Home Screen widget to start a live voice call with Hina in one tap.
+struct TalkToHinaLauncher: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "AgentTalkToHina", provider: Provider()) { _ in
+            TalkToHinaWidgetView()
+                .widgetURL(URL(string: "agent://call"))
+        }
+        .configurationDisplayName("Talk to Hina")
+        .description("Start a live voice call with Hina from your Lock Screen.")
+        .supportedFamilies([.accessoryCircular, .accessoryRectangular, .systemSmall])
+    }
+}
+
+private struct TalkToHinaWidgetView: View {
+    @Environment(\.widgetFamily) private var family
+
+    var body: some View {
+        switch family {
+        case .accessoryCircular:
+            ZStack {
+                AccessoryWidgetBackground()
+                Image(systemName: "waveform")
+                    .font(.title3.weight(.semibold))
+                    .widgetAccentable()
+            }
+            .containerBackground(.clear, for: .widget)
+        case .accessoryRectangular:
+            HStack(spacing: 10) {
+                Image(systemName: "phone.fill")
+                    .font(.title3.weight(.semibold))
+                    .widgetAccentable()
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Talk to Hina").font(.headline).widgetAccentable()
+                    Text("Start a live voice call").font(.caption2).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .containerBackground(.clear, for: .widget)
+        default:
+            VStack(alignment: .leading) {
+                HStack {
+                    Mark(size: 38).widgetAccentable()
+                    Spacer()
+                    Image(systemName: "phone.fill")
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Text("Talk to Hina").font(.headline)
+                Text("Live voice call").font(.caption).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .containerBackground(Color("Canvas"), for: .widget)
+        }
+    }
+}
+
+@available(iOS 18.0, *)
+struct TalkToHinaControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "com.past9.agent.ios.control.talk") {
+            ControlWidgetButton(action: ControlTalkToHinaIntent()) {
+                Label("Talk to Hina", systemImage: "phone.fill")
+            }
+        }
+        .displayName("Talk to Hina")
+        .description("Start a live voice call with Hina.")
+    }
+}
+
+@available(iOS 18.0, *)
+struct AskHinaControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "com.past9.agent.ios.control.ask") {
+            ControlWidgetButton(action: ControlAskHinaIntent()) {
+                Label("Ask Hina", systemImage: "bubble.left.fill")
+            }
+        }
+        .displayName("Ask Hina")
+        .description("Message or dictate to Hina.")
+    }
+}
+
+#if !SIDELOAD
 struct Working: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: AgentActivity.self) { context in
@@ -104,7 +225,19 @@ struct LiveCallWidget: Widget {
         }
     }
 }
+#endif
 
 @main struct AgentWidgets: WidgetBundle {
-    var body: some Widget { Launcher(); Working(); LiveCallWidget() }
+    var body: some Widget {
+        Launcher()
+        TalkToHinaLauncher()
+        #if !SIDELOAD
+        Working()
+        LiveCallWidget()
+        #endif
+        if #available(iOSApplicationExtension 18.0, *) {
+            TalkToHinaControl()
+            AskHinaControl()
+        }
+    }
 }

@@ -4,18 +4,21 @@ cd "$(dirname "$0")/.."
 ruby -ryaml -e '
   spec = YAML.load_file("project.yml")
   targets = spec.fetch("targets")
-  targets.select! { |name,_| name == "Agent" || name == "AgentShare" }
+  keep = %w[Agent AgentShare AgentWidget AgentBroadcast]
+  targets.select! { |name,_| keep.include?(name) }
   app = targets.fetch("Agent")
   app.delete("entitlements")
-  app.fetch("dependencies").select! { |item| item.key?("package") || item["target"] == "AgentShare" }
+  app.fetch("dependencies").select! { |item| item.key?("package") || keep.include?(item["target"]) }
   props = app.fetch("info").fetch("properties")
   props.delete("NSSupportsLiveActivities")
   props["UIBackgroundModes"] = ["audio", "fetch"]
   props["AgentAPNsEnabled"] = false
   app.fetch("settings").fetch("base")["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] = "SIDELOAD"
-  share = targets.fetch("AgentShare")
-  share.delete("entitlements")
-  share.fetch("settings").fetch("base")["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] = "SIDELOAD"
+  %w[AgentShare AgentWidget AgentBroadcast].each do |ext_name|
+    ext = targets.fetch(ext_name)
+    ext.delete("entitlements")
+    ext.fetch("settings").fetch("base")["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] = "SIDELOAD"
+  end
   spec["schemes"] = { "Agent" => { "build" => { "targets" => { "Agent" => "all" } } } }
   File.write("device.yml",spec.to_yaml)
 '
@@ -35,16 +38,25 @@ test "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = Agent
 test "$(plutil -extract NSAppTransportSecurity.NSAllowsArbitraryLoads raw "$app/Info.plist")" = true
 ! plutil -extract NSAppTransportSecurity.NSAllowsLocalNetworking raw "$app/Info.plist" >/dev/null 2>&1
 test "$(lipo -archs "$app/Agent")" = arm64
-share="$app/PlugIns/AgentShare.appex"
-test -d "$share"
-test "$(plutil -extract CFBundleVersion raw "$share/Info.plist")" = "$expected_build"
-test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$share/Info.plist")" = com.apple.share-services
-test "$(lipo -archs "$share/AgentShare")" = arm64
-test ! -e "$app/PlugIns/AgentWidget.appex"
 test ! -e "$app/embedded.mobileprovision"
 test ! -e "$app/_CodeSignature"
-test ! -e "$share/embedded.mobileprovision"
-test ! -e "$share/_CodeSignature"
+
+check_ext() {
+  local name="$1"
+  local point="$2"
+  local ext="$app/PlugIns/${name}.appex"
+  test -d "$ext"
+  test "$(plutil -extract CFBundleVersion raw "$ext/Info.plist")" = "$expected_build"
+  test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$ext/Info.plist")" = "$point"
+  test "$(lipo -archs "$ext/$name")" = arm64
+  test ! -e "$ext/embedded.mobileprovision"
+  test ! -e "$ext/_CodeSignature"
+}
+
+check_ext AgentShare com.apple.share-services
+check_ext AgentWidget com.apple.widgetkit-extension
+check_ext AgentBroadcast com.apple.broadcast-services-upload
+
 cd artifacts
 zip -qry Agent.ipa Payload
 unzip -tq Agent.ipa

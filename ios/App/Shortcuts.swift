@@ -1,18 +1,53 @@
 import ActivityKit
+import AgentProtocol
 import AppIntents
 import Foundation
+import SwiftUI
 
+/// System overlay assist drawer (`openAppWhenRun = false`): triggered from Back Tap, Siri, or Shortcuts,
+/// prompts for voice or text input over whatever app is open, sends it to the node, speaks the answer,
+/// and shows Hina's styled SnippetView with 'Reply' and 'Open in app' buttons without leaving the current app.
 struct AskHinaIntent: AppIntent {
     static var title: LocalizedStringResource = "Ask Hina"
-    static var description = IntentDescription("Open Agent to message Hina.")
-    static var openAppWhenRun = true
-    @Parameter(title: "Message") var message: String?
+    static var description = IntentDescription("Ask Hina from an overlay over any app without opening Agent.")
+    static var openAppWhenRun: Bool = false
 
-    @MainActor func perform() async throws -> some IntentResult {
-        let trimmed = (message ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty {
-            UserDefaults.standard.set(trimmed, forKey: "shortcutDraft")
+    @Parameter(title: "Message", requestValueDialog: IntentDialog("Ask Hina"))
+    var message: String?
+
+    init() {}
+
+    init(message: String?) {
+        self.message = message
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
+        let query = (message ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else {
+            throw $message.needsValueError(IntentDialog("What would you like to ask Hina?"))
         }
+
+        let outcome = await AssistRunner.ask(query)
+        return .result(
+            dialog: IntentDialog(stringLiteral: outcome.spoken),
+            view: AssistSnippetView(outcome: outcome)
+        )
+    }
+}
+
+/// Opens the Agent app directly into main chat (used by the 'Open in app' button inside the overlay snippet).
+struct OpenHinaChatIntent: AppIntent {
+    static var title: LocalizedStringResource = "Open Hina Chat"
+    static var description = IntentDescription("Open your Hina conversation in Agent.")
+    static var openAppWhenRun: Bool = true
+    static var isDiscoverable: Bool = false
+
+    init() {}
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        UserDefaults.standard.set(true, forKey: "shortcutOpenCompose")
         NotificationCenter.default.post(name: .init("composeIntent"), object: nil)
         return .result()
     }
@@ -21,9 +56,12 @@ struct AskHinaIntent: AppIntent {
 struct TalkToHinaIntent: AppIntent {
     static var title: LocalizedStringResource = "Talk to Hina"
     static var description = IntentDescription("Start a live voice call with Hina.")
-    static var openAppWhenRun = true
+    static var openAppWhenRun: Bool = true
 
-    @MainActor func perform() async throws -> some IntentResult {
+    init() {}
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
         UserDefaults.standard.set(true, forKey: "shortcutStartCall")
         NotificationCenter.default.post(name: .init("startLiveCallIntent"), object: nil)
         return .result()
@@ -33,16 +71,6 @@ struct TalkToHinaIntent: AppIntent {
 struct AgentShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
-            intent: TalkToHinaIntent(),
-            phrases: [
-                "Talk to Hina in \(.applicationName)",
-                "Call Hina in \(.applicationName)",
-                "Call \(.applicationName)"
-            ],
-            shortTitle: "Talk to Hina",
-            systemImageName: "phone.fill"
-        )
-        AppShortcut(
             intent: AskHinaIntent(),
             phrases: [
                 "Ask Hina in \(.applicationName)",
@@ -51,6 +79,16 @@ struct AgentShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Ask Hina",
             systemImageName: "waveform"
+        )
+        AppShortcut(
+            intent: TalkToHinaIntent(),
+            phrases: [
+                "Talk to Hina in \(.applicationName)",
+                "Call Hina in \(.applicationName)",
+                "Call \(.applicationName)"
+            ],
+            shortTitle: "Talk to Hina",
+            systemImageName: "phone.fill"
         )
     }
 }

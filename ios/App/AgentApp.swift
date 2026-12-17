@@ -18,9 +18,13 @@ struct AgentApp: App {
                     if UserDefaults.standard.bool(forKey: "shortcutStartCall") {
                         UserDefaults.standard.removeObject(forKey: "shortcutStartCall")
                         await call.begin(model)
+                    } else if UserDefaults.standard.bool(forKey: "shortcutOpenCompose") {
+                        UserDefaults.standard.removeObject(forKey: "shortcutOpenCompose")
+                        model.openComposer = true
                     }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .init("composeIntent"))) { _ in
+                    UserDefaults.standard.removeObject(forKey: "shortcutOpenCompose")
                     model.consumeDraft()
                     model.openComposer = true
                 }
@@ -106,6 +110,11 @@ struct RootView: View {
         ZStack {
             AgentBrowserHost(browser: browser)
                 .frame(width: 1, height: 1)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+
+            LivePiPHostView(controller: call.pip)
+                .frame(width: 44, height: 44)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
 

@@ -29,6 +29,7 @@ final class ChatModel: ObservableObject {
     private var lastHelperSeq: Int?
 
     let browser = AgentBrowser()
+    let screenShare = ScreenShareManager()
 
     var runningCount: Int {
         guard online || fixture else { return 0 }
@@ -255,7 +256,7 @@ final class ChatModel: ObservableObject {
             pendingPairLink = url.absoluteString
             error = nil
             pairingStatus = "Pairing link ready. Tap Link device to connect."
-        case "compose":
+        case "compose", "ask":
             openComposer = true
         case "call":
             NotificationCenter.default.post(name: .init("startLiveCallIntent"), object: nil)
@@ -1031,6 +1032,15 @@ final class ChatModel: ObservableObject {
                 Task {
                     do {
                         let result = try await self.browser.execute(tool: tool, args: args, model: self)
+                        _ = try? await client.call("device.result", [id, true, result])
+                    } catch {
+                        _ = try? await client.call("device.result", [id, false, error.localizedDescription])
+                    }
+                }
+            } else if tool == "screen_look" || tool == "screen_status" {
+                Task {
+                    do {
+                        let result = try await self.screenShare.execute(tool: tool, args: args, model: self)
                         _ = try? await client.call("device.result", [id, true, result])
                     } catch {
                         _ = try? await client.call("device.result", [id, false, error.localizedDescription])

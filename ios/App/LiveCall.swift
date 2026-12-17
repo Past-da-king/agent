@@ -164,8 +164,11 @@ final class LiveCall: NSObject, ObservableObject {
     @Published var speakerOn = true
     @Published var route: LiveAudioRoute = .speaker
     @Published var elapsed = 0
+    @Published var outputLevel: Double = 0
     @Published var captions: [CallCaption] = []
     @Published var errorMessage: String?
+
+    let pip = LivePiPController()
 
     var status: String {
         phase.statusText(agentName: model?.agentName ?? "Hina")
@@ -179,6 +182,7 @@ final class LiveCall: NSObject, ObservableObject {
     private var engine = AVAudioEngine()
     private var speaker = AVAudioPlayerNode()
     private let resampler = LivePCMResampler()
+    private var videoThrottle = ScreenShareThrottle(minInterval: 2.0)
     private var tapped = false
     private var audioStarted = false
     private var userForcedSpeaker: Bool?
@@ -186,6 +190,28 @@ final class LiveCall: NSObject, ObservableObject {
     private var modelGenerating = false
     private var startTime: Int64 = 0
     private var startedDate = Date()
+
+    override init() {
+        super.init()
+        pip.bind(
+            stateProvider: { [weak self] in
+                guard let self else {
+                    return LivePiPController.ChipState(active: false, phase: .idle, muted: false, outputLevel: 0, screenSharing: false)
+                }
+                return LivePiPController.ChipState(
+                    active: self.active,
+                    phase: self.phase,
+                    muted: self.muted,
+                    outputLevel: self.outputLevel,
+                    screenSharing: self.model?.screenShare.isSharing == true
+                )
+            },
+            onRestoreUI: { [weak self] in
+                guard let self, self.active else { return }
+                self.presented = true
+            }
+        )
+    }
 
     private func syncLiveActivity() {
         LiveCallActivityController.sync(
@@ -231,6 +257,7 @@ final class LiveCall: NSObject, ObservableObject {
         route = .speaker
         speakerOn = true
         elapsed = 0
+        outputLevel = 0
         captions = []
         errorMessage = nil
         phase = .connecting
@@ -240,12 +267,22 @@ final class LiveCall: NSObject, ObservableObject {
         resumeHandle = nil
         includeRealtimeConfig = true
         includeResumption = true
+        videoThrottle.reset()
         model.library.stop()
         id = UUID()
         let current = id
         startTime = now
         startedDate = Date()
         syncLiveActivity()
+        pip.setCallActive(true)
+        model.screenShare.onFrame = { [weak self] jpeg in
+            guard let self, self.active, self.id == current else { return }
+            let nowSec = CFAbsoluteTimeGetCurrent()
+            guard self.videoThrottle.shouldAccept(at: nowSec) else { return }
+            Task { [weak self] in
+                try? await self?.send(LiveCallWire.videoFrame(jpeg: jpeg))
+            }
+        }
 
         #if DEBUG
         if model.fixture {
@@ -438,6 +475,9 @@ final class LiveCall: NSObject, ObservableObject {
         guard active else { return }
         active = false
         phase = keepError ? .ended : .idle
+        outputLevel = 0
+        pip.setCallActive(false)
+        model?.screenShare.onFrame = nil
         clock?.cancel()
         clock = nil
         loopTask?.cancel()
@@ -639,6 +679,23 @@ final class LiveCall: NSObject, ObservableObject {
                     return ["ok": true, "targets": list, "summary": LiveCallWire.roster(from: list)]
                 }
                 return (value as? [String: Any]) ?? ["ok": true, "result": String(describing: value)]
+            case "look_at_screen":
+                if let fresh = model.screenShare.freshFrame() {
+                    try? await send(LiveCallWire.videoFrame(jpeg: fresh.data))
+                    return [
+                        "ok": true,
+                        "sharing": true,
+                        "readOnly": true,
+                        "ageSeconds": fresh.ageSeconds,
+                        "note": "Latest shared iPhone screen frame sent in video stream. Describe what you see."
+                    ]
+                }
+                return [
+                    "ok": false,
+                    "sharing": false,
+                    "readOnly": true,
+                    "note": "Screen sharing is off on this iPhone. Ask the user to tap Share screen."
+                ]
             case "answer_question":
                 let answer = (args["answer"] as? String) ?? ""
                 let target = (args["target"] as? String) ?? "main"
@@ -804,11 +861,16 @@ final class LiveCall: NSObject, ObservableObject {
                 guard let buffer = AVAudioPCMBuffer(pcmFormat: playerFormat, frameCapacity: UInt32(bytes.count / 2)),
                       let dst = buffer.floatChannelData?[0] else { continue }
                 buffer.frameLength = buffer.frameCapacity
+                var sumSquares: Double = 0
                 bytes.withUnsafeBytes { (src: UnsafeRawBufferPointer) in
                     for i in 0..<Int(buffer.frameLength) {
-                        dst[i] = Float(src.loadUnaligned(fromByteOffset: 2 * i, as: Int16.self)) / 32768.0
+                        let sample = Float(src.loadUnaligned(fromByteOffset: 2 * i, as: Int16.self)) / 32768.0
+                        dst[i] = sample
+                        sumSquares += Double(sample * sample)
                     }
                 }
+                let rms = sqrt(sumSquares / Double(max(1, Int(buffer.frameLength))))
+                outputLevel = min(1.0, max(outputLevel * 0.45, rms * 3.8))
                 archive?.write(buffer, microphone: false)
                 pendingPlaybackBuffers += 1
                 speaker.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
@@ -816,6 +878,7 @@ final class LiveCall: NSObject, ObservableObject {
                         guard let self, self.active, self.id == current else { return }
                         self.pendingPlaybackBuffers = max(0, self.pendingPlaybackBuffers - 1)
                         if self.pendingPlaybackBuffers == 0 && !self.modelGenerating {
+                            self.outputLevel = 0
                             self.phase = .listening
                         }
                     }
@@ -879,12 +942,16 @@ struct LiveCallSheet: View {
                         .foregroundStyle(call.active ? palette.accent : palette.muted)
                         .accessibilityIdentifier("call-status")
                     if call.active {
-                        Label(call.route.name, systemImage: call.route.kind.symbolName)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(palette.muted)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(palette.surface, in: Capsule())
+                        HStack(spacing: 10) {
+                            Label(call.route.name, systemImage: call.route.kind.symbolName)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(palette.muted)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(palette.surface, in: Capsule())
+
+                            ShareScreenButton(screenShare: model.screenShare, palette: palette, compact: true)
+                        }
                     }
                 }
 
@@ -982,6 +1049,17 @@ struct LiveCallSheet: View {
                         Label(call.active ? "Back" : "Close", systemImage: "chevron.backward")
                     }
                     .accessibilityLabel("Close call")
+                }
+                if call.active && (call.pip.isSupported || model.fixture) {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            call.pip.togglePiP()
+                        } label: {
+                            Label(call.pip.isActive ? "In PiP" : "Float", systemImage: call.pip.isActive ? "pip.exit" : "pip.enter")
+                        }
+                        .accessibilityIdentifier("call-float-pip")
+                        .accessibilityLabel(call.pip.isActive ? "Stop floating chip" : "Float Hina chip")
+                    }
                 }
             }
         }

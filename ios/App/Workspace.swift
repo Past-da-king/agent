@@ -223,6 +223,7 @@ struct Hub: View {
     @ViewBuilder var content: some View {
         switch area {
         case .settings: AgentSettings(model: model)
+        case .automation: QuickLaunchGuideView(model: model, screenShare: model.screenShare)
         case .vault: VaultView(model: model, onAttach: { chat = true })
         case .connect: ConnectApp()
         case .recordings: Recordings(audio: model.library)
@@ -499,7 +500,7 @@ extension Hub {
             }
 
             Section("Quick access") {
-                links([.project, .memory, .vault, .browser, .files, .settings])
+                links([.project, .memory, .vault, .browser, .automation, .files, .settings])
             }
         }
     }
