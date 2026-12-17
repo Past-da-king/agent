@@ -157,7 +157,7 @@ struct AuthenticatorView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.name).font(.headline).foregroundStyle(palette.ink)
                     if !item.account.isEmpty && item.account != item.name {
-                        Text(item.account).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                        Text(item.account).font(.subheadline).foregroundStyle(palette.muted).lineLimit(2)
                     }
                     if visible {
                         let split = value.code.count / 2
@@ -185,7 +185,7 @@ struct AuthenticatorView: View {
                         .frame(width: 32, height: 32)
                         .accessibilityLabel("\(Int(ceil(remaining))) seconds remaining")
                         if copied == item.id {
-                            Text("Copied").font(.caption2).foregroundStyle(.secondary)
+                            Text("Copied").font(.caption2).foregroundStyle(palette.muted)
                         }
                     }
                 }
