@@ -62,3 +62,11 @@ may be placed on it. In this repo: `screen/helper/HelperSystem.kt`, `screen/help
 https://github.com/RikkaApps/Shizuku-API (`dev.rikka.shizuku:api` and `:provider` 13.1.5, MIT licence, Copyright (c) 2021 RikkaW)
 
 A library dependency, used unchanged, to ask Shizuku (when the person has it) to start the screen helper.
+
+## Stardive and iCTRL (iPhone phone control)
+
+`ios/App/PhoneControl.swift` follows https://github.com/DanielOu1208/stardive (Apache-2.0, Copyright 2026 Daniel Ou):
+the sealed-envelope client in `Core/RunnerClient/Sources/RunnerClient/Envelope.swift` and `RunnerClient.swift` is re-implemented
+compactly, and the action calls follow `RunnerClient+PhoneControl.swift`. The on-phone runner is
+https://github.com/OpenMinis/iCTRL (Apache-2.0), used unmodified from the Stardive release v0.1.0-beta.1 (iCTRLUITests-Runner.ipa).
+Both licences: Apache License 2.0, http://www.apache.org/licenses/LICENSE-2.0. Not affiliated with or endorsed by OpenAI.

@@ -149,6 +149,8 @@ struct QuickLaunchGuideView: View {
                 Text("Screen sharing & floating chip")
             }
 
+            PhoneControlSection(control: model.phoneControl, palette: palette)
+
             // 5. Honest iOS hardware limits note
             Section("What iOS blocks") {
                 Text(QuickLaunchCatalog.iosHardwareLimitNote)

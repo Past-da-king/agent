@@ -74,6 +74,7 @@ final class ChatModel: ObservableObject {
 
     let browser = AgentBrowser()
     let screenShare = ScreenShareManager()
+    let phoneControl = PhoneControl()
 
     var runningCount: Int {
         guard online || fixture else { return 0 }
@@ -1119,6 +1120,15 @@ final class ChatModel: ObservableObject {
                 Task {
                     do {
                         let result = try await self.browser.execute(tool: tool, args: args, model: self)
+                        _ = try? await client.call("device.result", [id, true, result])
+                    } catch {
+                        _ = try? await client.call("device.result", [id, false, error.localizedDescription])
+                    }
+                }
+            } else if PhoneControl.handles(tool) {
+                Task {
+                    do {
+                        let result = try await self.phoneControl.execute(tool: tool, args: args, model: self)
                         _ = try? await client.call("device.result", [id, true, result])
                     } catch {
                         _ = try? await client.call("device.result", [id, false, error.localizedDescription])
