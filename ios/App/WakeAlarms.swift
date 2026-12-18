@@ -273,12 +273,18 @@ final class WakeCenter: ObservableObject {
         if #available(iOS 26.0, *) {
             let hasLink = !wake.link.isEmpty
             let title = alertTitle(wake)
-            let alert = AlarmPresentation.Alert(
-                title: LocalizedStringResource("\(title)"),
-                secondaryButton: AlarmButton(text: hasLink ? LocalizedStringResource("Open") : LocalizedStringResource("Snooze"), textColor: .white,
-                                             systemImageName: hasLink ? "arrow.up.forward.app" : "zzz"),
-                secondaryButtonBehavior: .custom
-            )
+            let second = AlarmButton(text: hasLink ? LocalizedStringResource("Open") : LocalizedStringResource("Snooze"), textColor: .white,
+                                     systemImageName: hasLink ? "arrow.up.forward.app" : "zzz")
+            let alert: AlarmPresentation.Alert
+            if #available(iOS 26.1, *) {
+                // 26.1 draws its own stop control (slide to stop): stopping is I'm on it.
+                alert = AlarmPresentation.Alert(title: LocalizedStringResource("\(title)"), secondaryButton: second,
+                                                secondaryButtonBehavior: .custom)
+            } else {
+                alert = AlarmPresentation.Alert(title: LocalizedStringResource("\(title)"),
+                                                stopButton: AlarmButton(text: "I'm on it", textColor: .white, systemImageName: "checkmark"),
+                                                secondaryButton: second, secondaryButtonBehavior: .custom)
+            }
             let attributes = AlarmAttributes<WakeAlarmMetadata>(
                 presentation: AlarmPresentation(alert: alert),
                 metadata: WakeAlarmMetadata(wakeID: wake.id, severity: wake.severity, title: WakeRules.shownTitle(wake),
@@ -488,7 +494,7 @@ struct WakeRingScreen: View {
                         Image(systemName: WakeLook.symbol(wake.severity))
                             .font(.system(size: 38, weight: .semibold))
                             .foregroundStyle(.white)
-                            .symbolEffect(.bounce, options: .repeating, isActive: !reduceMotion)
+                            .symbolEffect(.pulse, options: .repeating, isActive: !reduceMotion)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityHidden(true)
