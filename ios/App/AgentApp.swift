@@ -492,6 +492,22 @@ struct ChatView: View {
                                 )
                                 .transition(.opacity.combined(with: .offset(y: quiet ? 0 : 7)))
                             }
+                            if !model.foldedIDs.isEmpty || model.showBackground {
+                                Button {
+                                    withAnimation(.snappy(duration: 0.2)) { model.showBackground.toggle() }
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: model.showBackground ? "chevron.up" : "chevron.down").font(.caption2.bold())
+                                        Text(model.showBackground ? "Hide background updates"
+                                             : "\(model.foldedIDs.count) background update" + (model.foldedIDs.count == 1 ? "" : "s"))
+                                    }
+                                    .font(.caption.weight(.medium)).foregroundStyle(palette.muted)
+                                    .padding(.horizontal, 12).frame(minHeight: 32)
+                                    .background(palette.surface.opacity(0.7), in: Capsule())
+                                }
+                                .buttonStyle(.plain).frame(maxWidth: .infinity)
+                                .accessibilityIdentifier("background-fold")
+                            }
                             if model.thinking {
                                 HStack(spacing: 8) {
                                     Mark(size: 28, busy: true)

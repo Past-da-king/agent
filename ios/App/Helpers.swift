@@ -89,8 +89,8 @@ struct RunningTray: View {
                                 }
                             }
                         }
-                        .frame(maxHeight: 128)
-                        .fixedSize(horizontal: false, vertical: true)
+                        // An explicit height: a bare ScrollView has no ideal height and used to collapse into the composer.
+                        .frame(height: min(132, CGFloat(max(1, selected.members.filter { $0.info.running || $0.info.waiting }.count)) * 46))
                     }
                     .padding(12)
                     .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -143,8 +143,12 @@ struct RunningTray: View {
                     }
                     .padding(.horizontal, 14)
                 }
+                .frame(height: 40)
             }
-            .padding(.bottom, 6)
+            .padding(.top, 6)
+            .padding(.bottom, 8)
+            .fixedSize(horizontal: false, vertical: true)
+            .zIndex(0)
         }
     }
 }

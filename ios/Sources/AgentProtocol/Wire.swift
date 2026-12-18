@@ -87,6 +87,23 @@ public struct ChatRow: Decodable, Identifiable {
         guard let meta, let result = try? JSONSerialization.jsonObject(with: Data(meta.utf8)) as? [String: Any] else { return [:] }
         return result
     }
+    /// Plumbing rows (routines, desks, helpers, workers, the app itself) fold away like on Android. Mirrors the desktop list.
+    public var isBackground: Bool {
+        if isPendingApproval || isPendingQuestion { return false }
+        let m = metadata
+        if let stored = m["visibility"] as? String {
+            if stored == "background" { return true }
+            if stored == "foreground" { return false }
+        }
+        let senders: Set<String> = ["main", "project", "helper", "routine", "desk", "worker", "system"]
+        let via = (m["via"] as? [String: Any])?["from"] as? String ?? m["from"] as? String ?? ""
+        if senders.contains(via) { return true }
+        if m["routine"] != nil, ["failed", "error"].contains(m["state"] as? String ?? "") { return true }
+        if kind == "notice" && m["workers"] as? Bool == true { return true }
+        let head = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return ["[From project ", "[Helper #", "[Helpers finished"].contains { head.hasPrefix($0) }
+            || (head.hasPrefix("[From ") && head.contains(", the main agent]"))
+    }
     public var belongsToMain: Bool { ["", "main"].contains(metadata["chat"] as? String ?? "") }
     public var isPendingApproval: Bool {
         kind == "approval" && !closed && (metadata["decision"] as? String ?? "").isEmpty

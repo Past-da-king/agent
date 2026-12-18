@@ -98,7 +98,8 @@ actor Inbox {
                 try fm.moveItem(at: part, to: output)
                 transfer.savedName = output.lastPathComponent
                 try JSONEncoder().encode(transfer).write(to: state, options: .atomic)
-                return ["status": "received", "bytes": transfer.size, "path": output.path, "sha256": transfer.hash]
+                // "name" only on the chunk that finished the file, so a repeated last chunk never raises a second notice.
+                return ["status": "received", "bytes": transfer.size, "path": output.path, "sha256": transfer.hash, "name": output.lastPathComponent]
             }
             try JSONEncoder().encode(transfer).write(to: state, options: .atomic)
         }

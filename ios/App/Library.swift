@@ -47,7 +47,10 @@ final class AudioLibrary: NSObject, ObservableObject, AVAudioPlayerDelegate {
         if playing == url { stop(); return }
         stop()
         let next: AVAudioPlayer
-        if let bytes { next = try AVAudioPlayer(data: bytes) } else { next = try AVAudioPlayer(contentsOf: url) }
+        if let bytes { next = try AVAudioPlayer(data: bytes) }
+        else if let data = try? Data(contentsOf: url), !data.isEmpty { next = try AVAudioPlayer(data: data) }
+        else { next = try AVAudioPlayer(contentsOf: url) }
+        next.prepareToPlay()
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playback, mode: .spokenAudio)
         try session.setActive(true)

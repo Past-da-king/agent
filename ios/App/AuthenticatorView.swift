@@ -137,14 +137,15 @@ struct AuthenticatorView: View {
         .searchable(text: $query, prompt: tab == .codes ? "Search codes" : "Search passwords")
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { sheet = .settings } label: { Image(systemName: "gearshape") }
+                Button { sheet = .settings } label: { Image(systemName: "gearshape").foregroundStyle(scheme == .dark ? Color.white : palette.ink) }
                     .accessibilityLabel("Authenticator settings")
                     .accessibilityIdentifier("authenticator-settings")
-                Button { sheet = .add(.choose) } label: { Image(systemName: "plus") }
+                Button { sheet = .add(.choose) } label: { Image(systemName: "plus").foregroundStyle(scheme == .dark ? Color.white : palette.ink) }
                     .accessibilityLabel("Add account")
                     .accessibilityIdentifier("authenticator-add")
             }
         }
+
         .disabled(unlocking)
         .sheet(item: $sheet) { item in
             switch item {

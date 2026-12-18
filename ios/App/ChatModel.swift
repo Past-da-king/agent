@@ -1,6 +1,8 @@
 import AgentProtocol
 import AVFoundation
 import UIKit
+import Network
+import UserNotifications
 import CryptoKit
 import UniformTypeIdentifiers
 import Foundation
@@ -12,7 +14,49 @@ final class ChatModel: ObservableObject {
     var nodeStatus: String { connection.label(link?.displayName ?? "Node") }
     private var reconnect: Task<Void, Never>?
     @Published private(set) var rows: [ChatRow] = []
-    @Published private(set) var outbox: [OutgoingMessage] = []
+    @Published private(set) var outbox: [OutgoingMessage] = [] { didSet { persistQueue() } }
+    private let pathMonitor = NWPathMonitor()
+    private var lastPathOK = true
+    private var retryStep = 0
+    private static let queueKey = "outbox.queued.v1"
+
+    /// Text sends survive a force-quit while offline: they come back as "waiting" and go out on reconnect (sendOnce is idempotent by id).
+    private func persistQueue() {
+        guard !fixture else { return }
+        let queued = outbox.filter { !$0.confirmed && $0.attachments.isEmpty && !$0.isVoiceNote && !$0.text.isEmpty }
+            .map { ["id": $0.id, "text": $0.text, "vault": $0.vaultRef ?? "", "at": $0.createdAt] as [String: Any] }
+        UserDefaults.standard.set(queued, forKey: Self.queueKey)
+    }
+
+    private func restoreQueue() {
+        guard !fixture, let saved = UserDefaults.standard.array(forKey: Self.queueKey) as? [[String: Any]] else { return }
+        outbox = saved.compactMap { item in
+            guard let id = item["id"] as? String, let text = item["text"] as? String else { return nil }
+            let vault = item["vault"] as? String ?? ""
+            return OutgoingMessage(id: id, chat: "main", text: text, vaultRef: vault.isEmpty ? nil : vault,
+                                   createdAt: (item["at"] as? NSNumber)?.int64Value ?? Int64(Date().timeIntervalSince1970 * 1000),
+                                   state: .failed("Offline"))
+        }
+    }
+
+    /// Reconnect the moment the network returns (Wi-Fi to cellular, a dead spot ending) instead of waiting out the retry timer.
+    private func watchNetwork() {
+        guard !fixture else { return }
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            let ok = path.status == .satisfied
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let regained = ok && !self.lastPathOK
+                self.lastPathOK = ok
+                guard ok, self.link != nil else { return }
+                if regained || !self.online {
+                    self.retryStep = 0
+                    await self.resume(forceCatchUp: true)
+                }
+            }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "agent.path"))
+    }
     @Published private(set) var connection: ConnectionStatus = .offline
     var online: Bool { connection == .online }
     private var heartbeat: Task<Void, Never>?
@@ -223,6 +267,8 @@ final class ChatModel: ObservableObject {
     #endif
 
     init() {
+        restoreQueue()
+        watchNetwork()
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
         if fixture && (args.contains("--build5") || args.contains("--build6")) {
@@ -237,6 +283,15 @@ final class ChatModel: ObservableObject {
             connection = switching || args.contains("--offline") ? .offline : .online
         }
         #endif
+    }
+
+    /// A file from the server lands in Files > Received; say so even when the app is not in front.
+    private static func announceReceived(_ name: String) {
+        let content = UNMutableNotificationContent()
+        content.title = "File received"
+        content.body = name + " is in Received files."
+        content.sound = .default
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "received-" + name, content: content, trigger: nil))
     }
 
     func consumeDraft() {
@@ -740,7 +795,11 @@ final class ChatModel: ObservableObject {
     private func retryLater() {
         reconnect?.cancel()
         reconnect = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(8))
+            // Quick at first for a dropped moment, backing off to 15 s on a long dead spot.
+            let delays: [Double] = [1, 2, 3, 5, 8, 12, 15]
+            let wait = delays[min(self?.retryStep ?? 0, delays.count - 1)]
+            self?.retryStep += 1
+            try? await Task.sleep(for: .seconds(wait))
             guard !Task.isCancelled, let self else { return }
             if self.busy || self.recording { self.retryLater(); return }
             self.reconnect = nil
@@ -772,6 +831,7 @@ final class ChatModel: ObservableObject {
             let fastTimeout = (wasBackgrounded || forceCatchUp) ? 3 : 8
             do {
                 try await refresh(client, timeoutSeconds: fastTimeout)
+                resumeFailedOutgoing()
                 if let state = try? await client.call("chat.state", ["main"], timeoutSeconds: 4) as? [String: Any],
                    self.client === client {
                     thinking = state["running"] as? Bool ?? false
@@ -926,6 +986,7 @@ final class ChatModel: ObservableObject {
             activate(link)
             guard node.open else { throw WireError.disconnected }
             connection.receivedReply(current: client === node)
+            retryStep = 0
             monitor(node)
             error = nil
             thinking = state?["running"] as? Bool ?? false
@@ -964,6 +1025,7 @@ final class ChatModel: ObservableObject {
     }
 
     private func applySnapshot(_ snapshot: [[String: Any]]) {
+        foldedIDs.removeAll()
         let merged = snapshot.compactMap(decode).filter { !changedIDs.contains($0.id) && visible($0) }
         rows = (merged + rows.filter { changedIDs.contains($0.id) }).sorted(by: chronological)
         BackgroundCursor.markSeen(rows)
@@ -980,9 +1042,22 @@ final class ChatModel: ObservableObject {
         applySnapshot(snapshot)
     }
 
+    /// Quiet "N background updates" line: routine and helper plumbing stays out of the chat unless he opens it.
+    @Published private(set) var foldedIDs: Set<String> = []
+    @Published var showBackground = UserDefaults.standard.bool(forKey: "showBackgroundMessages") {
+        didSet {
+            UserDefaults.standard.set(showBackground, forKey: "showBackgroundMessages")
+            if let node = client { Task { try? await refresh(node) } }
+        }
+    }
+
     private func visible(_ row: ChatRow) -> Bool {
         guard ["user", "agent", "notice", "media", "question", "approval", "voice_note"].contains(row.kind) else { return false }
         if row.isPendingApproval || row.isPendingQuestion { return true }
+        if row.belongsToMain && row.isBackground && !showBackground {
+            foldedIDs.insert(row.id)
+            return false
+        }
         if row.kind == "notice", row.metadata["workers"] as? Bool == true,
            row.text.hasPrefix("Routine "), row.text.contains(" could not hand its events to its desk: ") { return false }
         if row.kind == "notice", row.metadata["routine"] != nil,
@@ -1036,6 +1111,7 @@ final class ChatModel: ObservableObject {
                         if result["status"] as? String == "received" || result["type"] as? String == "file" {
                             received = Inbox.files
                         }
+                        if let name = result["name"] as? String { Self.announceReceived(name) }
                         _ = try? await client.call("device.result", [id, true, result])
                     } catch { _ = try? await client.call("device.result", [id, false, error.localizedDescription]) }
                 }

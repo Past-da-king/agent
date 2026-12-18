@@ -6,6 +6,11 @@ private struct Waveform {
     let duration: Double
     let peaks: [CGFloat]
 
+    init(duration: Double) {
+        self.duration = duration
+        peaks = (0..<48).map { CGFloat(0.35 + 0.3 * abs(sin(Double($0) * 0.7))) }
+    }
+
     init(_ url: URL) throws {
         let file = try AVAudioFile(forReading: url)
         let length = Int(file.length)
@@ -44,7 +49,12 @@ struct VoiceBubble: View {
     @State private var expanded = false
     @State private var demonstration = false
 
-    private var sent: Bool { row.kind == "user" }
+    /// Only the person's own notes sit on the right; Hina's voice_note rows are always incoming.
+    private var sent: Bool {
+        if row.kind == "user" { return true }
+        let who = (row.metadata["role"] as? String ?? row.metadata["from"] as? String ?? row.metadata["sender"] as? String ?? "").lowercased()
+        return row.kind == "voice_note" && ["user", "me", "self"].contains(who)
+    }
     private var ink: Color { sent ? palette.onAccent : palette.accent }
     private var current: Bool { url != nil && audio.playing == url }
     private var playing: Bool { demonstration || (current && !audio.paused) }
@@ -151,6 +161,7 @@ struct VoiceBubble: View {
                                                bottomTrailingRadius: sent ? 7 : 23, topTrailingRadius: 23))
         .frame(maxWidth: 350)
         .frame(maxWidth: .infinity, alignment: sent ? .trailing : .leading)
+        .environment(\.layoutDirection, .leftToRight)
         .task(id: LoadKey(source: row.voiceSource, meta: row.meta, online: model.online, attempt: attempt)) {
             failure = nil
             guard let source = row.voiceSource else {
@@ -159,8 +170,17 @@ struct VoiceBubble: View {
             }
             if isLiveStreaming { return }
             do {
-                let file = try await model.noteURL(source)
-                let shape = try await Task.detached { try Waveform(file) }.value
+                var file = try await model.noteURL(source)
+                let shape: Waveform
+                do { shape = try await Task.detached { [file] in try Waveform(file) }.value }
+                catch {
+                    // A truncated or oddly headed file: drop the cache once, refetch, and fall back to a plain bar.
+                    try? FileManager.default.removeItem(at: file)
+                    file = try await model.noteURL(source)
+                    let length = (try? AVAudioPlayer(contentsOf: file).duration) ?? 0
+                    guard length > 0 else { throw WireError.invalidResponse }
+                    shape = Waveform(duration: length)
+                }
                 try Task.checkCancellation()
                 url = file
                 wave = shape

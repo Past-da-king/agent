@@ -45,7 +45,15 @@ struct OutgoingBubbleView: View {
                 textBubble
             }
 
-            if case .failed(let reason) = item.state {
+            if case .failed(let reason) = item.state, reason == "Offline" {
+                HStack(spacing: 5) {
+                    Image(systemName: "clock.arrow.circlepath")
+                    Text("Waiting for connection. Sends on its own.")
+                    Button("Send now", action: onRetry).fontWeight(.semibold)
+                }
+                .font(.caption).foregroundStyle(palette.muted).padding(.horizontal, 4).frame(minHeight: 28)
+                .accessibilityIdentifier("queued-outgoing-\(item.id)")
+            } else if case .failed(let reason) = item.state {
                 Button(action: onRetry) {
                     HStack(spacing: 5) {
                         Image(systemName: "exclamationmark.circle.fill")
