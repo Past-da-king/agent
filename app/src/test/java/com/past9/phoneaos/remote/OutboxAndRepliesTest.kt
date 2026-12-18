@@ -55,6 +55,23 @@ class OutboxAndRepliesTest {
         assertFalse("it gave up: he taps", Outbox.resendsByItself(e.copy(failed = "no"), now + 1))
     }
 
+    @Test fun aMessageThatFoundNoSignalLeavesByItselfWhenTheLinkIsBack() {
+        val e = Outbox.entry(Outbox.echo("b", "hi", now, emptyList(), emptyList(), null, RemoteIds()).meta)!!
+        val offline = e.copy(failed = SendFlow.NO_BRAIN)
+        assertTrue(Outbox.waitsForSignal(offline))
+        assertTrue("no computer answered: it goes again on the next link", Outbox.resendsByItself(offline, now + 3_600_000))
+        assertFalse("still a day at most", Outbox.resendsByItself(offline, now + Outbox.AUTO_RESEND_MS + 1))
+        assertFalse("a computer refused it: he decides", Outbox.waitsForSignal(e.copy(failed = "Disk full")))
+    }
+
+    @Test fun aFetchedFileTakesItsNameFromTheAddress() {
+        assertEquals("Agent-0.15.132.apk", UrlReceives.nameFrom("https://github.com/x/y/releases/download/v1/Agent-0.15.132.apk?raw=1"))
+        assertEquals("My file.pdf", UrlReceives.nameFrom("https://h.example/a/My%20file.pdf"))
+        assertEquals("out_app.apk", UrlReceives.nameFrom("/home/impetix/out/out:app.apk"))
+        assertTrue(UrlReceives.isLinkedPath("/home/impetix/out/Agent.apk"))
+        assertFalse(UrlReceives.isLinkedPath("https://example.com/a.apk"))
+    }
+
     @Test fun onlyHisMainAgentsRepliesRing() {
         assertTrue(ReplyRows.isReply("agent", "The invoice is out.", "{}"))
         assertTrue(ReplyRows.isReply("agent", "Done.", """{"chat":"main"}"""))

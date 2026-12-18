@@ -86,7 +86,17 @@ object Outbox {
         m.toString()
     }.getOrDefault(meta)
 
-    /** Should this entry go again by itself (app start, a new link)? Not one that gave up (he taps), nor one a day old. */
-    fun resendsByItself(e: Entry, now: Long): Boolean = e.failed.isBlank() && now - e.sentAt < AUTO_RESEND_MS
+    /**
+     * Should this entry go again by itself (app start, a new link)? Yes while it is on its way, and also when it gave up
+     * only because no computer could be reached (18 Dec 2026, his holiday on a rural signal: a message written in a dead
+     * spot must leave by itself when the signal comes back, not wait for a tap). Never one a day old: he decides those.
+     */
+    fun resendsByItself(e: Entry, now: Long): Boolean = now - e.sentAt < AUTO_RESEND_MS && (e.failed.isBlank() || waitsForSignal(e))
+
+    /** It gave up because nothing answered (no signal, no computer), not because a computer refused it. */
+    fun waitsForSignal(e: Entry): Boolean = e.failed == SendFlow.NO_BRAIN || e.failed.startsWith(OFFLINE)
+
+    /** The reason written when the phone had no network at all while it tried. */
+    const val OFFLINE = "No signal"
 
 }

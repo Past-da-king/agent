@@ -774,7 +774,15 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
                 if (Outbox.resendsByItself(e, now)) runCatching { sendQueued(id) }
                 else if (e.failed.isBlank()) outboxMark(id, e.sendId) { Outbox.failed(it, "It waited more than a day for a computer.") }
             }
+            // Woken only to send the queue (networkChanged): off screen with no turn running, let go again.
+            if (!foreground && !turnRunning && holdingWork) { delay(5_000); if (!foreground && !turnRunning) { if (mayPause()) pause() else hold(false) } }
         }
+    }
+
+    /** Messages waiting to leave by themselves (Outbox.resendsByItself). */
+    private fun hasQueued(): Boolean {
+        val now = System.currentTimeMillis()
+        return outboxRows().any { (_, meta) -> Outbox.entry(meta)?.let { Outbox.resendsByItself(it, now) } == true }
     }
 
     /** The rows that are outbox entries, oldest first: (row id, meta). */
@@ -1762,6 +1770,16 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
     /** The network changed between mobile data and Wi-Fi: tell the computer; catch up in full on Wi-Fi, stop big transfers on mobile. */
     private fun networkChanged() {
         val net = activeNetwork
+        // Signal back while the link is paused (off screen on mobile data) and messages are queued: wake the link just
+        // long enough to send them (18 Dec 2026, rural signal). The turn they start keeps it up, then it pauses again.
+        if (net != null && _state.value is LinkState.Paused && hasQueued()) {
+            android.util.Log.i("RemoteLink", "network back with queued messages: linking to send them")
+            _state.value = LinkState.Connecting
+            hold(true)
+            nextTryAt = 0
+            start()
+            return
+        }
         if (net != null && _state.value !is LinkState.Paused) {
             when (reactToNetwork(true, rpc?.isOpen == true, socketNetwork == null || net == socketNetwork)) {
                 NetReaction.ConnectNow -> { android.util.Log.i("RemoteLink", "network available, link down: connecting now"); retry() }

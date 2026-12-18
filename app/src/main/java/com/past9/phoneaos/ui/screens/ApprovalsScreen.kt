@@ -97,6 +97,8 @@ fun ApprovalsScreen(
     var showArchived by remember { mutableStateOf(false) }
     var confirmAction by remember { mutableStateOf<String?>(null) } // "stale" | "clear-waiting" | "clear-done"
 
+    /** Live approvals (not questions or app connects) that one Approve all may answer. */
+    val approvable = remember(part) { part.waiting.filter { Approval.isApproval(it) && com.past9.phoneaos.tools.ConnectRequest.parse(it.text) == null } }
     val subtitle = when {
         part.waiting.isEmpty() -> "All caught up"
         part.waiting.size == 1 -> "1 waiting for your decision"
@@ -147,6 +149,16 @@ fun ApprovalsScreen(
                         shape = RoundedCornerShape(50),
                         modifier = Modifier.testTag("approvals-filter-done"),
                     )
+                    if (filter == ApprovalFilter.WAITING && approvable.size >= 2) {
+                        // "You can't ask me one by one" (11 Dec 2026): every waiting approval in one tap, after one look.
+                        AssistChip(
+                            onClick = { confirmAction = "approve-all" },
+                            label = { Text("Approve all (${approvable.size})") },
+                            leadingIcon = { Icon(Icons.Rounded.DoneAll, null, Modifier.size(16.dp)) },
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier.testTag("approvals-approve-all"),
+                        )
+                    }
                     if (filter == ApprovalFilter.WAITING && part.staleWaiting.isNotEmpty()) {
                         AssistChip(
                             onClick = { confirmAction = "stale" },
@@ -271,6 +283,16 @@ fun ApprovalsScreen(
     }
 
     when (confirmAction) {
+        "approve-all" -> ConfirmSheet(
+            icon = Icons.Rounded.DoneAll,
+            eyebrow = "Approvals",
+            title = "Approve all ${approvable.size}?",
+            line = approvable.take(4).joinToString("\n") { "· " + (runCatching { Approval.of(it).summary }.getOrNull() ?: it.text).lineSequence().firstOrNull().orEmpty().take(80) } +
+                (if (approvable.size > 4) "\n· and ${approvable.size - 4} more" else ""),
+            confirm = "Approve all",
+            onConfirm = { confirmAction = null; approvable.forEach { actions.onAnswer(it.id, "Approve") } },
+            onDismiss = { confirmAction = null },
+        )
         "stale" -> ConfirmSheet(
             icon = Icons.Rounded.CleaningServices,
             eyebrow = "Approvals",

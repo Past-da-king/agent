@@ -198,7 +198,11 @@ class WakeUpService : Service() {
         fun ensureChannel(context: Context) {
             if (Build.VERSION.SDK_INT < 26) return
             val nm = context.getSystemService(NotificationManager::class.java) ?: return
-            if (nm.getNotificationChannel(CHANNEL) != null) return
+            val existing = nm.getNotificationChannel(CHANNEL)
+            // Android keeps "override Do Not Disturb" only for an app that holds Do Not Disturb access when it creates or
+            // updates the channel. Made before he granted that access, the channel stayed silent in DND for good
+            // (18 Dec 2026): send it again once the access is there, which lets Android turn the override on.
+            if (existing != null && (existing.canBypassDnd() || !nm.isNotificationPolicyAccessGranted)) return
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Wake-ups", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "Rings until you answer when something needs you now"
                 setSound(null, null) // the service plays the alarm itself, on the alarm stream
