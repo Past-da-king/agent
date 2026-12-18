@@ -18,6 +18,9 @@ final class Alerts: NSObject, UIApplicationDelegate, UNUserNotificationCenterDel
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         let center = UNUserNotificationCenter.current()
         center.delegate = self
+        center.setNotificationCategories(Self.wakeCategories)
+        // Answers from the alarm (AlarmKit intents) land in WakeCenter, which must exist from launch.
+        _ = WakeCenter.shared
         BackgroundRefresh.shared.register()
         if Self.apnsEnabled {
             Task {
@@ -34,7 +37,26 @@ final class Alerts: NSObject, UIApplicationDelegate, UNUserNotificationCenterDel
         BackgroundRefresh.shared.scheduleNext()
     }
 
+    /// The fallback wake-up notification's buttons (no AlarmKit): I'm on it, Snooze, and Open when it has a link.
+    static var wakeCategories: Set<UNNotificationCategory> {
+        let ack = UNNotificationAction(identifier: "wake.ack", title: "I'm on it", options: [], icon: UNNotificationActionIcon(systemImageName: "checkmark"))
+        let snooze = UNNotificationAction(identifier: "wake.snooze", title: "Snooze", options: [], icon: UNNotificationActionIcon(systemImageName: "zzz"))
+        let open = UNNotificationAction(identifier: "wake.open", title: "Open", options: [.foreground], icon: UNNotificationActionIcon(systemImageName: "arrow.up.forward.app"))
+        return [
+            UNNotificationCategory(identifier: "wake", actions: [ack, snooze], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: "wake.link", actions: [ack, snooze, open], intentIdentifiers: [], options: []),
+        ]
+    }
+
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        let info = response.notification.request.content.userInfo
+        if info["kind"] as? String == "wake", let id = info["wakeID"] as? String {
+            let action = response.actionIdentifier
+            let answer = action == "wake.ack" ? "ack" : action == "wake.snooze" ? "snooze" : action == "wake.open" ? "open" : ""
+            // A plain tap opens Agent on the ringing screen; the buttons answer straight away.
+            if !answer.isEmpty { await WakeCenter.shared.answer(id, answer) }
+            return
+        }
         let kind = response.notification.request.content.userInfo["kind"] as? String
         await MainActor.run {
             NotificationCenter.default.post(name: .init("openUpdate"), object: kind)
@@ -46,7 +68,11 @@ final class Alerts: NSObject, UIApplicationDelegate, UNUserNotificationCenterDel
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
         let id = notification.request.identifier
-        if id.hasPrefix("wake.") || id.hasPrefix("bg.approval.") {
+        if id.hasPrefix("wake.") {
+            // The ringing screen is already up in the app; the sound keeps it audible every 30 s.
+            return notification.request.content.sound == nil ? [.list] : [.sound, .list]
+        }
+        if id.hasPrefix("bg.approval.") {
             return [.sound, .banner]
         }
         return []

@@ -239,5 +239,10 @@ struct LiveCallWidget: Widget {
             TalkToHinaControl()
             AskHinaControl()
         }
+        #if canImport(AlarmKit)
+        if #available(iOSApplicationExtension 26.0, *) {
+            WakeAlarmWidget()
+        }
+        #endif
     }
 }

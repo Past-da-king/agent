@@ -2,61 +2,12 @@ import SwiftUI
 import AgentProtocol
 import UserNotifications
 
+/// A wake-up row for the Wake-ups screen (WakeCenter owns the rules and the alarms).
 struct Wake: Identifiable {
     let id, title, action, severity: String
     let at: Date
-    static func parse(_ snapshot: [String: Any], device: String?) -> [Wake] {
-        let now = Date()
-        let server = snapshot["now"] as? Double ?? now.timeIntervalSince1970 * 1000
-        return (snapshot["wakes"] as? [[String: Any]] ?? []).compactMap { row -> Wake? in
-            guard let id = row["id"] as? String, let title = row["title"] as? String,
-                  let ring = row["ringAt"] as? Double else { return nil }
-            let targets = row["targets"] as? [String] ?? []
-            let severity = row["severity"] as? String ?? "urgent"
-            let targeted = targets.isEmpty || targets.contains(device ?? "") || severity == "critical"
-            if !targeted && severity == "heads_up" { return nil }
-            return Wake(id: id, title: title, action: row["whatToDo"] as? String ?? "", severity: severity,
-                        at: now.addingTimeInterval((ring - server) / 1000 + (targeted ? 0 : 60)))
-        }.sorted { $0.at < $1.at }
-    }
-
-    static func schedule(_ wakes: [Wake]) async {
-        let center = UNUserNotificationCenter.current()
-        let old = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix("wake.") }
-        guard !Task.isCancelled else { return }
-        center.removePendingNotificationRequests(withIdentifiers: old)
-        for wake in wakes.prefix(60) where wake.at.timeIntervalSinceNow > 1 {
-            guard !Task.isCancelled else { return }
-            let content = UNMutableNotificationContent()
-            content.title = "Agent"
-            content.body = "Open Agent to review a wake-up."
-            if wake.severity != "heads_up" {
-                content.sound = .default
-                #if !SIDELOAD
-                content.interruptionLevel = .timeSensitive
-                #endif
-            }
-            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, wake.at.timeIntervalSinceNow), repeats: false)
-            try? await center.add(UNNotificationRequest(identifier: "wake." + wake.id, content: content, trigger: trigger))
-        }
-    }
-}
-
-struct WakeStrip: View {
-    @ObservedObject var model: ChatModel
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            if let wake = model.wakes.first, wake.at <= context.date {
-                VStack(alignment: .leading) {
-                    Label(wake.title, systemImage: "alarm.fill").font(.headline)
-                    Text(wake.action)
-                    HStack {
-                        Button("I'm on it") { Task { await model.respond(wake, snooze: false) } }
-                        Button("Snooze") { Task { await model.respond(wake, snooze: true) } }
-                    }.buttonStyle(.bordered).controlSize(.large).disabled(!model.online)
-                }.padding().frame(maxWidth: .infinity, alignment: .leading).background(.regularMaterial)
-            }
-        }
+    init(_ item: WakeItem) {
+        id = item.id; title = WakeRules.shownTitle(item); action = item.whatToDo; severity = item.severity; at = item.ringAt
     }
 }
 

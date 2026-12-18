@@ -82,16 +82,17 @@ final class ChatModel: ObservableObject {
     }
 
     private func applyWakes(_ snapshot: [String: Any]) {
-        wakes = Wake.parse(snapshot, device: link?.deviceID)
+        let center = WakeCenter.shared
+        center.model = self
+        center.apply(wire: snapshot)
+        wakes = center.live.map(Wake.init)
         schedule?.cancel()
-        schedule = Task { await Wake.schedule(wakes) }
+        schedule = Task { await center.linked() }
     }
 
     func respond(_ wake: Wake, snooze: Bool) async {
-        do {
-            _ = try await request(snooze ? "wakeups.snooze" : "wakeups.ack", [wake.id])
-            if let snapshot = try await request("wakeups.list", []) as? [String: Any] { applyWakes(snapshot) }
-        } catch { self.error = error.localizedDescription }
+        await WakeCenter.shared.answer(wake.id, snooze ? "snooze" : "ack")
+        wakes = WakeCenter.shared.live.map(Wake.init)
     }
 
     let library = AudioLibrary()

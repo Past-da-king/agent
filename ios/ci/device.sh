@@ -10,7 +10,7 @@ ruby -ryaml -e '
   app.delete("entitlements")
   app.fetch("dependencies").select! { |item| item.key?("package") || keep.include?(item["target"]) }
   props = app.fetch("info").fetch("properties")
-  props.delete("NSSupportsLiveActivities")
+  # NSSupportsLiveActivities stays: AlarmKit wake-ups show their Live Activity.
   props["UIBackgroundModes"] = ["audio", "fetch"]
   props["AgentAPNsEnabled"] = false
   app.fetch("settings").fetch("base")["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] = "SIDELOAD"

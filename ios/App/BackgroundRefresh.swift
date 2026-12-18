@@ -99,12 +99,13 @@ final class BackgroundRefresh {
         task.setTaskCompleted(success: ok)
     }
 
-    /// Connects briefly to the paired node, pulls the newest chat snapshot, and posts local notifications
-    /// for any new Hina replies or pending approval/question cards.
-    func fetchAndNotify() async -> Bool {
-        guard let saved = LinkStore.load(), !saved.isEmpty else { return true }
+    /// A short-lived link to the paired node (the answer-order winner), for work while the app is off screen:
+    /// background refresh, and a wake-up answered from the alarm with the main link down. nil when not paired
+    /// or unreachable. The caller closes it.
+    func openNode() async -> NodeClient? {
+        guard let saved = LinkStore.load(), !saved.isEmpty else { return nil }
         let ordered = PairedNode.sortedForAnswerOrder(saved)
-        guard let primary = ordered.first else { return true }
+        guard let primary = ordered.first else { return nil }
 
         let target: Link
         let urls = primary.orderedAddresses
@@ -119,11 +120,25 @@ final class BackgroundRefresh {
         } else {
             target = primary
         }
-
         let node = NodeClient(link: target)
-        defer { node.close() }
         do {
             try await node.connect(target)
+            return node
+        } catch {
+            node.close()
+            return nil
+        }
+    }
+
+    /// Connects briefly to the paired node, pulls the newest chat snapshot, and posts local notifications
+    /// for any new Hina replies or pending approval/question cards.
+    func fetchAndNotify() async -> Bool {
+        guard LinkStore.load()?.isEmpty == false else { return true }
+        guard let node = await openNode() else { return false }
+        defer { node.close() }
+        do {
+            // Booked wake-ups made while the app was closed become real alarms now; answers given offline go out.
+            await WakeCenter.shared.sync(with: node)
             let page = try await node.call("data.list", ["chat_item", ["v": 2, "limit": 40]], timeoutSeconds: 8)
             guard let rawRows = page as? [[String: Any]] else { return false }
             let rows: [ChatRow] = rawRows.compactMap { obj in

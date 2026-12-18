@@ -352,18 +352,34 @@ extension Hub {
             }.frame(maxWidth: .infinity).padding(.vertical, 40).listRowBackground(Color.clear)
             route(.recordings)
         case .wakes:
-            if model.wakes.isEmpty { empty("No upcoming alarms", .wakes) }
-            ForEach(model.wakes) { wake in
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(wake.title).font(.headline)
-                    Text(wake.at.formatted()).foregroundStyle(.secondary)
-                    Text(wake.action)
-                    if wake.at <= Date() {
-                        HStack {
-                            Button("Snooze") { Task { await model.respond(wake, snooze: true) } }
-                            Button("I'm on it") { Task { await model.respond(wake, snooze: false) } }
-                        }.buttonStyle(.bordered)
+            WakeSettingsSection(center: WakeCenter.shared, model: model)
+            Section("Upcoming") {
+                if model.wakes.isEmpty { empty("No upcoming alarms", .wakes) }
+                ForEach(model.wakes) { wake in
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: WakeLook.symbol(wake.severity))
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 34, height: 34)
+                            .background(WakeLook.colour(wake.severity), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .accessibilityLabel(WakeRules.label(wake.severity))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(wake.title).font(.headline)
+                            Text(wake.at.formatted(date: .abbreviated, time: .shortened)).font(.subheadline).foregroundStyle(.secondary)
+                            if !wake.action.isEmpty { Text(wake.action).font(.subheadline) }
+                            if wake.at <= Date() {
+                                HStack {
+                                    Button("I'm on it") { Task { await model.respond(wake, snooze: false) } }
+                                        .buttonStyle(.borderedProminent)
+                                    Button("Snooze") { Task { await model.respond(wake, snooze: true) } }
+                                        .buttonStyle(.bordered)
+                                }
+                                .controlSize(.small)
+                                .padding(.top, 4)
+                            }
+                        }
                     }
+                    .padding(.vertical, 2)
                 }
             }
             route(.notifications)

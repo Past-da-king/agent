@@ -123,6 +123,7 @@ struct RootView: View {
     @ObservedObject var model: ChatModel
     @ObservedObject private var browser: AgentBrowser
     @EnvironmentObject private var call: LiveCall
+    @ObservedObject private var wakes = WakeCenter.shared
     @Environment(\.colorScheme) private var scheme
     @AppStorage("accent", store: Look.store) private var accent = "iris"
     private var palette: Palette { Palette(dark: scheme == .dark, colors: Accent.named(accent)) }
@@ -163,6 +164,13 @@ struct RootView: View {
         .fullScreenCover(isPresented: $call.presented) {
             LiveCallSheet(call: call, model: model, palette: palette)
         }
+        .fullScreenCover(isPresented: Binding(get: { (model.link != nil || model.fixture) && !wakes.ringing.isEmpty }, set: { _ in })) {
+            WakeRingScreen(center: wakes)
+        }
+        .sheet(isPresented: $wakes.explainer) {
+            WakeExplainerSheet(center: wakes, palette: palette)
+        }
+        .onAppear { wakes.model = model }
         #if DEBUG
         .task {
             if model.fixture && ProcessInfo.processInfo.arguments.contains("--preview-call-b6") {
@@ -434,7 +442,6 @@ struct ChatView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if !model.wakes.isEmpty { WakeStrip(model: model) }
             if model.connection == .offline && !model.fixture {
                 Button {
                     Task { await model.connect() }
