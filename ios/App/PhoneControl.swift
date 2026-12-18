@@ -43,13 +43,13 @@ enum RunnerEnvelope {
         var counter: UInt32 = 0
         var offset = 0
         while offset < out.count {
-            withUnsafeBytes(of: counter.bigEndian) { block.replaceSubrange(nonce.count..., with: $0) }
+            let c = counter
+            block.replaceSubrange(nonce.count..., with: [UInt8(c >> 24 & 0xff), UInt8(c >> 16 & 0xff), UInt8(c >> 8 & 0xff), UInt8(c & 0xff)])
             var mac = keyed
             mac.update(data: block)
             let end = min(offset + 32, out.count)
-            Data(mac.finalize()).withUnsafeBytes { stream in
-                for i in offset..<end { out[i] ^= stream[i - offset] }
-            }
+            let stream = Array(mac.finalize())
+            for i in offset..<end { out[i] ^= stream[i - offset] }
             offset = end
             counter += 1
         }
@@ -59,8 +59,7 @@ enum RunnerEnvelope {
     static func seal(_ body: Data, key: Data, nonce: Data, ts: Int) -> [String: Any] {
         let token = tokenBytes(key)
         let ct = xor(key: hmac(key, Data("ictrl-v1|enc-req".utf8) + nonce), nonce: nonce, data: body)
-        var be = UInt64(ts).bigEndian
-        let tsBytes = withUnsafeBytes(of: &be) { Data($0) }
+        let tsBytes = Data((0..<8).map { UInt8((UInt64(ts) >> UInt64((7 - $0) * 8)) & 0xff) })
         let macKey = hmac(key, Data("ictrl-v1|mac".utf8) + nonce)
         let tag = hmac(macKey, Data("v1".utf8) + token + tsBytes + nonce + ct)
         return ["v": 1, "tok": token.hex, "ts": ts, "nonce": nonce.hex, "ct": ct.base64EncodedString(), "tag": tag.hex]
