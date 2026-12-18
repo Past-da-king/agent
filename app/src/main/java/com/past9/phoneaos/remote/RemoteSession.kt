@@ -368,6 +368,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
             override fun onOpen(rpc: RpcClient) {
                 if (this@RemoteSession.rpc !== rpc) return
                 _state.value = LinkState.Connected(pick.brain, pick.url)
+                App.graph(app).whatsAppBridge.flush()
                 // The numbers of this computer start from what was kept for it; nothing this socket brings moves them
                 // until the catch-up says how far it read (SeqLedger).
                 ledgerEpoch++; ledgerPick = pick
@@ -2218,6 +2219,7 @@ object RemoteHub {
         stopSession(app)
         App.graph(app).settings.setExtra(KEY, null)
         _link.value = null
+        App.graph(app).whatsAppBridge.clear()
         synchronized(this) { db?.close(); db = null }
         app.deleteDatabase("linked.db")
     }

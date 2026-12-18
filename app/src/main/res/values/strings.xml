@@ -35,4 +35,6 @@
     <string name="live_listen">Listen with me</string>
     <string name="live_listen_hint">Hears your videos and music, and stays quiet until you ask. Not calls.</string>
     <string name="live_listen_on">Your agent hears what is playing.</string>
+    <string name="notif_whatsapp_title">Send WhatsApp messages to my agent</string>
+    <string name="notif_whatsapp_body">Forward message previews to your linked agent when notification access is on.</string>
 </resources>

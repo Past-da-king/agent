@@ -30,6 +30,7 @@ class Graph(context: Context) {
     /** People (the personal CRM, issue #13): every read and write goes through it, sealed with the device key. */
     val people get() = runtime.people
     val settings = SettingsStore(app)
+    internal val whatsAppBridge by lazy { com.past9.phoneaos.system.WhatsAppBridge(this) }
     val phone = AndroidPhone(app)
     /** Live cards the agent built (HTML + data), on Home and in chat. */
     val cards = com.past9.phoneaos.cards.CardStore(app)

@@ -26,6 +26,8 @@ class NotificationReader : NotificationListenerService() {
 
     override fun onListenerConnected() {
         live = this
+        com.past9.phoneaos.remote.RemoteHub.init(applicationContext)
+        App.graph(this).whatsAppBridge.flush()
         // Anything posted while the listener was unbound (first grant, a reinstall, the system killing it) is
         // still in the shade: pick it up, but never fire routines for it.
         runCatching { activeNotifications?.forEach { handle(it, live = false) } }
@@ -40,6 +42,7 @@ class NotificationReader : NotificationListenerService() {
 
     private fun handle(sbn: StatusBarNotification, live: Boolean) {
         val g = App.graph(this)
+        if (live) g.whatsAppBridge.capture(sbn)
         if (sbn.packageName == packageName || sbn.packageName !in g.settings.state.value.notifApps) return
         val n = sbn.notification ?: return
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return

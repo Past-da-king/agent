@@ -658,6 +658,11 @@ class MainActivity : ComponentActivity() {
                     val access = remember(backEntry) { androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(this@MainActivity).contains(packageName) }
                     NotificationsScreen(access, apps, settings.notifApps, notifRows, NotificationsActions(
                         onBack = { nav.popBackStack() },
+                        whatsappBridge = settings.whatsappBridge,
+                        onWhatsAppBridge = { on ->
+                            g.settings.setWhatsAppBridge(on)
+                            if (on) g.whatsAppBridge.flush() else g.whatsAppBridge.clear()
+                        },
                         onToggle = { pkg, on -> g.settings.setNotifApp(pkg, on); if (!on) scope.launch { g.db.notifications().forget(pkg) } },
                         onGrantAccess = { runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } },
                     ))

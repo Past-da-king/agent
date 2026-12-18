@@ -31,6 +31,8 @@ data class NotificationsActions(
     val onBack: () -> Unit = {},
     val onToggle: (String, Boolean) -> Unit = { _, _ -> },
     val onGrantAccess: () -> Unit = {},
+    val whatsappBridge: Boolean = true,
+    val onWhatsAppBridge: (Boolean) -> Unit = {},
 )
 
 /** Which apps the agent may read notifications from, and what it has seen. */
@@ -50,6 +52,17 @@ fun NotificationsScreen(access: Boolean, apps: List<PhoneApp>, allowed: Set<Stri
                     Text(stringResource(R.string.notif_access_body), color = MaterialTheme.colorScheme.onTertiaryContainer, style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(12.dp))
                     Button(onClick = actions.onGrantAccess, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.notif_open_settings)) }
+                }
+            }
+            item {
+                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(stringResource(R.string.notif_whatsapp_title), style = MaterialTheme.typography.titleSmall)
+                            Text(stringResource(R.string.notif_whatsapp_body), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(actions.whatsappBridge, actions.onWhatsAppBridge)
+                    }
                 }
             }
             if (recent.isNotEmpty()) {

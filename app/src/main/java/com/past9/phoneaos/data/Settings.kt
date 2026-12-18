@@ -61,6 +61,7 @@ data class AgentSettings(
     val accent: String = "iris",
     val mascot: String = "scout",
     val subKind: SubKind = SubKind.CLAUDE,
+    val whatsappBridge: Boolean = true,
     /** Apps whose notifications the agent may read (package names). Empty = none. */
     val notifApps: Set<String> = emptySet(),
     /** Browser profiles: separate cookie jars so work and personal accounts both stay signed in. */
@@ -147,6 +148,7 @@ class SettingsStore(context: Context) {
             liveEnabled = prefs.getBoolean("liveEnabled", false),
             autoPlayEarphones = prefs.getBoolean("autoPlayVoiceNotes", true),
             speakWithoutEarphones = prefs.getBoolean("speakWithoutEarphones", true),
+            whatsappBridge = prefs.getBoolean("whatsappBridge", true),
             notifApps = prefs.getStringSet("notifApps", emptySet()) ?: emptySet(),
             browserProfiles = (prefs.getString("browserProfiles", null) ?: "Personal").split("\n").filter { it.isNotBlank() }.ifEmpty { listOf("Personal") },
             subKind = runCatching { SubKind.valueOf(prefs.getString("subKind", "CLAUDE")!!) }.getOrDefault(SubKind.CLAUDE),
@@ -180,6 +182,16 @@ class SettingsStore(context: Context) {
     }
     fun setBaseUrl(url: String) = edit { putString("baseUrl", url.trim().trimEnd('/')) }
     fun setAllowHttp(on: Boolean) = edit { putBoolean("allowHttp", on) }
+    fun setWhatsAppBridge(on: Boolean) = edit {
+        putBoolean("whatsappBridge", on)
+        if (!on) putLong("whatsappBridgeEpoch", whatsappBridgeEpoch() + 1)
+    }
+    internal fun whatsappBridgeEpoch(): Long = prefs.getLong("whatsappBridgeEpoch", 0)
+    internal fun readWhatsAppQueue(): String? = secrets.getString("whatsapp_bridge_queue", null)
+    internal fun writeWhatsAppQueue(value: String?) {
+        check(secrets.edit().putString("whatsapp_bridge_queue", value).commit()) { "Couldn't save the WhatsApp queue." }
+    }
+
     fun setNotifApp(pkg: String, on: Boolean) = edit { putStringSet("notifApps", (_state.value.notifApps.toMutableSet().apply { if (on) add(pkg) else remove(pkg) })) }
     fun addBrowserProfile(name: String) = edit { putString("browserProfiles", (_state.value.browserProfiles + name.trim()).distinct().joinToString("\n")) }
     fun removeBrowserProfile(name: String) = edit { putString("browserProfiles", _state.value.browserProfiles.filter { it != name }.ifEmpty { listOf("Personal") }.joinToString("\n")) }
