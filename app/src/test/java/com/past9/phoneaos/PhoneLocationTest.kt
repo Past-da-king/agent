@@ -106,7 +106,8 @@ class PhoneLocationTest {
     @Test
     fun allTheTimeAndOnScreenComeFromWhatAndroidReallyEnforces() {
         // His A35, 29 Oct: permission ACCESS_BACKGROUND_LOCATION said nothing useful; the app-op said "foreground".
-        assertEquals(false, PhoneLocation.backgroundFrom(android.app.AppOpsManager.MODE_FOREGROUND, true))
+        assertEquals(true, PhoneLocation.backgroundFrom(android.app.AppOpsManager.MODE_FOREGROUND, true))
+        assertEquals(false, PhoneLocation.backgroundFrom(android.app.AppOpsManager.MODE_IGNORED, true))
         assertEquals(false, PhoneLocation.backgroundFrom(android.app.AppOpsManager.MODE_ALLOWED, false))
         assertEquals(true, PhoneLocation.backgroundFrom(android.app.AppOpsManager.MODE_ALLOWED, true))
         assertEquals(true, PhoneLocation.backgroundFrom(null, true))
@@ -140,13 +141,23 @@ class PhoneLocationTest {
         val fresh = PhoneLocation.Fix(1.0, 2.0, 5f, 0, 10_000, "network")
         val old = PhoneLocation.Fix(1.0, 2.0, 5f, 0, 600_000, "gps")
         assertEquals(fresh, PhoneLocation.freshest(listOf(old, fresh), 120))
+        assertEquals(null, PhoneLocation.reusableFix(listOf(fresh), 120, false))
+        assertEquals(fresh, PhoneLocation.reusableFix(listOf(fresh), 120, true))
+        val location = located("gps", 0).apply { speed = 10f; bearing = 180f }
+        val movingFix = PhoneLocationTool(app).fixOf(location, System.currentTimeMillis())
+        assertEquals(36f, movingFix.speedKmh!!, 0.001f)
+        assertEquals(180f, movingFix.bearing!!, 0.001f)
         assertEquals(null, PhoneLocation.freshest(listOf(old), 120))
         assertEquals(null, PhoneLocation.freshest(listOf(fresh), 0))
         assertEquals(listOf("fused", "network", "gps"), PhoneLocation.providers({ true }, 34))
         assertEquals(listOf("network", "gps"), PhoneLocation.providers({ true }, 30))
         assertEquals(listOf("gps"), PhoneLocation.providers({ it == "gps" }, 30))
         // No place name: coordinates only, and it says so.
+        val moving = PhoneLocation.result(fresh.copy(speedKmh = 36f, bearing = 180f), "fix", null)
+        assertEquals(36.0, moving.getDouble("speed_kmh"), 0.001)
+        assertEquals(180.0, moving.getDouble("bearing"), 0.001)
         val bare = PhoneLocation.result(fresh, "fix", null)
+        assertTrue(bare.isNull("speed_kmh")); assertTrue(bare.isNull("bearing"))
         assertTrue(bare.isNull("suburb")); assertTrue(bare.has("note"))
     }
 

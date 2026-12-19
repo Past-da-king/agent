@@ -74,9 +74,9 @@ object PhoneLocation {
         return backgroundFrom(mode, androidx.core.content.ContextCompat.checkSelfPermission(context, BACKGROUND) == android.content.pm.PackageManager.PERMISSION_GRANTED)
     }
 
-    /** Both must say yes: the permission flag (Android's real switch for a target-28 app) and the package app-op
-     *  (the op call reads the package mode, "allow", even while the uid mode is "foreground", seen on his A35). */
-    fun backgroundFrom(opMode: Int?, permGranted: Boolean): Boolean = permGranted && (opMode == null || opMode == android.app.AppOpsManager.MODE_ALLOWED)
+    /** Foreground app-op mode is not a denial when the separate background permission is granted;
+     * Android enforces the actual effective location access on the request. */
+    fun backgroundFrom(opMode: Int?, permGranted: Boolean): Boolean = permGranted && opMode != android.app.AppOpsManager.MODE_IGNORED && opMode != android.app.AppOpsManager.MODE_ERRORED
 
     fun settingsInstead(askMs: Long, background: Boolean) = !background && askMs < 1_500
 
@@ -127,7 +127,7 @@ object PhoneLocation {
     }
 
     /** A position from LocationManager, kept simple so the choice below is testable. */
-    data class Fix(val lat: Double, val lng: Double, val accuracyM: Float?, val timeMs: Long, val ageMs: Long, val provider: String)
+    data class Fix(val lat: Double, val lng: Double, val accuracyM: Float?, val timeMs: Long, val ageMs: Long, val provider: String, val speedKmh: Float? = null, val bearing: Float? = null)
 
     /** Providers to ask, best first: the fused one (Android 12+), then network (cheap), then GPS. */
     fun providers(enabled: (String) -> Boolean, sdk: Int = Build.VERSION.SDK_INT): List<String> {
@@ -141,11 +141,14 @@ object PhoneLocation {
     /** The newest last-known fix, if it is no older than maxAgeS. */
     fun freshest(fixes: List<Fix>, maxAgeS: Int): Fix? = fixes.filter { it.ageMs <= maxAgeS * 1000L }.minByOrNull { it.ageMs }
 
+    fun reusableFix(fixes: List<Fix>, maxAgeS: Int, onScreen: Boolean): Fix? = if (onScreen) freshest(fixes, maxAgeS) else null
+
     fun iso(ms: Long): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).apply { timeZone = TimeZone.getDefault() }.format(Date(ms))
 
     fun result(f: Fix, source: String, place: Address?): JSONObject = JSONObject()
         .put("lat", Math.round(f.lat * 1e6) / 1e6).put("lng", Math.round(f.lng * 1e6) / 1e6)
         .put("accuracy_m", f.accuracyM?.let { Math.round(it).toInt() } ?: JSONObject.NULL)
+        .put("speed_kmh", f.speedKmh?.toDouble() ?: JSONObject.NULL).put("bearing", f.bearing?.toDouble() ?: JSONObject.NULL)
         .put("timestamp", iso(f.timeMs)).put("age_s", f.ageMs / 1000).put("provider", f.provider).put("source", source)
         .apply {
             val suburb = place?.subLocality ?: place?.featureName?.takeIf { place.locality != null && it != place.locality && !it.any(Char::isDigit) }
@@ -211,7 +214,7 @@ class PhoneLocationTool(private val context: Context, private val askMs: Long = 
             runCatching { lm.getLastKnownLocation(p) }.getOrNull()?.let { fixOf(it, now) }
         }
         var source = "last_known"
-        var fix = PhoneLocation.freshest(known, maxAge)
+        var fix = PhoneLocation.reusableFix(known, maxAge, PhoneLocation.onScreen())
         if (fix == null) {
             fix = withTimeoutOrNull(timeoutS * 1000L) { oneFix(lm, providers) }?.let { fixOf(it, System.currentTimeMillis()) }
             source = "fix"
@@ -228,9 +231,9 @@ class PhoneLocationTool(private val context: Context, private val askMs: Long = 
         return out.toString()
     }
 
-    private fun fixOf(l: Location, now: Long): PhoneLocation.Fix {
+    internal fun fixOf(l: Location, now: Long): PhoneLocation.Fix {
         val age = if (l.elapsedRealtimeNanos > 0) (SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 1_000_000 else now - l.time
-        return PhoneLocation.Fix(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else null, l.time, age.coerceAtLeast(0), l.provider ?: "unknown")
+        return PhoneLocation.Fix(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else null, l.time, age.coerceAtLeast(0), l.provider ?: "unknown", if (l.hasSpeed()) l.speed * 3.6f else null, if (l.hasBearing()) l.bearing else null)
     }
 
     /** One position from the best provider that answers, then every listener is removed. */
@@ -244,7 +247,13 @@ class PhoneLocationTool(private val context: Context, private val askMs: Long = 
         }
         if (Build.VERSION.SDK_INT >= 30) {
             val cancel = android.os.CancellationSignal()
-            providers.forEach { p -> runCatching { lm.getCurrentLocation(p, cancel, context.mainExecutor) { done(it) } } }
+            val accurate = providers.filter { it == LocationManager.GPS_PROVIDER || (Build.VERSION.SDK_INT >= 31 && it == LocationManager.FUSED_PROVIDER) }.ifEmpty { providers }
+            accurate.forEach { p -> runCatching {
+                if (Build.VERSION.SDK_INT >= 31) {
+                    val request = android.location.LocationRequest.Builder(0).setQuality(android.location.LocationRequest.QUALITY_HIGH_ACCURACY).setMaxUpdateAgeMillis(0).build()
+                    lm.getCurrentLocation(p, request, cancel, context.mainExecutor) { done(it) }
+                } else lm.getCurrentLocation(p, cancel, context.mainExecutor) { done(it) }
+            } }
             cont.invokeOnCancellation { cancel.cancel() }
         } else {
             providers.forEach { p ->
