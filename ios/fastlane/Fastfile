@@ -57,4 +57,31 @@ platform :ios do
       delete_keychain(name: keychain)
     end
   end
+
+  desc "Automatic signing: archive, sign through the App Store Connect API key, upload to TestFlight"
+  lane :beta_auto do
+    UI.user_error!("Use a protected ios release push") unless
+      ENV["GITHUB_REF"] == "refs/heads/ios" && ENV["GITHUB_EVENT_NAME"] == "push" &&
+      ENV["GITHUB_REPOSITORY"] == "Past-da-king/agent"
+    bundle = "com.past9.agent.ios"
+    key_path = ENV.fetch("ASC_KEY_PATH")
+    api = app_store_connect_api_key(key_id: ENV.fetch("ASC_KEY_ID"), issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+                                    key_filepath: key_path, in_house: false)
+    # The team id is not a secret and not in the three keys: read it from the registered bundle id (seedId).
+    team = ENV["APPLE_TEAM_ID"].to_s
+    if team.empty?
+      found = Spaceship::ConnectAPI::BundleId.find(bundle)
+      team = found&.seed_id.to_s
+    end
+    UI.user_error!("Register bundle id #{bundle} in App Store Connect first (see docs/ios/testflight.md), or set APPLE_TEAM_ID") unless team.match?(/\A[A-Z0-9]{10}\z/)
+    build = "#{ENV.fetch('IOS_BUILD_BASE', '18')}.#{ENV.fetch('GITHUB_RUN_NUMBER', Time.now.to_i.to_s)}"
+    auth = "-allowProvisioningUpdates -authenticationKeyPath #{key_path} -authenticationKeyID #{ENV.fetch('ASC_KEY_ID')} -authenticationKeyIssuerID #{ENV.fetch('ASC_ISSUER_ID')}"
+    ipa = build_app(project: File.join(ENV.fetch("GITHUB_WORKSPACE"), "ios", "Agent.xcodeproj"), scheme: "Agent",
+                    configuration: "Release", export_method: "app-store", output_directory: "artifacts",
+                    xcargs: "#{auth} DEVELOPMENT_TEAM=#{team} CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION=#{build}",
+                    export_xcargs: auth,
+                    export_options: { signingStyle: "automatic", teamID: team, method: "app-store-connect" })
+    upload_to_testflight(api_key: api, app_identifier: bundle, ipa: ipa,
+                         distribute_external: false, skip_waiting_for_build_processing: true)
+  end
 end

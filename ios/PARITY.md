@@ -2,6 +2,36 @@
 
 Android source 8a5de85. Each entry maps a source surface to its iPhone destination. Checked entries cover the named interaction only. Open entries include partial equivalents, node-only features and device checks.
 
+## Build 18 parity audit (19 Dec 2026)
+
+Android source: main plus feat/live-location (f77e82a), fix/android-background-location (cb61513), feat/holiday-polish-132.
+
+| Feature / device tool | iPhone status |
+| --- | --- |
+| Chat, helpers, projects, approvals, tasks, memory, routines, people | On iOS |
+| Authenticator Codes and Passwords | On iOS (builds 12 to 16) |
+| Wake-ups | On iOS (AlarmKit alarms, build 15) |
+| Voice notes, Live voice call, floating chip | On iOS |
+| Files, receive_file, share extension, transfers in | On iOS |
+| Browser tools (browser_*) | On iOS |
+| Screen sharing to the agent (screen_look) | On iOS (ReplayKit broadcast, read only) |
+| Phone control (tap, type, swipe, open app) | On iOS via iCTRL runner (build 17), needs Mac or StikDebug once |
+| phone_location with fresh background fix, speed, bearing | **Built in 18** (CoreLocation, Always asked once) |
+| location_live_start / location_live_stop, device.location_live events | **Built in 18** (same payload as Android; blue indicator, Live Activity, Shortcuts) |
+| nav_status walking directions for this phone | Works through the live stream (node side) |
+| notify_user | **Built in 18** (local notification) |
+| Shortcuts: share live location, stop, ask, talk, codes | **Built in 18** for location, others earlier |
+| phone_files, phone_file_get, photos_recent, transfer_serve | Buildable, not yet (iOS sandbox: app Files and Photos only) |
+| phone_logs | Buildable, not yet |
+| vault_confirm / vault_enrol (fingerprint on the phone) | Buildable (Face ID), not yet |
+| WhatsApp bridge (notification previews to the server) | Impossible: iOS apps cannot read other apps' notifications. Closest: the share sheet (forward a chat or media to Agent) |
+| notifications_read, notification_act, notifications_wait_code | Impossible (no notification listener). Closest: Authenticator codes and the Messages one-time-code autofill |
+| Background (hidden) screen, screen_* on other apps | Impossible (no virtual display, no accessibility service). Closest: iCTRL phone control on the front screen |
+| android_intent, android_apps, macrodroid_run | Impossible. Closest: Shortcuts and App Intents |
+| play_media, media_control for other apps | Impossible. Closest: Shortcuts media actions |
+| Default assistant, wake word | Impossible to replace Siri. Closest: Action button, Back Tap, Shortcuts, Ask Hina overlay |
+| place_whatsapp_call, call voice bridge | Impossible (no call audio routing for third parties) |
+
 ## Reading the checklist
 
 A check means a native equivalent is implemented for that control. It does not certify every action on a physical phone. Simulator examples use sample data. Blank boxes identify remaining work, a different platform capability or a component without a separate phone control.
