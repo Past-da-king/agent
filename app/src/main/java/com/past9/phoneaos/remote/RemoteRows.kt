@@ -346,6 +346,29 @@ object RemoteRows {
         return out.distinct()
     }
 
+    /** Preserve the phone's thumbnails when the authoritative server row replaces its optimistic echo. */
+    fun mergeSentMedia(incoming: String, previous: String?): String {
+        val m = runCatching { JSONObject(incoming) }.getOrElse { JSONObject() }
+        val old = runCatching { JSONObject(previous ?: "{}") }.getOrElse { JSONObject() }
+        val id = m.optString("rid")
+        if (!id.startsWith("send-") || old.optString("rid") != id) return incoming
+        for (key in listOf("images", "files")) {
+            if ((m.optJSONArray(key)?.length() ?: 0) == 0) old.optJSONArray(key)?.let { m.put(key, it) }
+        }
+        val files = ArrayList<String>()
+        m.optJSONArray("files")?.let { a -> for (i in 0 until a.length()) a.optString(i).takeIf { it.isNotBlank() }?.let(files::add) }
+        m.optJSONArray("attachments")?.let { a ->
+            for (i in 0 until a.length()) a.optJSONObject(i)?.let { item ->
+                if (!item.optString("mime").startsWith("image/")) {
+                    val name = item.optString("name").ifBlank { java.io.File(item.optString("path")).name }
+                    if (name.isNotBlank() && name !in files) files.add(name)
+                }
+            }
+        }
+        if (files.isNotEmpty()) m.put("files", org.json.JSONArray(files))
+        return m.toString()
+    }
+
     /** The same meta with each fetched picture pointing at its copy on the phone; image attachments become "images", which the phone draws. */
     fun withLocalMedia(meta: JSONObject, local: Map<String, String>): JSONObject {
         val m = JSONObject(meta.toString())

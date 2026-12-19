@@ -48,6 +48,17 @@ class OutboxAndRepliesTest {
         assertNull("the real row carries no outbox entry, so it is never sent again", Outbox.entry(real.meta))
     }
 
+    @Test fun serverEchoKeepsSentAttachmentsAndRemovesOutbox() {
+        val ids = RemoteIds()
+        val echo = Outbox.echo("abcd-3", "", now, listOf("/private/photo.jpg"), listOf("/private/clip.mp4"), null, ids)
+        val server = RemoteRows.chat(JSONObject().put("id", "send-abcd-3").put("createdAt", now).put("kind", "user").put("text", "").put("meta", "{\"attachments\":[{\"path\":\"/server/photo.jpg\",\"mime\":\"image/jpeg\"},{\"path\":\"/server/clip.mp4\",\"mime\":\"video/mp4\"}]}"), ids)
+        val merged = JSONObject(RemoteRows.mergeSentMedia(server.meta, echo.meta))
+        assertEquals("/private/photo.jpg", merged.getJSONArray("images").getString(0))
+        assertEquals("clip.mp4", merged.getJSONArray("files").getString(0))
+        assertNull(Outbox.entry(merged.toString()))
+        assertEquals(merged.toString(), RemoteRows.mergeSentMedia(merged.toString(), merged.toString()))
+    }
+
     @Test fun onlyAFreshEntryThatDidNotGiveUpGoesAgainByItself() {
         val e = Outbox.entry(Outbox.echo("a", "hi", now, emptyList(), emptyList(), null, RemoteIds()).meta)!!
         assertTrue(Outbox.resendsByItself(e, now + 60_000))

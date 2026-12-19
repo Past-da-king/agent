@@ -716,7 +716,19 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
 
     /** Into the outbox: the echo row on screen at once, carrying all it needs to be sent again. */
     private suspend fun queueMain(words: String, images: List<String>, files: List<String>, takeId: String?, voice: Boolean = false): Long {
-        val echo = Outbox.echo(java.util.UUID.randomUUID().toString(), words, System.currentTimeMillis(), images, files, takeId, ids, voice)
+        val sendId = java.util.UUID.randomUUID().toString()
+        // Picker and camera cache files can disappear while offline or after a restart. Keep a private durable copy.
+        val kept = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val dir = File(app.filesDir, "sent-attachments/$sendId").apply { mkdirs() }
+            (images + files).mapIndexed { index, path ->
+                val source = File(path)
+                if (!source.isFile) throw java.io.IOException("${source.name} is no longer on this phone.")
+                val target = File(File(dir, index.toString()).apply { mkdirs() }, source.name)
+                source.copyTo(target, overwrite = true)
+                target.absolutePath
+            }
+        }
+        val echo = Outbox.echo(sendId, words, System.currentTimeMillis(), kept.take(images.size), kept.drop(images.size), takeId, ids, voice)
         putChat(echo)
         return echo.id
     }
@@ -1055,7 +1067,11 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         gone.chunked(400).forEach { part -> w.execSQL("DELETE FROM $table WHERE id IN (${part.joinToString(",")})") }
     }
 
-    private suspend fun putChat(c: ChatItem) { if (db.chat().get(c.id) == null) db.chat().insert(c) else db.chat().update(c) }
+    private suspend fun putChat(c: ChatItem) {
+        val previous = db.chat().get(c.id)
+        val row = if (previous == null) c else c.copy(meta = RemoteRows.mergeSentMedia(c.meta, previous.meta))
+        if (previous == null) db.chat().insert(row) else db.chat().update(row)
+    }
     private suspend fun putMemory(m: MemoryRow) { if (db.memory().get(m.id) == null) db.memory().insert(m) else db.memory().update(m) }
     private suspend fun putGoal(g: com.past9.phoneaos.data.GoalRow) { if (db.tasks().goal(g.id) == null) db.tasks().insertGoal(g) else db.tasks().updateGoal(g) }
     private suspend fun putTask(t: TaskRow) { if (db.tasks().task(t.id) == null) db.tasks().insertTask(t) else db.tasks().updateTask(t) }
@@ -2030,7 +2046,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
             }
             if (local.isEmpty()) return@launch
             val lid = ids.localOrNull(row.optString("id")) ?: return@launch
-            db.chat().get(lid)?.let { db.chat().update(it.copy(meta = RemoteRows.withLocalMedia(meta, local).toString())) }
+            db.chat().get(lid)?.let { db.chat().update(it.copy(meta = RemoteRows.withLocalMedia(JSONObject(it.meta), local).toString())) }
         }
     }
 
