@@ -46,7 +46,7 @@ test("BackgroundRefresh, APNs gate, and zero-lag voice send are wired for Build 
   assert.match(alertsSwift, /didReceiveRemoteNotification/);
   assert.match(projectYml, /BGTaskSchedulerPermittedIdentifiers/);
   assert.match(projectYml, /AgentAPNsEnabled:\s*true/);
-  assert.match(deviceSh, /"UIBackgroundModes"\]\s*=\s*\["audio",\s*"fetch"\]/);
+  assert.match(deviceSh, /"UIBackgroundModes"\]\s*=\s*\["audio",\s*"fetch",\s*"location"\]/);
   assert.match(deviceSh, /"AgentAPNsEnabled"\]\s*=\s*false/);
 });
 
