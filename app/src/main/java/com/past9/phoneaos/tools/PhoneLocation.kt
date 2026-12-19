@@ -240,8 +240,9 @@ class PhoneLocationTool(private val context: Context, private val askMs: Long = 
     @SuppressLint("MissingPermission")
     private suspend fun oneFix(lm: LocationManager, providers: List<String>): Location? = suspendCancellableCoroutine { cont ->
         val listeners = mutableListOf<LocationListener>()
+        val startedNs = SystemClock.elapsedRealtimeNanos()
         fun done(l: Location?) {
-            if (l == null || !cont.isActive) return
+            if (l == null || !cont.isActive || (l.elapsedRealtimeNanos > 0 && l.elapsedRealtimeNanos < startedNs)) return
             listeners.forEach { runCatching { lm.removeUpdates(it) } }
             cont.resume(l)
         }
@@ -250,7 +251,7 @@ class PhoneLocationTool(private val context: Context, private val askMs: Long = 
             val accurate = providers.filter { it == LocationManager.GPS_PROVIDER || (Build.VERSION.SDK_INT >= 31 && it == LocationManager.FUSED_PROVIDER) }.ifEmpty { providers }
             accurate.forEach { p -> runCatching {
                 if (Build.VERSION.SDK_INT >= 31) {
-                    val request = android.location.LocationRequest.Builder(0).setQuality(android.location.LocationRequest.QUALITY_HIGH_ACCURACY).setMaxUpdateAgeMillis(0).build()
+                    val request = android.location.LocationRequest.Builder(0).setQuality(android.location.LocationRequest.QUALITY_HIGH_ACCURACY).build()
                     lm.getCurrentLocation(p, request, cancel, context.mainExecutor) { done(it) }
                 } else lm.getCurrentLocation(p, cancel, context.mainExecutor) { done(it) }
             } }
