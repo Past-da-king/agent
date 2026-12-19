@@ -218,7 +218,7 @@ final class NodeClient {
         var legacyFile = receiveFile
         legacyFile["name"] = "file_receive"
         legacyFile["description"] = "Receive a file up to 16 MB in one request."
-        return [receiveFile, legacyFile] + AgentBrowser.toolManifest + ScreenShareManager.toolManifest + PhoneControl.toolManifest
+        return [receiveFile, legacyFile] + AgentBrowser.toolManifest + ScreenShareManager.toolManifest + PhoneControl.toolManifest + LocationTools.toolManifest
     }
 
     func attachment(_ path: String, on link: Link) async throws -> Data {

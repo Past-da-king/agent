@@ -11,7 +11,7 @@ ruby -ryaml -e '
   app.fetch("dependencies").select! { |item| item.key?("package") || keep.include?(item["target"]) }
   props = app.fetch("info").fetch("properties")
   # NSSupportsLiveActivities stays: AlarmKit wake-ups show their Live Activity.
-  props["UIBackgroundModes"] = ["audio", "fetch"]
+  props["UIBackgroundModes"] = ["audio", "fetch", "location"]
   props["AgentAPNsEnabled"] = false
   app.fetch("settings").fetch("base")["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] = "SIDELOAD"
   %w[AgentShare AgentWidget AgentBroadcast].each do |ext_name|

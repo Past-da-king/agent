@@ -90,6 +90,18 @@ struct AgentShortcuts: AppShortcutsProvider {
             systemImageName: "lock.shield"
         )
         AppShortcut(
+            intent: StartLiveLocationIntent(),
+            phrases: ["Share live location in \(.applicationName)"],
+            shortTitle: "Share live location",
+            systemImageName: "location.fill"
+        )
+        AppShortcut(
+            intent: StopLiveLocationIntent(),
+            phrases: ["Stop sharing location in \(.applicationName)"],
+            shortTitle: "Stop sharing location",
+            systemImageName: "location.slash"
+        )
+        AppShortcut(
             intent: AskHinaIntent(),
             phrases: [
                 "Ask Hina in \(.applicationName)",

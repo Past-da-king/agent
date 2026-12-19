@@ -75,6 +75,7 @@ final class ChatModel: ObservableObject {
     let browser = AgentBrowser()
     let screenShare = ScreenShareManager()
     let phoneControl = PhoneControl()
+    let location = PhoneLocationService.shared
 
     var runningCount: Int {
         guard online || fixture else { return 0 }
@@ -269,6 +270,10 @@ final class ChatModel: ObservableObject {
 
     init() {
         restoreQueue()
+        location.sender = { [weak self] payload in
+            guard let self else { throw WireError.disconnected }
+            _ = try await self.request("device.location_live", [payload])
+        }
         watchNetwork()
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
@@ -1120,6 +1125,15 @@ final class ChatModel: ObservableObject {
                 Task {
                     do {
                         let result = try await self.browser.execute(tool: tool, args: args, model: self)
+                        _ = try? await client.call("device.result", [id, true, result])
+                    } catch {
+                        _ = try? await client.call("device.result", [id, false, error.localizedDescription])
+                    }
+                }
+            } else if LocationTools.handles(tool) {
+                Task {
+                    do {
+                        let result = try await LocationTools.execute(tool: tool, args: args)
                         _ = try? await client.call("device.result", [id, true, result])
                     } catch {
                         _ = try? await client.call("device.result", [id, false, error.localizedDescription])

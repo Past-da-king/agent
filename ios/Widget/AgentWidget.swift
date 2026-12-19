@@ -225,6 +225,45 @@ struct LiveCallWidget: Widget {
         }
     }
 }
+struct LiveLocationWidget: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: LiveLocationActivity.self) { context in
+            HStack(spacing: 12) {
+                Image(systemName: "location.fill").foregroundStyle(Color.blue)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Sharing live location").font(.headline)
+                    Text(context.attributes.reason.isEmpty ? "Your agent can see where you are" : context.attributes.reason)
+                        .font(.caption.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer()
+                Text(timerInterval: Date()...max(context.state.ends, Date()), countsDown: true)
+                    .font(.subheadline.monospacedDigit().weight(.semibold)).frame(width: 56)
+            }
+            .padding()
+            .widgetURL(URL(string: "agent://location"))
+        } dynamicIsland: { context in
+            DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) { Label("Live location", systemImage: "location.fill").font(.headline) }
+                DynamicIslandExpandedRegion(.trailing) {
+                    Text(timerInterval: Date()...max(context.state.ends, Date()), countsDown: true)
+                        .font(.subheadline.monospacedDigit()).frame(width: 56)
+                }
+                DynamicIslandExpandedRegion(.bottom) {
+                    Text(context.state.speedKmh.map { String(format: "%.1f km/h", $0) } ?? "Open Agent to stop sharing")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                }
+            } compactLeading: {
+                Image(systemName: "location.fill").foregroundStyle(Color.blue)
+            } compactTrailing: {
+                Text(timerInterval: Date()...max(context.state.ends, Date()), countsDown: true)
+                    .font(.caption2.monospacedDigit()).frame(width: 40)
+            } minimal: {
+                Image(systemName: "location.fill").foregroundStyle(Color.blue)
+            }
+            .widgetURL(URL(string: "agent://location"))
+        }
+    }
+}
 #endif
 
 @main struct AgentWidgets: WidgetBundle {
@@ -234,6 +273,7 @@ struct LiveCallWidget: Widget {
         #if !SIDELOAD
         Working()
         LiveCallWidget()
+        LiveLocationWidget()
         #endif
         if #available(iOSApplicationExtension 18.0, *) {
             TalkToHinaControl()
