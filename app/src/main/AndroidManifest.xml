@@ -36,6 +36,7 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <!-- phone_location: an agent on a linked computer asks while the phone is in his pocket (asked once). -->
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <!-- Wake-ups: ring through Do Not Disturb, full screen over the lock screen and over other apps, until he answers. -->
@@ -606,6 +607,7 @@
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
         </service>
+        <service android:name=".remote.LiveLocationService" android:exported="false" android:foregroundServiceType="location" />
         <service android:name=".wakeup.WakeChannelService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Keeps a tiny link to the user's own computer open so an urgent wake-up they set up reaches the phone in seconds" />
         </service>

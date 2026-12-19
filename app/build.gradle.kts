@@ -16,8 +16,8 @@ android {
     applicationId = "com.past9.phoneaos"
     minSdk = 28
     targetSdk = 28
-    versionCode = 238
-    versionName = "0.15.134"
+    versionCode = 239
+    versionName = "0.15.135"
     // Android never lets an installed app rename itself or change the icon Samsung shows on
     // notifications, so a personal build bakes the owner's agent in: -PagentName=Hina -PagentIcon=ic_app_heart_red
     resValue("string", "app_name", (project.findProperty("agentName") as String?) ?: "Agent")
@@ -120,6 +120,7 @@ val strippedSftp = tasks.register<Jar>("strippedSftp") {
 }
 
 dependencies {
+  implementation("com.google.android.gms:play-services-location:21.3.0")
   implementation(platform(libs.androidx.compose.bom))
   implementation(libs.androidx.core.ktx)
   implementation(libs.androidx.activity.compose)

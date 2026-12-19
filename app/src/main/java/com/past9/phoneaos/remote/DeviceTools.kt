@@ -47,7 +47,7 @@ object DeviceTools {
         "browser_upload", "browser_open", "site_probe", "site_catalog", "browser_read", "browser_click", "browser_type", "browser_press_key", "browser_wait_for", "browser_scroll",
         "browser_back", "browser_show_user", "browser_look", "browser_handoff", "browser_eval", "browser_network", "browser_console", "browser_call_voice", "place_whatsapp_call",
         "webapp_list", "webapp_test",
-        "receive_file", "transfer_serve", "phone_file_get", "phone_files_organise", "notifications_read", "notifications_wait_code", "notification_act", "phone_files", "photos_recent", "ask_user", "request_approval", "notify_user", "phone_location",
+        "receive_file", "transfer_serve", "phone_file_get", "phone_files_organise", "notifications_read", "notifications_wait_code", "notification_act", "phone_files", "photos_recent", "ask_user", "request_approval", "notify_user", "phone_location", "location_live_start", "location_live_stop",
         "vault_confirm", "vault_enrol",
         "android_intent", "android_apps", "macrodroid_run", "play_media", "media_control",
         "screen_open_app", "screen_look", "screen_tap", "screen_type", "screen_swipe", "screen_key", "screen_wait", "screen_close", "screen_status",
@@ -84,7 +84,7 @@ object DeviceTools {
         name == "receive_file" || name == "transfer_serve" || name == "phone_files" || name == "photos_recent" || name == "phone_file_get" || name == "phone_files_organise" -> "files"
         name == "ask_user" || name == "request_approval" || name == "vault_confirm" || name == "vault_enrol" -> "approval"
         name == "notify_user" -> "phone"
-        name == "phone_location" -> "location"
+        name == "phone_location" || name == "location_live_start" || name == "location_live_stop" -> "location"
         name == "phone_logs" -> "logs"
         name == "macrodroid_run" || name == "android_intent" || name == "android_apps" || name == "play_media" || name == "media_control" -> "automation"
         name.startsWith("screen_") || name.startsWith("app_") -> "screen"
@@ -94,9 +94,12 @@ object DeviceTools {
     fun allowed(context: Context, group: String): Boolean = if (group == "screen") com.past9.phoneaos.screen.Screens.on(context) else
         App.graph(context).settings.extra("remote_share_$group")?.let { it == "1" } ?: (GROUPS[group] ?: false)
 
-    fun setAllowed(context: Context, group: String, on: Boolean) = App.graph(context).settings.setExtra("remote_share_$group", if (on) "1" else "0")
+    fun setAllowed(context: Context, group: String, on: Boolean) {
+        App.graph(context).settings.setExtra("remote_share_$group", if (on) "1" else "0")
+        if (group == "location" && !on) { LiveLocation.session = null; com.past9.phoneaos.system.ForegroundGuard.stop(context, LiveLocationService::class.java) }
+    }
 
-    private fun all(context: Context): List<Tool> {
+    private fun all(context: Context, session: RemoteSession? = null): List<Tool> {
         val g = App.graph(context)
         return com.past9.phoneaos.tools.browserTools(context) + listOf(
             com.past9.phoneaos.tools.NotificationsTool(g.db.notifications()) { g.settings.state.value.notifApps },
@@ -105,7 +108,7 @@ object DeviceTools {
             // A computer's agent takes files from the phone and tidies its folders (8 Dec 2026).
             PhoneFileGetTool(context), com.past9.phoneaos.tools.PhoneFilesOrganiseTool(context),
             com.past9.phoneaos.tools.AskUserTool(), com.past9.phoneaos.tools.ApprovalTool(), com.past9.phoneaos.tools.NotifyTool(),
-            com.past9.phoneaos.tools.PhoneLocationTool(context),
+            com.past9.phoneaos.tools.PhoneLocationTool(context), LiveLocationStartTool(context, session), LiveLocationStopTool(context),
             // The computer's Vault lock: his fingerprint confirms each use of a locked item (vaultgate/).
             com.past9.phoneaos.vaultgate.VaultConfirmTool(context), com.past9.phoneaos.vaultgate.VaultEnrolTool(context),
             com.past9.phoneaos.tools.PhotosTool(context),
@@ -120,20 +123,20 @@ object DeviceTools {
     }
 
     /** The tools this phone offers right now (only switched-on groups). */
-    fun tools(context: Context): List<Pair<Tool, String>> =
-        all(context).mapNotNull { t -> groupOf(t.spec.name)?.takeIf { allowed(context, it) }?.let { t to it } }
+    fun tools(context: Context, session: RemoteSession? = null): List<Pair<Tool, String>> =
+        all(context, session).mapNotNull { t -> groupOf(t.spec.name)?.takeIf { allowed(context, it) }?.let { t to it } }
 
     private val READS = listOf("read", "look", "screenshot", "console", "catalog", "list", "search", "wait")
 
     /** DeviceTool[] for hello: { name, description, params, group, readOnly }. */
     fun catalogue(context: Context): JSONArray = JSONArray(tools(context).map { (t, group) ->
         JSONObject().put("name", t.spec.name).put("description", t.spec.description).put("params", t.spec.schema).put("group", group)
-            .put("readOnly", group == "notifications" || group == "location" || t.spec.name == "android_apps" || t.spec.name == "screen_status" || t.spec.name == "screen_recordings" || t.spec.name == "screen_flow_list" || READS.any { t.spec.name.contains(it) })
+            .put("readOnly", group == "notifications" || (group == "location" && t.spec.name == "phone_location") || t.spec.name == "android_apps" || t.spec.name == "screen_status" || t.spec.name == "screen_recordings" || t.spec.name == "screen_flow_list" || READS.any { t.spec.name.contains(it) })
     })
 
     /** Run one lent tool. Returns (ok, value or error); a value with pictures is a list of text and image parts. */
     suspend fun run(context: Context, name: String, args: JSONObject, deadlineMs: Long, session: RemoteSession? = null, command: JSONObject? = null): Pair<Boolean, Any> {
-        val (tool, _) = tools(context).firstOrNull { it.first.spec.name == name }
+        val (tool, _) = tools(context, session).firstOrNull { it.first.spec.name == name }
             ?: return false to "This phone doesn't lend $name (it's off in its settings, or it has no such tool)."
         val out = withTimeoutOrNull(deadlineMs.coerceIn(1_000, 600_000)) { runCatching { tool.run(args, LentContext(context, session, command, name, args)) } }
             ?: return false to "The phone didn't finish $name in time."

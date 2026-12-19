@@ -120,7 +120,7 @@ object PhoneLocation {
             .setSmallIcon(com.past9.phoneaos.system.Identity.statIcon(context, st.mascot))
             .setContentTitle(if (background) "Location while the phone is in your pocket?" else "Allow location?")
             .setContentText(if (background) "Pick 'Allow all the time' so your agent can check where you are when the app is closed. Asked once." else "Your agent wants your location so it can $why. Tap, then Allow (asked once).")
-            .setStyle(NotificationCompat.BigTextStyle().bigText(if (background) "Your agent usually asks while the phone is locked in your pocket, and Android gives a closed app no location unless it may use it all the time. Tap, then pick 'Allow all the time'. Asked once; it only ever takes one position when an agent asks, never tracks."
+            .setStyle(NotificationCompat.BigTextStyle().bigText(if (background) "Your agent usually asks while the phone is locked in your pocket, and Android gives a closed app no location unless it may use it all the time. Tap, then pick 'Allow all the time'. Asked once; live location is shared only while its visible notification is on."
                 else "Your agent wants your location so it can $why. Tap, then Allow. Android asks once."))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE).setAutoCancel(true).setContentIntent(open).build()
         runCatching { NotificationManagerCompat.from(context).notify(PhoneLocation.NOTE_ID, n) }
