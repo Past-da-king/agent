@@ -24,20 +24,12 @@ final class ChatModel: ObservableObject {
     /// Text sends survive a force-quit while offline: they come back as "waiting" and go out on reconnect (sendOnce is idempotent by id).
     private func persistQueue() {
         guard !fixture else { return }
-        let queued = outbox.filter { !$0.confirmed && $0.attachments.isEmpty && !$0.isVoiceNote && !$0.text.isEmpty }
-            .map { ["id": $0.id, "text": $0.text, "vault": $0.vaultRef ?? "", "at": $0.createdAt] as [String: Any] }
-        UserDefaults.standard.set(queued, forKey: Self.queueKey)
+        UserDefaults.standard.set(OutgoingQueue.encode(outbox), forKey: Self.queueKey)
     }
 
     private func restoreQueue() {
         guard !fixture, let saved = UserDefaults.standard.array(forKey: Self.queueKey) as? [[String: Any]] else { return }
-        outbox = saved.compactMap { item in
-            guard let id = item["id"] as? String, let text = item["text"] as? String else { return nil }
-            let vault = item["vault"] as? String ?? ""
-            return OutgoingMessage(id: id, chat: "main", text: text, vaultRef: vault.isEmpty ? nil : vault,
-                                   createdAt: (item["at"] as? NSNumber)?.int64Value ?? Int64(Date().timeIntervalSince1970 * 1000),
-                                   state: .failed("Offline"))
-        }
+        outbox = OutgoingQueue.decode(saved, clipDirectory: AudioLibrary.directory)
     }
 
     /// Reconnect the moment the network returns (Wi-Fi to cellular, a dead spot ending) instead of waiting out the retry timer.
@@ -1533,6 +1525,10 @@ final class ChatModel: ObservableObject {
         let ids = outbox.filter { $0.state.isFailed }.map(\.id)
         for id in ids {
             retryOutgoing(id)
+        }
+        // A send marked "sending" whose task died with a suspended or flapping socket would sit there forever.
+        for item in outbox where item.state.isSending && !item.confirmed && uploadTasks[item.id] == nil {
+            startDelivery(for: item.id)
         }
     }
 
