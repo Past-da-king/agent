@@ -136,6 +136,9 @@ final class BuildSixTests: XCTestCase {
     }
 
     func testPinnedTrustMatchesLivePublicNodeAndRejectsWrongPin() async throws {
+        // This integration check targets a user-managed node and requires network reachability.
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HINA_TEST_LIVE_NODE"] == "1",
+                          "Set HINA_TEST_LIVE_NODE=1 to check the live public node")
         let url = try XCTUnwrap(URL(string: ServerHint.address))
         let expectedPin = "Ay0pHVtuDfktuMQelJ_munqSGexdFbs8nhaawFC_Df0"
 

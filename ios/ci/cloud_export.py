@@ -28,6 +28,13 @@ def verify(product, source, team, version):
 
 def export(team, version, output, work):
     archive = work / "Agent.xcarchive"
+    key = Path(os.environ["ASC_KEY_PATH"]).resolve(strict=True)
+    auth = (
+        "-allowProvisioningUpdates",
+        "-authenticationKeyPath", key,
+        "-authenticationKeyID", os.environ["ASC_KEY_ID"],
+        "-authenticationKeyIssuerID", os.environ["ASC_ISSUER_ID"],
+    )
     run("xcodebuild", "-project", "Agent.xcodeproj", "-scheme", "Agent",
         "-configuration", "Release", "-destination", "generic/platform=iOS",
         "-archivePath", archive, "CODE_SIGNING_ALLOWED=NO",
@@ -43,15 +50,25 @@ def export(team, version, output, work):
             products / name for name in targets if name != app}:
         raise ValueError("Extension entitlements do not match archive")
     for name, src in targets.items():
-        run("codesign", "--force", "--sign", "-", "--entitlements", src, products / name)
+        product = products / name
+        info = plistlib.loads((product / "Info.plist").read_bytes())
+        entitlements = plistlib.loads(src.read_bytes())
+        entitlements["application-identifier"] = f"{team}.{info['CFBundleIdentifier']}"
+        entitlements["com.apple.developer.team-identifier"] = team
+        prepared = work / src.name
+        prepared.write_bytes(plistlib.dumps(entitlements))
+        run("codesign", "--force", "--sign", "-", "--entitlements", prepared, product)
+    # Unsigned archives omit the team that Xcode associates with its API-key session.
+    archive_info = archive / "Info.plist"
+    metadata = plistlib.loads(archive_info.read_bytes())
+    metadata["ApplicationProperties"]["Team"] = team
+    archive_info.write_bytes(plistlib.dumps(metadata))
     options = work / "export.plist"
     options.write_bytes(plistlib.dumps(dict(method="app-store-connect", teamID=team,
         signingStyle="automatic", manageAppVersionAndBuildNumber=False)))
     run("xcodebuild", "-exportArchive", "-archivePath", archive,
-        "-exportOptionsPlist", options, "-exportPath", output, "-allowProvisioningUpdates",
-        "-authenticationKeyPath", os.environ["ASC_KEY_PATH"],
-        "-authenticationKeyID", os.environ["ASC_KEY_ID"],
-        "-authenticationKeyIssuerID", os.environ["ASC_ISSUER_ID"])
+        "-exportOptionsPlist", options, "-exportPath", output, *auth,
+        f"DEVELOPMENT_TEAM={team}", "CODE_SIGN_STYLE=Automatic")
     run("ditto", "-x", "-k", output / "Agent.ipa", work / "unpacked")
     payload = work / "unpacked/Payload"
     run("codesign", "--verify", "--deep", "--strict", payload / app)
