@@ -14,7 +14,7 @@ struct ThreadDedupeTests {
 
     @Test func retriedSendStoredTwiceIsOneMessage() {
         let meta = #"{"sendId":"ABC-1"}"#
-        let rows = [row("u1", "user", "Cool make it", 1000, meta: meta), row("u2", "user", "Cool make it", 4000, meta: meta.lowercased())]
+        let rows = [row("u1", "user", "Cool make it", 1000, meta: meta), row("u2", "user", "Cool make it", 4000, meta: #"{"sendId":"abc-1"}"#)]
         #expect(ThreadDedupe.collapse(rows).count == 1)
     }
 
