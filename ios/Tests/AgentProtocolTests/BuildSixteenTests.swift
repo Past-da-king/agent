@@ -18,4 +18,13 @@ struct BuildSixteenTests {
         #expect(!row("user", "hi", #"{"via":{"from":"user"}}"#).isBackground)
         #expect(!row("agent", "Routine list I pulled", #"{"visibility":"foreground"}"#).isBackground)
     }
+
+    @Test func foldCountsOnlyRowsThatDraw() {
+        #expect(row("user", "[Helper #4] done", "{}").isFoldedBackground)
+        #expect(!row("user", "   ", #"{"via":{"from":"helper"}}"#).isFoldedBackground)
+        #expect(!row("agent", "QUIET", #"{"via":{"from":"routine"}}"#).isFoldedBackground)
+        #expect(!row("agent", " quiet\n", #"{"via":{"from":"routine"}}"#).isFoldedBackground)
+        #expect(!row("agent", "Done.", "{}").isFoldedBackground)
+        #expect(!row("user", "[Helper #4] done", #"{"chat":"pc123"}"#).isFoldedBackground)
+    }
 }

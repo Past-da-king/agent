@@ -432,4 +432,25 @@ final class AgentUITests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
     }
+
+    @MainActor
+    func testBackgroundFoldOnlyWithUpdates() {
+        let none = XCUIApplication()
+        none.launchArguments = ["--ui-fixture", "--preview-bg-none"]
+        none.launch()
+        XCTAssertTrue(none.staticTexts["Booked. The venue confirmed the 10am slot."].waitForExistence(timeout: 12))
+        XCTAssertFalse(none.buttons["background-fold"].exists)
+        none.terminate()
+
+        let two = XCUIApplication()
+        two.launchArguments = ["--ui-fixture", "--preview-bg-two"]
+        two.launch()
+        let fold = two.buttons["background-fold"]
+        XCTAssertTrue(fold.waitForExistence(timeout: 12))
+        XCTAssertTrue(fold.label.contains("2 background updates"))
+        XCTAssertFalse(two.staticTexts["[Helper #5] Calendar hold placed for 10am."].exists)
+        fold.tap()
+        XCTAssertTrue(two.staticTexts["[Helper #5] Calendar hold placed for 10am."].waitForExistence(timeout: 6))
+        XCTAssertTrue(fold.label.contains("Hide background updates"))
+    }
 }

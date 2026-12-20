@@ -482,6 +482,22 @@ final class ChatModel: ObservableObject {
         let args = ProcessInfo.processInfo.arguments
         if fixture { agentName = args.contains("--build6") ? "Hina" : "Iris" }
         #if DEBUG
+        if fixture && (args.contains("--preview-bg-none") || args.contains("--preview-bg-two") || args.contains("--preview-bg-open")) {
+            link = Link(address: URL(string: "https://node.example")!, fingerprint: "", pass: "", name: "impetix")
+            connection = .online
+            rows = [
+                ChatRow(id: "bg-q", kind: "user", text: "Can you check the venue booking?", createdAt: 1),
+                ChatRow(id: "bg-a", kind: "agent", text: "Booked. The venue confirmed the 10am slot.", createdAt: 4)
+            ]
+            if !args.contains("--preview-bg-none") {
+                backgroundRows = [
+                    ChatRow(id: "bg-1", kind: "user", text: "[Helper #4] Venue research finished: three options shortlisted.", createdAt: 2),
+                    ChatRow(id: "bg-2", kind: "user", text: "[Helper #5] Calendar hold placed for 10am.", createdAt: 3)
+                ]
+                showBackground = args.contains("--preview-bg-open")
+            }
+            return
+        }
         if fixture && args.contains("--build6") {
             Look.store.set("forest", forKey: "accent")
             Look.store.set("ghost", forKey: "mascot")
@@ -773,6 +789,7 @@ final class ChatModel: ObservableObject {
     private func activate(_ next: Link) {
         if link?.fingerprint != next.fingerprint {
             rows = []
+            backgroundRows = []
             for task in uploadTasks.values { task.cancel() }
             uploadTasks.removeAll()
             outbox = []
@@ -1031,7 +1048,8 @@ final class ChatModel: ObservableObject {
     }
 
     private func applySnapshot(_ snapshot: [[String: Any]]) {
-        foldedIDs.removeAll()
+        backgroundRows = (snapshot.compactMap(decode).filter { !changedIDs.contains($0.id) && $0.isFoldedBackground }
+            + backgroundRows.filter { changedIDs.contains($0.id) }).sorted(by: chronological)
         let merged = snapshot.compactMap(decode).filter { !changedIDs.contains($0.id) && visible($0) }
         rows = (merged + rows.filter { changedIDs.contains($0.id) }).sorted(by: chronological)
         BackgroundCursor.markSeen(rows)
@@ -1049,21 +1067,21 @@ final class ChatModel: ObservableObject {
     }
 
     /// Quiet "N background updates" line: routine and helper plumbing stays out of the chat unless he opens it.
-    @Published private(set) var foldedIDs: Set<String> = []
-    @Published var showBackground = UserDefaults.standard.bool(forKey: "showBackgroundMessages") {
-        didSet {
-            UserDefaults.standard.set(showBackground, forKey: "showBackgroundMessages")
-            if let node = client { Task { try? await refresh(node) } }
-        }
+    /// Background rows that have something to show. Kept apart from `rows`; drawn in the thread only while opened.
+    @Published private(set) var backgroundRows: [ChatRow] = []
+    /// Collapsed by default every time, like Android: the choice is not remembered.
+    @Published var showBackground = false
+    /// What the fold says and counts: only rows that would actually draw. Zero means no fold at all.
+    var foldedCount: Int { backgroundRows.count }
+    /// The thread as drawn: the chat rows, plus the background rows in time order while the fold is open.
+    var threadRows: [ChatRow] {
+        showBackground && !backgroundRows.isEmpty ? (rows + backgroundRows).sorted(by: chronological) : rows
     }
 
     private func visible(_ row: ChatRow) -> Bool {
         guard ["user", "agent", "notice", "media", "question", "approval", "voice_note"].contains(row.kind) else { return false }
         if row.isPendingApproval || row.isPendingQuestion { return true }
-        if row.belongsToMain && row.isBackground && !showBackground {
-            foldedIDs.insert(row.id)
-            return false
-        }
+        if row.belongsToMain && row.isBackground { return false }
         if row.kind == "notice", row.metadata["workers"] as? Bool == true,
            row.text.hasPrefix("Routine "), row.text.contains(" could not hand its events to its desk: ") { return false }
         if row.kind == "notice", row.metadata["routine"] != nil,
@@ -1170,6 +1188,11 @@ final class ChatModel: ObservableObject {
             guard let id = row?.id ?? payload["id"] as? String else { return }
             if snapshotInProgress { changedIDs.insert(id) }
             rows.removeAll { $0.id == id }
+            backgroundRows.removeAll { $0.id == id }
+            if payload["deleted"] as? Bool != true, let row, row.isFoldedBackground {
+                backgroundRows.append(row)
+                backgroundRows.sort(by: chronological)
+            }
             if payload["deleted"] as? Bool != true, let row, visible(row) {
                 rows.append(row)
                 rows.sort(by: chronological)

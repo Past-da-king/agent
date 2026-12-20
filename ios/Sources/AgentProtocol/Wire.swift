@@ -104,6 +104,13 @@ public struct ChatRow: Decodable, Identifiable {
         return ["[From project ", "[Helper #", "[Helpers finished"].contains { head.hasPrefix($0) }
             || (head.hasPrefix("[From ") && head.contains(", the main agent]"))
     }
+    /// A background row the "N background updates" fold stands for: it must have something to show. Empty bodies and
+    /// the agent's own QUIET reply count for nothing, and never draw, so the fold cannot be a pill over nothing.
+    public var isFoldedBackground: Bool {
+        guard belongsToMain, isBackground else { return false }
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !body.isEmpty && body.uppercased() != "QUIET"
+    }
     public var belongsToMain: Bool { ["", "main"].contains(metadata["chat"] as? String ?? "") }
     public var isPendingApproval: Bool {
         kind == "approval" && !closed && (metadata["decision"] as? String ?? "").isEmpty

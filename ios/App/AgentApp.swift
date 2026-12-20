@@ -479,8 +479,9 @@ struct ChatView: View {
                 ScrollViewReader { reader in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 16) {
-                            ForEach(model.rows) { row in
+                            ForEach(model.threadRows) { row in
                                 turn(row)
+                                    .opacity(row.isFoldedBackground ? 0.72 : 1)
                                     .transition(.opacity.combined(with: .offset(y: quiet ? 0 : 7)))
                             }
                             ForEach(model.outbox.filter { $0.chat == "main" }) { item in
@@ -492,14 +493,14 @@ struct ChatView: View {
                                 )
                                 .transition(.opacity.combined(with: .offset(y: quiet ? 0 : 7)))
                             }
-                            if !model.foldedIDs.isEmpty || model.showBackground {
+                            if model.foldedCount > 0 {
                                 Button {
                                     withAnimation(.snappy(duration: 0.2)) { model.showBackground.toggle() }
                                 } label: {
                                     HStack(spacing: 6) {
                                         Image(systemName: model.showBackground ? "chevron.up" : "chevron.down").font(.caption2.bold())
                                         Text(model.showBackground ? "Hide background updates"
-                                             : "\(model.foldedIDs.count) background update" + (model.foldedIDs.count == 1 ? "" : "s"))
+                                             : "\(model.foldedCount) background update" + (model.foldedCount == 1 ? "" : "s"))
                                     }
                                     .font(.caption.weight(.medium)).foregroundStyle(palette.muted)
                                     .padding(.horizontal, 12).frame(minHeight: 32)
@@ -673,8 +674,9 @@ struct ChatView: View {
     }
 
     private func turn(_ row: ChatRow) -> some View {
-        let i = model.rows.firstIndex { $0.id == row.id } ?? 0
-        let previous = i > 0 ? model.rows[i - 1] : nil
+        let thread = model.threadRows
+        let i = thread.firstIndex { $0.id == row.id } ?? 0
+        let previous = i > 0 ? thread[i - 1] : nil
         let date = Date(timeIntervalSince1970: Double(row.createdAt) / 1000)
         let breakTime = previous.map { Double(row.createdAt) - Double($0.createdAt) > 300000 } ?? true
         return VStack(alignment: .leading, spacing: 10) {
