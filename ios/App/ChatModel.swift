@@ -673,6 +673,12 @@ final class ChatModel: ObservableObject {
                     ]
                 }
             }
+            if args.contains("--preview-chip-overflow") {
+                rows = [
+                    ChatRow(id: "co-user", kind: "user", text: "What is left to clean up?", createdAt: 10),
+                    ChatRow(id: "co-1", kind: "agent", text: "One real item is left: the private archive repo from the old preview proof run still holds the intake key {{vault:ls-preview-key}} and I cannot remove it myself, so the copy stays visible in history until it is deleted from the repo. Want me to do that, changing whichever branch protections are needed first? Also see https://example.com/a/really/long/path/that/keeps/going/and/going/and/going/with/query?token=abcdefghijklmnopqrstuvwxyz0123456789 and `[vault:github-main]`, then the table below.\n\n| Item | State |\n| --- | --- |\n| Intake key in the private archive repository history | Removed from the Vault, still in the repo |\n\n```\nexport KEY=abc && curl -H \"Authorization: Bearer $KEY\" https://api.example.com/v1/some/very/long/endpoint/path/that/overflows\n```", createdAt: 11)
+                ]
+            }
             if args.contains("--preview-parity-r2") {
                 let when = Int64(Date().timeIntervalSince1970 * 1000)
                 rows = [

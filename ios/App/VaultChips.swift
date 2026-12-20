@@ -15,7 +15,8 @@ enum VaultBridge {
         #if DEBUG
         if model?.fixture == true {
             return [VaultMeta(id: "v_fixture1", ref: "github-main", name: "GitHub Personal", kind: "login", hasValue: true),
-                    VaultMeta(id: "v_fixture2", ref: "openai-key", name: "OpenAI API key", kind: "api_key", hasValue: true)]
+                    VaultMeta(id: "v_fixture2", ref: "openai-key", name: "OpenAI API key", kind: "api_key", hasValue: true),
+                    VaultMeta(id: "v_fixture3", ref: "ls-preview-key", name: "LS preview proof intake key (REMOVED from Vault, kept only in the private archive repo)", kind: "api_key", hasValue: true)]
         }
         #endif
         guard let model, let rows = try? await model.request("vault.list", []) as? [[String: Any]] else { return cache }
@@ -25,55 +26,125 @@ enum VaultBridge {
     }
 }
 
-/// Lays chips and text runs out left to right, wrapping like a paragraph.
+/// Marks an item that continues the previous one with no space between (punctuation after a chip, a chip after "(").
+struct GlueBefore: LayoutValueKey { static let defaultValue = false }
+
+/// Lays chips and words out left to right, wrapping like a paragraph. Every item is measured and placed with a
+/// width never larger than the available width, so nothing can run past the bubble: a long chip truncates instead.
 struct FlowLayout: Layout {
-    var spacing: CGFloat = 4
+    var spacing: CGFloat = 4.5
     var lineSpacing: CGFloat = 4
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        arrange(proposal.width ?? .infinity, subviews).size
+        let width = proposal.width ?? .infinity
+        let placed = arrange(width, subviews)
+        return CGSize(width: min(placed.size.width, width), height: placed.size.height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let placed = arrange(bounds.width, subviews)
-        for (index, origin) in placed.origins.enumerated() {
-            subviews[index].place(at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y), proposal: .unspecified)
+        for (index, frame) in placed.frames.enumerated() {
+            subviews[index].place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                                  anchor: .topLeading,
+                                  proposal: ProposedViewSize(width: frame.width, height: frame.height))
         }
     }
 
-    private func arrange(_ width: CGFloat, _ subviews: Subviews) -> (size: CGSize, origins: [CGPoint]) {
-        var origins: [CGPoint] = []
-        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, widest: CGFloat = 0
-        for view in subviews {
-            var size = view.sizeThatFits(ProposedViewSize(width: width.isFinite ? width : nil, height: nil))
-            if size.width > width { size.width = width }
-            if x > 0, x + size.width > width {
-                x = 0; y += rowHeight + lineSpacing; rowHeight = 0
+    private func arrange(_ width: CGFloat, _ subviews: Subviews) -> (size: CGSize, frames: [CGRect]) {
+        let limit: CGFloat = width.isFinite ? max(width, 1) : .infinity
+        struct Item { var size: CGSize; var glue: Bool; var index: Int }
+        var rows: [[Item]] = [[]]
+        var rowWidths: [CGFloat] = [0]
+        for (index, view) in subviews.enumerated() {
+            var size = view.sizeThatFits(ProposedViewSize(width: limit.isFinite ? limit : nil, height: nil))
+            if size.width > limit { size.width = limit }
+            let glue = view[GlueBefore.self] && !(rows.last?.isEmpty ?? true)
+            let gap = (rows.last?.isEmpty ?? true) ? 0 : (glue ? 0 : spacing)
+            if !(rows.last?.isEmpty ?? true), rowWidths[rows.count - 1] + gap + size.width > limit {
+                rows.append([]); rowWidths.append(0)
+                rows[rows.count - 1].append(Item(size: size, glue: false, index: index))
+                rowWidths[rows.count - 1] = size.width
+            } else {
+                rows[rows.count - 1].append(Item(size: size, glue: glue, index: index))
+                rowWidths[rows.count - 1] += gap + size.width
             }
-            origins.append(CGPoint(x: x, y: y))
-            x += size.width + spacing
-            rowHeight = max(rowHeight, size.height)
-            widest = max(widest, x - spacing)
         }
-        return (CGSize(width: widest, height: y + rowHeight), origins)
+        var frames = [CGRect](repeating: .zero, count: subviews.count)
+        var y: CGFloat = 0, widest: CGFloat = 0
+        for row in rows where !row.isEmpty {
+            let height = row.map(\.size.height).max() ?? 0
+            var x: CGFloat = 0
+            for (n, item) in row.enumerated() {
+                if n > 0, !item.glue { x += spacing }
+                frames[item.index] = CGRect(x: x, y: y + (height - item.size.height) / 2, width: item.size.width, height: item.size.height)
+                x += item.size.width
+            }
+            widest = max(widest, x)
+            y += height + lineSpacing
+        }
+        return (CGSize(width: widest, height: max(0, y - lineSpacing)), frames)
     }
 }
 
-/// A message line with its Vault references drawn as tappable chips; everything else stays text.
+/// Splits styled text into words, keeping every run's styling (bold, links, code) on the words it covers.
+enum WordSplit {
+    static func words(_ text: AttributedString) -> [AttributedString] {
+        var out: [AttributedString] = []
+        let chars = text.characters
+        var start: AttributedString.Index?
+        var index = chars.startIndex
+        while index < chars.endIndex {
+            if chars[index].isWhitespace {
+                if let from = start { out.append(AttributedString(text[from..<index])); start = nil }
+            } else if start == nil { start = index }
+            index = chars.index(after: index)
+        }
+        if let from = start { out.append(AttributedString(text[from..<chars.endIndex])) }
+        return out
+    }
+}
+
+/// A message line with its Vault references drawn as tappable chips; the words around them flow and wrap like a paragraph.
 struct VaultLine: View {
     let text: String
     let palette: Palette
     let plain: (String) -> AttributedString
 
+    private struct Piece: Identifiable {
+        let id: Int
+        let word: AttributedString?
+        let ref: VaultRef?
+        let glue: Bool
+    }
+
+    private var pieces: [Piece] {
+        var out: [Piece] = []
+        var prevWasChip = false
+        var prevEndsGlued = false   // the previous plain run ended without whitespace
+        for run in VaultRef.split(text) {
+            switch run {
+            case .plain(let value):
+                let leading = value.first.map { !$0.isWhitespace } ?? false
+                for (n, word) in WordSplit.words(plain(value)).enumerated() {
+                    out.append(Piece(id: out.count, word: word, ref: nil, glue: n == 0 && leading && prevWasChip))
+                }
+                prevEndsGlued = value.last.map { !$0.isWhitespace } ?? false
+                prevWasChip = false
+            case .key(let ref):
+                out.append(Piece(id: out.count, word: nil, ref: ref, glue: prevEndsGlued && !prevWasChip && !out.isEmpty))
+                prevWasChip = true
+                prevEndsGlued = false
+            }
+        }
+        return out
+    }
+
     var body: some View {
         FlowLayout {
-            ForEach(Array(VaultRef.split(text).enumerated()), id: \.offset) { _, run in
-                switch run {
-                case .plain(let value):
-                    if !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Text(plain(value.trimmingCharacters(in: .whitespaces))).fixedSize(horizontal: false, vertical: true)
-                    }
-                case .key(let ref):
+            ForEach(pieces) { piece in
+                if let word = piece.word {
+                    Text(word).layoutValue(key: GlueBefore.self, value: piece.glue)
+                } else if let ref = piece.ref {
                     VaultChip(ref: ref, palette: palette)
                 }
             }
@@ -92,7 +163,7 @@ struct VaultChip: View {
         Button { open = true } label: {
             HStack(spacing: 7) {
                 Image(systemName: "key.fill").font(.caption.weight(.semibold))
-                Text(ref.label(item)).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(ref.label(item)).font(.subheadline.weight(.semibold)).lineLimit(1).truncationMode(.tail)
             }
             .padding(.horizontal, 12).frame(minHeight: 36)
             .foregroundStyle(palette.accent)

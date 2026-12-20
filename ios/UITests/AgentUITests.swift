@@ -519,6 +519,45 @@ final class AgentUITests: XCTestCase {
         screenshot("22-parity-vault-sheet")
     }
 
+    /// A long paragraph with inline Vault chips must wrap inside the screen: nothing may run past the right edge.
+    /// CI runs the suite in light and dark, so this covers both.
+    @MainActor
+    func testInlineVaultChipsNeverOverflowTheScreen() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-fixture", "--build6", "--preview-chat-b6", "--preview-chip-overflow"]
+        app.launch()
+        let chips = app.buttons.matching(identifier: "vault-chip")
+        XCTAssertTrue(chips.firstMatch.waitForExistence(timeout: 14))
+        XCTAssertGreaterThanOrEqual(chips.count, 2)
+        let screen = app.windows.firstMatch.frame
+        XCTAssertGreaterThan(screen.width, 300)
+        let limit = screen.maxX + 0.5
+        // Cells of the table and the code block sit inside their own horizontal scroll views by design.
+        let scrolled: Set<String> = ["Item", "State", "Intake key in the private archive repository history", "Removed from the Vault, still in the repo"]
+        var checked = 0
+        for kind in [XCUIElement.ElementType.staticText, .button, .link] {
+            for element in app.descendants(matching: kind).allElementsBoundByIndex where element.exists && !element.frame.isEmpty {
+                let label = element.label
+                if scrolled.contains(label) || label.hasPrefix("export KEY") { continue }
+                let frame = element.frame
+                if frame.minY < 0 || frame.minY > screen.height { continue }
+                // Only elements of the chat column: the tab bar and header are asserted too, so none may pass the edge.
+                XCTAssertGreaterThanOrEqual(frame.minX, screen.minX - 0.5, "\(kind) '\(label)' starts left of the screen")
+                XCTAssertLessThanOrEqual(frame.maxX, limit, "\(kind) '\(label)' runs past the right edge: \(frame)")
+                checked += 1
+            }
+        }
+        XCTAssertGreaterThan(checked, 20, "the paragraph's words should be separate laid out elements")
+        let chip = chips.firstMatch.frame
+        XCTAssertLessThan(chip.height, 60, "a chip stays one line high")
+        // The long chip label truncates inside the bubble instead of widening it.
+        for index in 0..<chips.count { XCTAssertLessThanOrEqual(chips.element(boundBy: index).frame.maxX, limit - 8) }
+        // No blank gap: the chip sits within a couple of text lines of the words before it.
+        let before = app.staticTexts["real"].firstMatch
+        if before.exists { XCTAssertLessThan(abs(chip.minY - before.frame.minY), 140, "no big empty gap above the chip") }
+        screenshot("40-chip-overflow")
+    }
+
     @MainActor
     func testHelperDetailSheetOpensFromTray() {
         let app = XCUIApplication()
