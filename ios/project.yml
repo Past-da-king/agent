@@ -47,6 +47,7 @@ targets:
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         NSMicrophoneUsageDescription: Record voice notes to send to your Agent node.
+        NSPhotoLibraryUsageDescription: Let your agent look at your most recent photos when you ask it to, for example to find a receipt or a screenshot.
         NSSpeechRecognitionUsageDescription: Make a fallback caption on this iPhone for your voice note.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true

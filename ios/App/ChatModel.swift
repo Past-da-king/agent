@@ -1345,6 +1345,16 @@ final class ChatModel: ObservableObject {
                         _ = try? await client.call("device.result", [id, false, error.localizedDescription])
                     }
                 }
+            } else if PhoneFileTools.handles(tool) {
+                Task {
+                    do {
+                        let result = try await PhoneFileTools.execute(tool: tool, args: args)
+                        _ = try? await client.call("device.result", [id, true, result])
+                    } catch {
+                        PhoneLog.add("\(tool) failed: " + error.localizedDescription)
+                        _ = try? await client.call("device.result", [id, false, error.localizedDescription])
+                    }
+                }
             } else if PhoneControl.handles(tool) {
                 Task {
                     do {
