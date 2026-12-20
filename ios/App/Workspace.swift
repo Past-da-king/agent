@@ -399,6 +399,7 @@ extension Hub {
         case .notifications:
             Button("Allow notifications") { Task { do { try await Alerts.enable(); await model.registerPush() } catch { data.issue = error.localizedDescription } } }
             SwiftUI.Link("iPhone settings", destination: URL(string: UIApplication.openSettingsURLString)!)
+            StayConnectedSection()
             route(.wakes)
         case .voice:
             Button("Record voice note", systemImage: "mic") { chat = true; Task { if !model.recording { await model.toggleRecording() } } }

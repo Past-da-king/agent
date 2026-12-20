@@ -22,6 +22,7 @@ final class Alerts: NSObject, UIApplicationDelegate, UNUserNotificationCenterDel
         // Answers from the alarm (AlarmKit intents) land in WakeCenter, which must exist from launch.
         _ = WakeCenter.shared
         BackgroundRefresh.shared.register()
+        StayConnected.shared.resumeIfEnabled()
         if Self.apnsEnabled {
             Task {
                 let status = await center.notificationSettings().authorizationStatus
@@ -105,8 +106,25 @@ final class Alerts: NSObject, UIApplicationDelegate, UNUserNotificationCenterDel
         }
     }
 
+    /// 'sandbox' for a development-signed build (it has an embedded profile saying so), else 'production'
+    /// (TestFlight and App Store builds carry no development profile).
+    static var apnsEnvironment: String {
+        #if DEBUG
+        return "sandbox"
+        #else
+        if let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+           let data = try? Data(contentsOf: url),
+           let text = String(data: data, encoding: .isoLatin1),
+           text.contains("<key>aps-environment</key>"), text.contains("<string>development</string>") {
+            return "sandbox"
+        }
+        return "production"
+        #endif
+    }
+
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
         UserDefaults.standard.set(token.map { String(format: "%02x", $0) }.joined(), forKey: "pushToken")
+        UserDefaults.standard.set(Self.apnsEnvironment, forKey: "pushEnv")
         NotificationCenter.default.post(name: .init("pushReady"), object: nil)
     }
 
