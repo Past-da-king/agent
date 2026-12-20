@@ -139,6 +139,7 @@ final class BackgroundRefresh {
         do {
             // Booked wake-ups made while the app was closed become real alarms now; answers given offline go out.
             await WakeCenter.shared.sync(with: node)
+            await PulseWriter.shared.refresh(with: node)
             let page = try await node.call("data.list", ["chat_item", ["v": 2, "limit": 40]], timeoutSeconds: 8)
             guard let rawRows = page as? [[String: Any]] else { return false }
             let rows: [ChatRow] = rawRows.compactMap { obj in

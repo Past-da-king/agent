@@ -268,9 +268,11 @@ struct LiveLocationWidget: Widget {
 
 @main struct AgentWidgets: WidgetBundle {
     var body: some Widget {
+        HinaLive()
         Launcher()
         TalkToHinaLauncher()
         #if !SIDELOAD
+        HelperRunLiveActivity()
         Working()
         LiveCallWidget()
         LiveLocationWidget()

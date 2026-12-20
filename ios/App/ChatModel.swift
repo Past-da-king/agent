@@ -115,6 +115,7 @@ final class ChatModel: ObservableObject {
         }
         helperSnapshot = snapshot
         primaryHelpers = cards
+        PulseWriter.shared.helpersChanged(self)
     }
 
     func updateProjects(_ projects: [Fields]) {
