@@ -168,9 +168,9 @@ struct TalkView: View {
                         .minimumScaleFactor(0.85)
                     Spacer(minLength: 0)
                     HStack(spacing: 7) {
-                        Link(destination: suiteURL("agent://call")) { SuitePill(title: "Talk", icon: "mic.fill", fg: eyeColor, bg: .white) }
-                        Link(destination: suiteURL("agent://compose")) { SuitePill(title: "Type", icon: "pencil", fg: .white, bg: .white.opacity(0.16)) }
-                        Link(destination: suiteURL("agent://photo")) {
+                        SwiftUI.Link(destination: suiteURL("agent://call")) { SuitePill(title: "Talk", icon: "mic.fill", fg: eyeColor, bg: .white) }
+                        SwiftUI.Link(destination: suiteURL("agent://compose")) { SuitePill(title: "Type", icon: "pencil", fg: .white, bg: .white.opacity(0.16)) }
+                        SwiftUI.Link(destination: suiteURL("agent://photo")) {
                             Image(systemName: "photo").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
                                 .frame(width: 36, height: 30).background(.white.opacity(0.16), in: Capsule())
                         }
@@ -328,7 +328,7 @@ struct AgentsView: View {
                 }
                 Spacer(minLength: 0)
             }
-            Link(destination: suiteURL("agent://helpers")) {
+            SwiftUI.Link(destination: suiteURL("agent://helpers")) {
                 SuitePill(title: "Open the desk", icon: "chevron.right", fg: tone.onContainer, bg: tone.container)
             }
         }
@@ -340,7 +340,7 @@ struct AgentRow: View {
     let helper: PulseSnapshot.Helper
     let tone: SuiteTone
     var body: some View {
-        Link(destination: suiteURL("agent://helper?id=\(helper.id)")) {
+        SwiftUI.Link(destination: suiteURL("agent://helper?id=\(helper.id)")) {
             HStack(spacing: 10) {
                 SuiteTile(text: String((helper.project.isEmpty ? helper.title : helper.project).prefix(1)).uppercased(),
                           color: tone.project(helper.color))
@@ -444,7 +444,7 @@ struct NeedsView: View {
                 .background(tone.amberWash)
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(needs.dropFirst().prefix(2)) { need in
-                        Link(destination: suiteURL("agent://approvals")) {
+                        SwiftUI.Link(destination: suiteURL("agent://approvals")) {
                             HStack(spacing: 10) {
                                 SuiteTile(text: need.kind == "question" ? "?" : "!", color: need.kind == "question" ? tone.accent : tone.amberDot, size: 30)
                                 VStack(alignment: .leading, spacing: 1) {
@@ -551,7 +551,7 @@ struct NeedAnswers: View {
                 }
             }
         } else {
-            Link(destination: suiteURL("agent://approvals")) {
+            SwiftUI.Link(destination: suiteURL("agent://approvals")) {
                 SuitePill(title: need.kind == "question" ? "Answer in Agent" : "Review in Agent", icon: "lock.fill",
                           fg: tone.amberFill, bg: tone.amber, height: height)
             }
@@ -685,7 +685,7 @@ struct MeetingBlock: View {
                     Text(SuiteTime.span(meeting)).font(.system(size: 11.5)).opacity(0.78).lineLimit(1).padding(.top, 3)
                     Spacer(minLength: 4)
                     if let link {
-                        Link(destination: link) { SuitePill(title: "Join", icon: "video.fill", fg: tone.onAccent, bg: tone.accent, height: 28) }
+                        SwiftUI.Link(destination: link) { SuitePill(title: "Join", icon: "video.fill", fg: tone.onAccent, bg: tone.accent, height: 28) }
                     }
                 }
                 .foregroundStyle(tone.onContainer).padding(12).frame(width: 136).frame(maxHeight: .infinity, alignment: .topLeading)
@@ -700,7 +700,7 @@ struct MeetingBlock: View {
                     }
                     Spacer(minLength: 4)
                     if let link {
-                        Link(destination: link) { SuitePill(title: "Join", icon: "video.fill", fg: tone.onAccent, bg: tone.accent, height: 30) }.frame(width: 76)
+                        SwiftUI.Link(destination: link) { SuitePill(title: "Join", icon: "video.fill", fg: tone.onAccent, bg: tone.accent, height: 30) }.frame(width: 76)
                     }
                 }
                 .foregroundStyle(tone.onContainer).padding(12).frame(height: 68)
@@ -708,7 +708,7 @@ struct MeetingBlock: View {
             }
         } else {
             let allow = !calendar
-            Link(destination: suiteURL(allow ? "agent://calendar" : "agent://today")) {
+            SwiftUI.Link(destination: suiteURL(allow ? "agent://calendar" : "agent://today")) {
                 VStack(alignment: .leading, spacing: 4) {
                     Image(systemName: allow ? "calendar.badge.plus" : "sun.max.fill").font(.system(size: 18, weight: .semibold))
                     Text(allow ? "Show my meetings" : "No meetings").font(.system(size: 13.5, weight: .bold))
@@ -814,7 +814,7 @@ struct WalkView: View {
         case .accessoryCircular, .accessoryRectangular, .accessoryInline:
             Label("Save a place", systemImage: "house.fill").widgetURL(suiteURL("agent://place-here")).suiteCard { Color.clear }
         default:
-            Link(destination: suiteURL("agent://place-here")) {
+            SwiftUI.Link(destination: suiteURL("agent://place-here")) {
                 VStack(alignment: .leading, spacing: 4) {
                     Image(systemName: "house.fill").font(.system(size: 20, weight: .bold)).foregroundStyle(tone.accent)
                     Spacer(minLength: 0)
@@ -874,8 +874,8 @@ struct WalkView: View {
                 }
                 Spacer(minLength: 4)
                 HStack(spacing: 7) {
-                    Link(destination: walkURL) { SuitePill(title: "Walk", icon: "figure.walk", fg: tone.onAccent, bg: tone.accent) }
-                    Link(destination: suiteURL("agent://maps?id=\(place.id)")) { SuitePill(title: "Maps", fg: tone.onContainer, bg: tone.container) }.frame(width: 64)
+                    SwiftUI.Link(destination: walkURL) { SuitePill(title: "Walk", icon: "figure.walk", fg: tone.onAccent, bg: tone.accent) }
+                    SwiftUI.Link(destination: suiteURL("agent://maps?id=\(place.id)")) { SuitePill(title: "Maps", fg: tone.onContainer, bg: tone.container) }.frame(width: 64)
                 }
             }
             .padding(16)
@@ -962,7 +962,7 @@ struct CodesView: View {
     }
 
     private var none: some View {
-        Link(destination: suiteURL("agent://codes")) {
+        SwiftUI.Link(destination: suiteURL("agent://codes")) {
             VStack(alignment: .leading, spacing: 4) {
                 Image(systemName: "key.fill").font(.system(size: 18, weight: .bold)).foregroundStyle(tone.accent)
                 Spacer(minLength: 0)
@@ -1091,19 +1091,19 @@ struct QuickView: View {
     }
 
     private func talk(_ label: String) -> some View {
-        Link(destination: suiteURL("agent://call")) {
+        SwiftUI.Link(destination: suiteURL("agent://call")) {
             tile(fg: tone.onAccent, bg: tone.accent, label: label) {
                 HinaFace(mood: .busy, body_: tone.onAccent, eye: tone.accent, listening: true).frame(width: 28, height: 28)
             }
         }
     }
     private func note(_ label: String) -> some View {
-        Link(destination: suiteURL("agent://compose")) {
+        SwiftUI.Link(destination: suiteURL("agent://compose")) {
             tile(fg: tone.onContainer, bg: tone.container, label: label) { Image(systemName: "pencil").font(.system(size: 18, weight: .bold)) }
         }
     }
     private func photo(_ label: String) -> some View {
-        Link(destination: suiteURL("agent://photo")) {
+        SwiftUI.Link(destination: suiteURL("agent://photo")) {
             tile(fg: tone.ink, bg: tone.quiet, label: label) { Image(systemName: "photo").font(.system(size: 18, weight: .bold)) }
         }
     }
@@ -1208,7 +1208,7 @@ struct NowMeeting: View {
                 countdown.font(.system(size: 20, weight: .heavy)).foregroundStyle(tone.onContainer).lineLimit(1).minimumScaleFactor(0.7)
                 Text(meeting.title).font(.system(size: 13, weight: .bold)).foregroundStyle(tone.onContainer).lineLimit(2).padding(.top, 2)
                 if let link {
-                    Link(destination: link) { SuitePill(title: "Join", icon: "video.fill", fg: tone.onAccent, bg: tone.accent, height: 28) }
+                    SwiftUI.Link(destination: link) { SuitePill(title: "Join", icon: "video.fill", fg: tone.onAccent, bg: tone.accent, height: 28) }
                         .padding(.top, 8)
                 }
             }
@@ -1242,9 +1242,9 @@ struct NowMeeting: View {
                 Spacer(minLength: 6)
                 HStack(spacing: 7) {
                     if let link {
-                        Link(destination: link) { SuitePill(title: "Join", icon: "video.fill", fg: tone.onAccent, bg: tone.accent) }
+                        SwiftUI.Link(destination: link) { SuitePill(title: "Join", icon: "video.fill", fg: tone.onAccent, bg: tone.accent) }
                     }
-                    Link(destination: suiteURL("agent://today")) {
+                    SwiftUI.Link(destination: suiteURL("agent://today")) {
                         SuitePill(title: "Brief me", icon: "sparkles", fg: tone.onContainer, bg: tone.surface.opacity(0.55))
                     }
                 }
@@ -1311,7 +1311,7 @@ struct NowTodo: View {
                         SuitePill(title: "Done", icon: "checkmark", fg: tone.onAccent, bg: tone.accent)
                     }
                     .buttonStyle(.plain)
-                    Link(destination: suiteURL("agent://compose")) {
+                    SwiftUI.Link(destination: suiteURL("agent://compose")) {
                         SuitePill(title: "Ask Hina", icon: "bubble.left.fill", fg: tone.onContainer, bg: tone.container)
                     }
                 }
@@ -1374,8 +1374,8 @@ struct NowIdle: View {
                     .font(.system(size: 12)).foregroundStyle(tone.muted).lineLimit(2).padding(.top, 2)
                 Spacer(minLength: 6)
                 HStack(spacing: 7) {
-                    Link(destination: suiteURL("agent://call")) { SuitePill(title: "Talk", icon: "mic.fill", fg: tone.onAccent, bg: tone.accent) }
-                    Link(destination: suiteURL("agent://compose")) { SuitePill(title: "Type", icon: "pencil", fg: tone.onContainer, bg: tone.container) }
+                    SwiftUI.Link(destination: suiteURL("agent://call")) { SuitePill(title: "Talk", icon: "mic.fill", fg: tone.onAccent, bg: tone.accent) }
+                    SwiftUI.Link(destination: suiteURL("agent://compose")) { SuitePill(title: "Type", icon: "pencil", fg: tone.onContainer, bg: tone.container) }
                 }
             }
         }

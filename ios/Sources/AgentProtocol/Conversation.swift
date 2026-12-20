@@ -144,10 +144,11 @@ public struct HelperInfo {
         if !isChat {
             since = (raw["startedAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
         } else {
-            // Walk back through this chat's lines while they come within ten minutes of each other: that burst is this run.
+            // Walk back through this chat's lines while they come within fifteen minutes of each other (a long build or
+            // test run can sit quiet for ten): that burst is this run.
             var start = stepTimes.last
             for time in stepTimes.reversed().dropFirst() {
-                guard let current = start, current - time < 600_000 else { break }
+                guard let current = start, current - time < 900_000 else { break }
                 start = time
             }
             since = (start ?? (activity > 0 ? activity : nil)).map { Date(timeIntervalSince1970: $0 / 1000) }
