@@ -207,7 +207,7 @@ fun withMarker(rows: List<Row_>, firstId: Long?, count: Int): List<Row_> {
  * one place the chat already leaves rows out, and each unbroken run becomes one quiet line. [expanded]: the runs he has
  * opened, by the id of the run's first row.
  */
-fun group(items: List<ChatItem>, hideHelpers: Boolean = false, background: Set<Long> = emptySet(), expanded: Set<Long> = emptySet()): List<Row_> {
+fun group(items: List<ChatItem>, hideHelpers: Boolean = false, background: Set<Long> = emptySet(), expanded: Set<Long> = emptySet(), working: Boolean = true): List<Row_> {
     val out = mutableListOf<Row_>(); val buf = mutableListOf<ChatItem>(); val call = mutableListOf<ChatItem>(); val bg = mutableListOf<ChatItem>()
     /** Whether the running step buffer is a background routine's work, so a routine's steps never inflate the main agent's count. */
     var bufRoutine: Boolean? = null
@@ -247,7 +247,20 @@ fun group(items: List<ChatItem>, hideHelpers: Boolean = false, background: Set<L
             else -> { flush(); out += Row_.Single(it) }
         }
     }
-    flush(); flushCall(); flushBg(); return out
+    flush(); flushCall(); flushBg()
+    return transientSteps(out, working)
+}
+
+/**
+ * The agent's step lines are live only (20 Dec 2026): while its turn runs, ONE line shows the newest step and replaces
+ * the one before; once the turn is over no step row is drawn, and history never brings old ones back. Only a run of steps
+ * at the very foot of the chat can be the running turn: anything with a message after it is finished.
+ */
+fun transientSteps(rows: List<Row_>, working: Boolean): List<Row_> {
+    val live = if (working) (rows.lastOrNull() as? Row_.Steps)?.let { Row_.Steps(listOf(it.items.last())) } else null
+    return rows.filter { it !is Row_.Steps }.let { kept ->
+        if (live == null) kept else kept + live
+    }
 }
 
 @Composable
@@ -313,8 +326,8 @@ fun ChatScreen(
     val background = if (showBackground) offThread else emptySet()
     /** The runs he opened by tapping their line: the id of each run's first row (the main chat folds none now). */
     var opened by remember { mutableStateOf<Set<Long>>(emptySet()) }
-    val rows = remember(items, firstShown, markerId, markerCount, hideHelpers, opened) {
-        val g = withMarker(group(items.drop(firstShown), hideHelpers, emptySet(), opened), markerId, markerCount)
+    val rows = remember(items, firstShown, markerId, markerCount, hideHelpers, opened, status.working) {
+        val g = withMarker(group(items.drop(firstShown), hideHelpers, emptySet(), opened, status.working), markerId, markerCount)
         if (firstShown > 0) listOf<Row_>(Row_.Earlier) + g else g
     }
     /** The thread as it reads: a row off the main thread is in the data, never in a count of what is new for him. */
