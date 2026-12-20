@@ -91,6 +91,10 @@ public struct ChatRow: Decodable, Identifiable {
     public var isBackground: Bool {
         if isPendingApproval || isPendingQuestion { return false }
         let m = metadata
+        // Helper rows (build 18.72's "WORKING ..." / "DONE Check helper ..." cards, and the routine check-ins that arrive as
+        // them) and another agent's step lines are plumbing whatever else the row says. They only ever live in the strip.
+        if kind == "helper" { return true }
+        if kind == "activity", m["helper"] != nil || m["by"] as? String == "routine" { return true }
         if let stored = m["visibility"] as? String {
             if stored == "background" { return true }
             if stored == "foreground" { return false }
@@ -110,6 +114,27 @@ public struct ChatRow: Decodable, Identifiable {
         guard belongsToMain, isBackground else { return false }
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return !body.isEmpty && body.uppercased() != "QUIET"
+    }
+    /// Main chat whitelist (Ayanda, 20 Dec 2026): with "Show Agent background messages" off the main chat draws only his
+    /// own messages, the main agent's replies to him, what waits on him (approval, question) and the media and reports
+    /// the main agent hands him. Any other kind, including kinds added later, is hidden until it is listed here.
+    public var showsInMainChat: Bool {
+        guard belongsToMain else { return false }
+        if isPendingApproval || isPendingQuestion { return true }
+        if isBackground { return false }
+        let m = metadata
+        switch kind {
+        case "user", "agent", "media", "voice_note", "report", "call", "card", "question", "approval":
+            return true
+        case "activity":
+            return ChatExtras.isPlainStep(m)
+        case "notice":
+            // His own "new chat" style notices stay; anything a worker, routine, helper or desk wrote does not.
+            return !["workers", "routine", "helper", "worker", "desk", "project"].contains { m[$0] != nil }
+                && !(text.hasPrefix("Worker ") || text.hasPrefix("Routine "))
+        default:
+            return false
+        }
     }
     public var belongsToMain: Bool { ["", "main"].contains(metadata["chat"] as? String ?? "") }
     public var isPendingApproval: Bool {

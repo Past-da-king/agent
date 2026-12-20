@@ -1247,18 +1247,8 @@ final class ChatModel: ObservableObject {
         return text
     }
 
-    private func visible(_ row: ChatRow) -> Bool {
-        guard ["user", "agent", "notice", "media", "question", "approval", "voice_note", "report", "call", "activity", "helper", "card"].contains(row.kind) else { return false }
-        if row.kind == "activity", !ChatExtras.isPlainStep(row.metadata) { return false }
-        if row.kind == "helper", !showsHelperRow(row) { return false }
-        if row.isPendingApproval || row.isPendingQuestion { return true }
-        if row.belongsToMain && row.isBackground { return false }
-        if row.kind == "notice", row.metadata["workers"] as? Bool == true,
-           row.text.hasPrefix("Routine "), row.text.contains(" could not hand its events to its desk: ") { return false }
-        if row.kind == "notice", row.metadata["routine"] != nil,
-           ["failed", "error"].contains(row.metadata["state"] as? String ?? "") { return false }
-        return row.belongsToMain && row.metadata["visibility"] as? String != "background"
-    }
+    /// The main chat's whitelist: see `ChatRow.showsInMainChat`. Helper rows are never drawn here; the strip shows them.
+    private func visible(_ row: ChatRow) -> Bool { row.showsInMainChat }
 
     /// A helper only shows in the chat while it works. Once it is done the agent's own reply carries its result;
     /// if that reply never came, the helper stays so its result is not lost (same rule as Android).
