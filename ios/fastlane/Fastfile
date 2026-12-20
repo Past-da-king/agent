@@ -75,11 +75,10 @@ platform :ios do
     end
     UI.user_error!("Register bundle id #{bundle} in App Store Connect first (see docs/ios/testflight.md), or set APPLE_TEAM_ID") unless team.match?(/\A[A-Z0-9]{10}\z/)
     build = "#{ENV.fetch('IOS_BUILD_BASE', '18')}.#{ENV.fetch('GITHUB_RUN_NUMBER', Time.now.to_i.to_s)}"
-    auth = "-allowProvisioningUpdates -authenticationKeyPath #{key_path} -authenticationKeyID #{ENV.fetch('ASC_KEY_ID')} -authenticationKeyIssuerID #{ENV.fetch('ASC_ISSUER_ID')}"
-    ipa = build_app(project: File.join(ENV.fetch("GITHUB_WORKSPACE"), "ios", "Agent.xcodeproj"), scheme: "Agent",
-                    configuration: "Release", export_method: "app-store", output_directory: "artifacts",
-                    xcargs: "#{auth} DEVELOPMENT_TEAM=#{team} CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION=#{build}",
-                    export_options: { signingStyle: "automatic", teamID: team, method: "app-store-connect" })
+    root = File.join(ENV.fetch("GITHUB_WORKSPACE"), "ios")
+    output = File.join(root, "artifacts")
+    Dir.chdir(root) { sh("python3", "ci/cloud_export.py", team, build, output) }
+    ipa = File.join(output, "Agent.ipa")
     upload_to_testflight(api_key: api, app_identifier: bundle, ipa: ipa,
                          distribute_external: false, skip_waiting_for_build_processing: true)
   end
