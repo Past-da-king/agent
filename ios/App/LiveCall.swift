@@ -189,6 +189,7 @@ final class LiveCall: NSObject, ObservableObject {
     private var pendingPlaybackBuffers = 0
     private var modelGenerating = false
     private var startTime: Int64 = 0
+    var startedAtMs: Int64 { startTime }
     private var startedDate = Date()
 
     override init() {
@@ -292,8 +293,12 @@ final class LiveCall: NSObject, ObservableObject {
             captions = [
                 CallCaption(id: UUID(), who: "agent", text: "Hi Ayanda, I'm here. What would you like me to handle?", at: now - 35_000),
                 CallCaption(id: UUID(), who: "you", text: "Check the iPhone build status and summarise what's running.", at: now - 18_000),
-                CallCaption(id: UUID(), who: "agent", text: "Two helpers are running on Studio launch. I'll send a note as soon as they finish.", at: now - 5_000)
+                CallCaption(id: UUID(), who: "agent", text: "Two helpers are running on Studio launch. The GitHub login is {{vault:github-main}}.", at: now - 5_000)
             ]
+            model.updateHelpers(["seq": 90, "cards": [
+                ["id": "fa", "label": "Venue research", "state": "working", "startedAt": now - 30_000, "line": "Comparing venue availability", "steps": [["text": "Opened the venue list"], ["text": "Checked three calendars"]]],
+                ["id": "fb", "label": "Studio planner", "state": "done", "startedAt": now - 40_000, "endedAt": now - 3_000, "result": "Schedule drafted for Friday"]
+            ]])
             return
         }
         #endif
@@ -964,6 +969,8 @@ struct LiveCallSheet: View {
                         .accessibilityIdentifier("call-error")
                 }
 
+                if call.active { CallAgentFeed(model: model, call: call, palette: palette) }
+
                 ScrollViewReader { reader in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 10) {
@@ -972,9 +979,7 @@ struct LiveCallSheet: View {
                                     Text(line.who == "you" ? "You" : model.agentName)
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(palette.muted)
-                                    Text(line.text)
-                                        .font(.body)
-                                        .foregroundStyle(palette.ink)
+                                    CaptionText(text: line.text, palette: palette)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(12)
@@ -1101,6 +1106,19 @@ private final class CallArchive: @unchecked Sendable {
                     NotificationCenter.default.post(name: .init("archiveError"), object: nil)
                 }
             }
+        }
+    }
+}
+
+/// A caption line: Vault references become tappable chips, everything else is plain text.
+struct CaptionText: View {
+    let text: String
+    let palette: Palette
+    var body: some View {
+        if VaultRef.contains(text) {
+            VaultLine(text: text, palette: palette) { AttributedString($0) }
+        } else {
+            Text(text).font(.body).foregroundStyle(palette.ink)
         }
     }
 }

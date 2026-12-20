@@ -378,6 +378,39 @@ final class AgentUITests: XCTestCase {
     }
 
     @MainActor
+    func testRound2ParityRows() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-fixture", "--build6", "--preview-chat-b6", "--preview-parity-r2"]
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any)["helper-chat-row"].firstMatch.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.descendants(matching: .any)["mention-sent"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.descendants(matching: .any)["card-chat-row"].firstMatch.waitForExistence(timeout: 6))
+        screenshot("30-round2-rows")
+        XCTAssertTrue(app.descendants(matching: .any)["connect-app-card"].firstMatch.waitForExistence(timeout: 6))
+        app.swipeUp()
+        screenshot("31-round2-connect-vault")
+        let helper = app.descendants(matching: .any)["helper-chat-row"].firstMatch
+        if !helper.isHittable { app.swipeDown(); app.swipeDown() }
+        helper.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["helper-detail"].firstMatch.waitForExistence(timeout: 6))
+        screenshot("32-round2-helper-sheet")
+    }
+
+    @MainActor
+    func testRound2LiveCallFeed() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-fixture", "--build6", "--preview-home-b6", "--area-home", "--preview-call-b6"]
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any)["call-agent-feed"].firstMatch.waitForExistence(timeout: 12))
+        screenshot("33-round2-call-feed")
+        let chip = app.descendants(matching: .any)["call-agent-fa"].firstMatch
+        XCTAssertTrue(chip.waitForExistence(timeout: 6))
+        chip.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["helper-detail"].firstMatch.waitForExistence(timeout: 6))
+        screenshot("34-round2-call-agent-sheet")
+    }
+
+    @MainActor
     func testBuild9MarkdownCodeBlocksAndCopy() {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-fixture", "--build6", "--preview-chat-b6", "--preview-markdown-b9"]

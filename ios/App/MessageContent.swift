@@ -172,14 +172,32 @@ private struct CodeBlockCard: View {
             Divider().opacity(0.45)
 
             ScrollView(.horizontal, showsIndicators: true) {
-                Text(code)
-                    .font(.system(.footnote, design: .monospaced))
-                    .foregroundStyle(palette.ink)
-                    .lineSpacing(4)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding(14)
-                    .frame(minWidth: 220, alignment: .leading)
+                Group {
+                    if VaultRef.contains(code) {
+                        // A Vault reference inside code is a chip, line by line, so the rest keeps its monospace.
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(Array(code.components(separatedBy: "\n").enumerated()), id: \.offset) { _, line in
+                                if VaultRef.contains(line) {
+                                    VaultLine(text: line, palette: palette) {
+                                        var mono = AttributedString($0)
+                                        mono.font = .system(.footnote, design: .monospaced)
+                                        return mono
+                                    }
+                                } else {
+                                    Text(line.isEmpty ? " " : line)
+                                }
+                            }
+                        }
+                    } else {
+                        Text(code).textSelection(.enabled)
+                    }
+                }
+                .font(.system(.footnote, design: .monospaced))
+                .foregroundStyle(palette.ink)
+                .lineSpacing(4)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(14)
+                .frame(minWidth: 220, alignment: .leading)
             }
         }
         .background(palette.inset, in: RoundedRectangle(cornerRadius: 14, style: .continuous))

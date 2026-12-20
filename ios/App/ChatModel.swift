@@ -596,6 +596,35 @@ final class ChatModel: ObservableObject {
                     ]
                 }
             }
+            if args.contains("--preview-parity-r2") {
+                let when = Int64(Date().timeIntervalSince1970 * 1000)
+                rows = [
+                    ChatRow(id: "r2-user", kind: "user", text: "Can you set up the venue and send it to @Studio launch?", createdAt: when - 9000),
+                    ChatRow(id: "r2-mention", kind: "notice", text: "Sent", createdAt: when - 8500,
+                            meta: #"{"mention":{"project":"p","name":"Studio launch","chat":"pc123","fresh":false,"said":"Set up the venue"}}"#),
+                    ChatRow(id: "r2-helper", kind: "helper", text: "Compare three venues for the launch", createdAt: when - 8000,
+                            meta: #"{"id":"a","label":"Venue research","state":"working","now":"Comparing venue availability","startedAt":\#(when - 8000)}"#),
+                    ChatRow(id: "r2-reply", kind: "notice", text: "Venue shortlisted: **The Mill** is free on the 14th and fits sixty guests.", createdAt: when - 6000,
+                            meta: #"{"mentionReply":{"project":"p","name":"Studio launch","chat":"pc123","glyph":"palette","color":"violet"}}"#),
+                    ChatRow(id: "r2-card", kind: "card", text: "Launch budget", createdAt: when - 5000,
+                            meta: #"{"card":"c1","title":"Launch budget","headline":"R 48 200 of R 60 000 spent","body":"## Launch budget\n\nR 48 200 of R 60 000 spent. Venue booked, catering pending."}"#),
+                    ChatRow(id: "r2-connect", kind: "question", text: "CONNECT|googlecalendar|Google Calendar|so I can check the venue dates", createdAt: when - 4000,
+                            meta: #"{"options":["Connect","Decline"]}"#),
+                    ChatRow(id: "r2-md", kind: "agent", text: """
+                    ## Login for {{vault:github-main}}
+
+                    | Service | Secret |
+                    | --- | --- |
+                    | GitHub | {{vault:github-main}} |
+                    | OpenAI | [vault:openai-key.key] |
+
+                    ```bash
+                    export TOKEN={{vault:openai-key.key}}
+                    echo done
+                    ```
+                    """, createdAt: when - 3000)
+                ]
+            }
             if args.contains("--preview-markdown-b9") {
                 rows = [
                     ChatRow(id: "md-1", kind: "agent", text: """
