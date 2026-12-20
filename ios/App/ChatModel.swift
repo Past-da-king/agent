@@ -219,7 +219,7 @@ final class ChatModel: ObservableObject {
         guard Alerts.apnsEnabled, online, !fixture, let client,
               let token = UserDefaults.standard.string(forKey: "pushToken"), !token.isEmpty else { return }
         let env = UserDefaults.standard.string(forKey: "pushEnv") ?? "production"
-        _ = try? await client.call("push.register", [token, env, Bundle.main.bundleIdentifier ?? "com.past9.agent.ios"])
+        _ = try? await client.call("push.register", [token, env, Bundle.main.bundleIdentifier ?? "com.past9.agent.ios", PushCrypto.loadOrCreateKey().base64EncodedString()])
     }
 
     func answer(_ row: ChatRow, _ option: String) async {

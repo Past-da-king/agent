@@ -19,6 +19,7 @@ targets:
       - target: AgentWidget
       - target: AgentShare
       - target: AgentBroadcast
+      - target: AgentNotify
     entitlements:
       path: App/Agent.entitlements
       properties:
@@ -156,6 +157,33 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.past9.agent.ios.broadcast
+        SWIFT_VERSION: "5.0"
+        MARKETING_VERSION: "0.2.0"
+        CURRENT_PROJECT_VERSION: "18"
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
+  AgentNotify:
+    type: app-extension
+    platform: iOS
+    sources: [Notify]
+    dependencies:
+      - package: AgentProtocol
+    entitlements:
+      path: Notify/AgentNotify.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.past9.agent.ios]
+    info:
+      path: Notify/Info.plist
+      properties:
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleDisplayName: Agent
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.past9.agent.ios.notify
         SWIFT_VERSION: "5.0"
         MARKETING_VERSION: "0.2.0"
         CURRENT_PROJECT_VERSION: "18"

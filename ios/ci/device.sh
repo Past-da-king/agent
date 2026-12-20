@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 ruby -ryaml -e '
   spec = YAML.load_file("project.yml")
   targets = spec.fetch("targets")
-  keep = %w[Agent AgentShare AgentWidget AgentBroadcast]
+  keep = %w[Agent AgentShare AgentWidget AgentBroadcast AgentNotify]
   targets.select! { |name,_| keep.include?(name) }
   app = targets.fetch("Agent")
   app.delete("entitlements")
@@ -14,7 +14,7 @@ ruby -ryaml -e '
   props["UIBackgroundModes"] = ["audio", "fetch", "location"]
   props["AgentAPNsEnabled"] = false
   app.fetch("settings").fetch("base")["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] = "SIDELOAD"
-  %w[AgentShare AgentWidget AgentBroadcast].each do |ext_name|
+  %w[AgentShare AgentWidget AgentBroadcast AgentNotify].each do |ext_name|
     ext = targets.fetch(ext_name)
     ext.delete("entitlements")
     ext.fetch("settings").fetch("base")["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] = "SIDELOAD"
@@ -56,6 +56,7 @@ check_ext() {
 check_ext AgentShare com.apple.share-services
 check_ext AgentWidget com.apple.widgetkit-extension
 check_ext AgentBroadcast com.apple.broadcast-services-upload
+check_ext AgentNotify com.apple.usernotifications.service
 
 cd artifacts
 zip -qry Agent.ipa Payload
