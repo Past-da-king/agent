@@ -758,3 +758,7 @@ Inline presentations • 66 Sheet, 149 AppSheet
 - [x] Files → More / Files
 - [x] Goals → Tasks / Goals
 - [x] Helpers → More / Helpers
+
+## Node change needed for the Vault chip on iPhone
+
+`vault.phoneField` answers only Android phones and needs the caller to hold the screen and brain roles. The patch is in `/home/impetix/out/node-vault-phonefield-ios.patch` on the server (allow platform ios for items without a biometric lock, refuse locked items with a clear line, give the iPhone the roles). Until the node carries it, the iPhone Vault sheet says "Your node does not allow the Vault on iPhone yet".
