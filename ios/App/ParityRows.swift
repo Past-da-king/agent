@@ -4,7 +4,7 @@ import SwiftUI
 // Chat rows the Android app draws and the iPhone lacked: helper rows, card rows, mention cards, the
 // connect-an-app card, and swipe-to-reply. Same tokens and shapes as the other chat rows.
 
-private func tint(_ name: String, _ palette: Palette) -> Color { Accent.named(name.isEmpty ? "iris" : name).color(palette.dark) }
+private func accentFor(_ name: String, _ palette: Palette) -> Color { Accent.named(name.isEmpty ? "iris" : name).color(palette.dark) }
 
 /// A helper agent as one calm row in the chat: tile, its brief, its live step or result. Tap for the live sheet.
 struct HelperChatRow: View {
@@ -178,8 +178,8 @@ struct MentionReplyRow: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 ProjectTile(project: project, size: 28)
-                Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(tint(color, palette)).lineLimit(1)
-                    .padding(.horizontal, 10).padding(.vertical, 4).background(tint(color, palette).opacity(0.14), in: Capsule())
+                Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(accentFor(color, palette)).lineLimit(1)
+                    .padding(.horizontal, 10).padding(.vertical, 4).background(accentFor(color, palette).opacity(0.14), in: Capsule())
                 Text("replied").font(.caption).foregroundStyle(palette.muted)
             }
             MessageContent(message: row.text.count > 600 ? String(row.text.prefix(600)) + "…" : row.text, palette: palette) { text in Task { await model.send(text) } }
