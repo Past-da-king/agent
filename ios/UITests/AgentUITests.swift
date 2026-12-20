@@ -7,10 +7,12 @@ final class AgentUITests: XCTestCase {
         app.launchArguments = ["--ui-fixture", "--preview-review", "--area-authenticator"]
         app.launch()
         XCTAssertTrue(app.navigationBars["Authenticator"].waitForExistence(timeout: 10))
-        let account = app.buttons["authenticator-account-example-github"]
+        let account = app.buttons["authenticator-account-example-aws"]
         XCTAssertTrue(account.waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["authenticator-add-floating"].exists)
         screenshot("build13-authenticator")
+        // Use the first fixture card, clear of the floating add button and tab bar.
+        XCTAssertTrue(account.isHittable)
         account.tap()
         XCTAssertTrue(app.staticTexts["Copied"].firstMatch.waitForExistence(timeout: 2))
         app.navigationBars.buttons["Add account"].tap()
@@ -21,14 +23,21 @@ final class AgentUITests: XCTestCase {
         XCTAssertTrue(key.waitForExistence(timeout: 5))
         screenshot("build13-authenticator-manual")
         app.buttons["Close"].firstMatch.tap()
-        app.buttons["authenticator-manage-example-github"].tap()
+        app.buttons["authenticator-manage-example-aws"].tap()
         XCTAssertTrue(app.buttons["authenticator-manage-remove"].waitForExistence(timeout: 5))
         app.buttons["authenticator-manage-remove"].tap()
         XCTAssertTrue(app.buttons["authenticator-remove-confirm"].waitForExistence(timeout: 5))
         screenshot("build13-authenticator-remove")
         app.buttons["Close"].firstMatch.tap()
         let search = app.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        // A navigation-bar search field can collapse after the scroll view moves.
+        if !search.isHittable {
+            app.swipeDown()
+        }
+        guard search.waitForExistence(timeout: 5), search.isHittable else {
+            XCTFail("Search codes should be available after returning to the top of Authenticator")
+            return
+        }
         search.tap()
         search.typeText("Other account")
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: account)
