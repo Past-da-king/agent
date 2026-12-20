@@ -31,6 +31,7 @@ struct RunningTray: View {
     let palette: Palette
     @State private var expandedGroupID: String?
     @State private var stoppingID: String?
+    @State private var detail: HelperGroup.Member?
 
     private var groups: [HelperGroup] { model.activeHelperGroups }
 
@@ -60,6 +61,7 @@ struct RunningTray: View {
                                 ForEach(selected.members.filter { $0.info.running || $0.info.waiting }) { member in
                                     let entry = Entry(raw: member.raw)
                                     HStack(alignment: .center, spacing: 10) {
+                                        HStack(alignment: .center, spacing: 10) {
                                         Circle()
                                             .fill(member.info.waiting ? palette.colorForReview : palette.accent)
                                             .frame(width: 7, height: 7)
@@ -70,6 +72,10 @@ struct RunningTray: View {
                                             }
                                         }
                                         Spacer(minLength: 6)
+                                            }
+                                            .contentShape(Rectangle())
+                                            .onTapGesture { detail = member }
+                                            .accessibilityIdentifier("helper-row-" + member.id)
                                         if member.info.running {
                                             Button(role: .destructive) {
                                                 stoppingID = member.id
@@ -149,6 +155,11 @@ struct RunningTray: View {
             .padding(.bottom, 8)
             .fixedSize(horizontal: false, vertical: true)
             .zIndex(0)
+            .sheet(item: $detail) { member in
+                HelperDetailSheet(member: member, data: data, model: model, palette: palette)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
         }
     }
 }
@@ -218,5 +229,90 @@ struct HelperSection: View {
                 }
             }.font(.subheadline.weight(.semibold))
         }.padding(.vertical, 4)
+    }
+}
+
+/// One helper, live: what it is doing now, every step it took, its result, and a Stop button. Reads the newest card
+/// each time the node pushes, so the steps grow while the sheet is open.
+struct HelperDetailSheet: View {
+    let member: HelperGroup.Member
+    @ObservedObject var data: WorkspaceData
+    @ObservedObject var model: ChatModel
+    let palette: Palette
+    @Environment(\.dismiss) private var dismiss
+    @State private var stopping = false
+
+    private var raw: [String: Any] {
+        model.liveHelpers.first { $0["id"] as? String == member.id } ?? member.raw
+    }
+    private var info: HelperInfo { HelperInfo(raw, projects: model.liveProjects) }
+    private var steps: [String] {
+        (raw["steps"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.filter { !$0.isEmpty }
+    }
+
+    var body: some View {
+        let entry = Entry(raw: raw)
+        let info = self.info
+        ScrollViewReader { reader in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(spacing: 12) {
+                        if info.owner.isEmpty { Mark(size: 40, busy: info.running) } else { ProjectTile(project: info.owner) }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(entry.title).font(.title3.bold()).lineLimit(2)
+                            HStack(spacing: 6) {
+                                Circle().fill(info.waiting ? palette.colorForReview : (info.running ? palette.accent : palette.muted)).frame(width: 8, height: 8)
+                                Text(info.status).font(.subheadline.weight(.semibold)).foregroundStyle(palette.muted)
+                            }
+                        }
+                        Spacer()
+                    }
+                    let brief = entry["brief"]
+                    if !brief.isEmpty {
+                        Text(brief).font(.subheadline).foregroundStyle(palette.muted).lineLimit(6)
+                    }
+                    Text("STEPS").font(.caption2.weight(.bold)).foregroundStyle(palette.accent)
+                    if steps.isEmpty {
+                        Text(info.running ? "Starting. Steps appear here as they happen." : "No steps were logged.").font(.subheadline).foregroundStyle(palette.muted)
+                    }
+                    ForEach(Array(steps.enumerated()), id: \.offset) { index, text in
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Group {
+                                if index == steps.count - 1 && info.running { ProgressView().controlSize(.mini) }
+                                else { Image(systemName: "checkmark.circle.fill").foregroundStyle(palette.accent).font(.caption) }
+                            }.frame(width: 16)
+                            Text(text).font(.footnote).foregroundStyle(palette.ink).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .id(index)
+                    }
+                    let result = [entry["result"], entry["done"]].first { !$0.isEmpty } ?? ""
+                    if !result.isEmpty {
+                        Text("RESULT").font(.caption2.weight(.bold)).foregroundStyle(palette.accent).padding(.top, 4)
+                        MessageContent(message: result, palette: palette) { text in Task { await model.send(text) } }
+                            .padding(14).background(palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+                    HStack(spacing: 12) {
+                        Button("Close") { dismiss() }.buttonStyle(.bordered).controlSize(.large)
+                        if info.running {
+                            Button(role: .destructive) {
+                                stopping = true
+                                Task {
+                                    defer { stopping = false }
+                                    do { try await data.stop(info, model); dismiss() }
+                                    catch { model.error = error.localizedDescription }
+                                }
+                            } label: { Label("Stop", systemImage: "stop.circle") }
+                                .buttonStyle(.borderedProminent).controlSize(.large)
+                                .disabled(!model.online || stopping)
+                                .accessibilityIdentifier("detail-stop")
+                        }
+                    }.padding(.top, 8)
+                }
+                .padding(22).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .onChange(of: steps.count) { _, count in if count > 0 { withAnimation { reader.scrollTo(count - 1, anchor: .bottom) } } }
+        }
+        .background(palette.canvas.ignoresSafeArea())
+        .accessibilityIdentifier("helper-detail")
     }
 }

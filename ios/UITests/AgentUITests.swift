@@ -466,4 +466,36 @@ final class AgentUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(app.links.matching(NSPredicate(format: "label CONTAINS %@", "testflight.apple.com")).count, 2)
         screenshot("links")
     }
+
+    @MainActor
+    func testChatParityVaultActivityReport() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-fixture", "--build6", "--preview-chat-b6", "--preview-parity"]
+        app.launch()
+        let chip = app.buttons["vault-chip"].firstMatch
+        XCTAssertTrue(chip.waitForExistence(timeout: 14))
+        XCTAssertTrue(app.buttons["activity-fold"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["report-card"].firstMatch.exists)
+        screenshot("20-parity-chat")
+        app.buttons["activity-fold"].firstMatch.tap()
+        screenshot("21-parity-activity-open")
+        chip.tap()
+        XCTAssertTrue(app.staticTexts["vault-value"].waitForExistence(timeout: 8) || app.otherElements["vault-value"].waitForExistence(timeout: 2))
+        screenshot("22-parity-vault-sheet")
+    }
+
+    @MainActor
+    func testHelperDetailSheetOpensFromTray() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-fixture", "--build6", "--preview-chat-b6"]
+        app.launch()
+        let bubble = app.buttons["running-bubble-p"].firstMatch
+        XCTAssertTrue(bubble.waitForExistence(timeout: 12))
+        bubble.tap()
+        let name = app.staticTexts["Venue research"]
+        XCTAssertTrue(name.waitForExistence(timeout: 6))
+        name.tap()
+        XCTAssertTrue(app.buttons["detail-stop"].waitForExistence(timeout: 6))
+        screenshot("23-helper-detail")
+    }
 }

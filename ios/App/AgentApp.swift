@@ -698,6 +698,14 @@ struct ChatView: View {
                 .background(palette.accent, in: UnevenRoundedRectangle(topLeadingRadius: 23, bottomLeadingRadius: 23, bottomTrailingRadius: 7, topTrailingRadius: 23))
                 .padding(.leading, 38)
                 .frame(maxWidth: .infinity, alignment: .trailing)
+        } else if row.kind == "activity" {
+            ActivityFold(rows: model.activityRun(from: row.id), palette: palette)
+        } else if row.kind == "report" {
+            ReportCardView(model: model, row: row, palette: palette)
+        } else if row.kind == "call" {
+            CallLogRowView(row: row, agentName: model.agentName, palette: palette)
+        } else if row.kind == "notice" {
+            NoticeLine(row: row, palette: palette)
         } else if row.kind == "media" {
             MediaCard(model: model, row: row)
         } else if row.kind == "question" || row.kind == "approval" {
@@ -711,7 +719,9 @@ struct ChatView: View {
 
     @ViewBuilder private func userText(_ raw: String) -> some View {
         let attributed = Linkify.attributed(raw, markdown: false, linkColor: palette.onAccent)
-        if Linkify.hasLink(attributed) {
+        if VaultRef.contains(raw) {
+            VaultLine(text: raw, palette: palette) { Linkify.attributed($0, markdown: false, linkColor: palette.onAccent) }
+        } else if Linkify.hasLink(attributed) {
             Text(attributed).fixedSize(horizontal: false, vertical: true)
         } else {
             Text(raw).textSelection(.enabled)

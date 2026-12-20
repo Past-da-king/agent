@@ -1,5 +1,27 @@
 # Agent for iPhone • Android parity
 
+## Gap list, chat rendering (20 Dec 2026, build 19 work)
+
+Ayanda: "tap to reveal" is the Vault chip; the iPhone chat drew none of Android's special rows.
+
+| Android chat draws | iPhone |
+| --- | --- |
+| Vault chip for [vault:REF] / {{vault:REF}} (tap, biometric, reveal, copy, auto-hide) | **Built in 19**: chip, Face ID, 30 s reveal, Copy (local only, 60 s). Needs the node to allow iOS in vault.phoneField (it allows only Android today); until then the sheet says so. Items locked with a phone biometric key (cards) need Secure Enclave enrolment: not built |
+| Activity steps folded to one line, tap for every step | **Built in 19** |
+| Report card (long answers kept out of the chat) with reader | **Built in 19** |
+| Call log row (duration, last line, tap for words) | **Built in 19** |
+| Notice line (centred, red on error) | **Built in 19** |
+| Helper tap in the running tray opens live detail (steps, result, Stop) | **Built in 19** |
+| OpenUI: Card, CardHeader, ListBlock, Steps, EntityList, Table, charts, Callout, Tag, Buttons, FollowUp, Product, Image, Video, agent-media:// | Already on iOS |
+| Approval and question cards, code blocks with Copy, media cards, voice notes, tappable links | Already on iOS |
+| Helper rows inside the chat, helper steps inside their card | Open (the tray and detail sheet cover it) |
+| Card rows (kind card), mention cards (Sent to project), connect-an-app card | Open |
+| Swipe right to reply, long-press action sheet | Open (long-press menu with Copy, Reply, Share exists) |
+| Vault chips inside headings, tables, code blocks and Live captions | Open |
+| Running server helpers in the strip when the phone is connected to the PC | Open: the phone reads helpers.cards from the one node it is connected to (it prefers impetix) |
+| phone_files, photos_recent, transfer_serve, phone_logs, vault_confirm (Face ID) | Still not built |
+
+
 Android source 8a5de85. Each entry maps a source surface to its iPhone destination. Checked entries cover the named interaction only. Open entries include partial equivalents, node-only features and device checks.
 
 ## Build 18 parity audit (19 Dec 2026)

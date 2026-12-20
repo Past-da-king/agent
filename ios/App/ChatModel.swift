@@ -269,6 +269,7 @@ final class ChatModel: ObservableObject {
     #endif
 
     init() {
+        VaultBridge.model = self
         restoreQueue()
         location.sender = { [weak self] payload in
             guard let self else { throw WireError.disconnected }
@@ -535,6 +536,20 @@ final class ChatModel: ObservableObject {
                 ChatRow(id: "reply", kind: "voice_note", text: "We moved the design review to 10am.", createdAt: 4,
                         meta: #"{"file":"reply.wav"}"#)
             ]
+            if args.contains("--preview-parity") {
+                rows = [
+                    ChatRow(id: "p1", kind: "user", text: "Log in to GitHub for me", createdAt: 10),
+                    ChatRow(id: "p2", kind: "activity", text: "Opened github.com/login", createdAt: 11, meta: #"{"tool":"browser"}"#),
+                    ChatRow(id: "p3", kind: "activity", text: "Ran wsl -d Ubuntu -- bash -lc \"ssh impetix 'uptime && df -h'\"", createdAt: 12, meta: #"{"tool":"machine"}"#),
+                    ChatRow(id: "p4", kind: "activity", text: "Searched the Vault for GitHub", createdAt: 13, meta: #"{"tool":"memory"}"#),
+                    ChatRow(id: "p5", kind: "agent", text: "Your login is ready. Password: {{vault:github-main}} and the API key `[vault:openai-key.key]`. Tap either to show it.", createdAt: 14),
+                    ChatRow(id: "p6", kind: "report", text: "Three of the five tenders fit LondaCorp. The two others need a CIDB grade you do not hold.", createdAt: 15,
+                            meta: #"{"title":"Tender fit review","words":1320,"path":"/tmp/report.md"}"#),
+                    ChatRow(id: "p7", kind: "call", text: "Voice call", createdAt: 16,
+                            meta: #"{"durationMs":184000,"lines":[{"who":"you","text":"Check the iPhone build"},{"who":"agent","text":"Build 18 is on TestFlight."}]}"#),
+                    ChatRow(id: "p8", kind: "notice", text: "Reconnected to impetix", createdAt: 17)
+                ]
+            }
             if args.contains("--preview-share-multi") {
                 let pdf1 = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 300, height: 400)).pdfData { ctx in
                     ctx.beginPage()
@@ -1084,12 +1099,38 @@ final class ChatModel: ObservableObject {
         didSet { UserDefaults.standard.set(showBackground, forKey: "showBackgroundMessages") }
     }
     /// The thread as drawn: the chat rows, plus the background rows in time order only when the switch is on.
-    var threadRows: [ChatRow] {
+    private var allThreadRows: [ChatRow] {
         showBackground && !backgroundRows.isEmpty ? (rows + backgroundRows).sorted(by: chronological) : rows
     }
 
+    /// A run of step lines is one folded row: only its first row is listed here.
+    var threadRows: [ChatRow] {
+        var out: [ChatRow] = []
+        for row in allThreadRows {
+            if row.kind == "activity", out.last?.kind == "activity" { continue }
+            out.append(row)
+        }
+        return out
+    }
+
+    /// Every step line in the run that starts at this row.
+    func activityRun(from id: String) -> [ChatRow] {
+        let all = allThreadRows
+        guard let start = all.firstIndex(where: { $0.id == id }) else { return [] }
+        return Array(all[start...].prefix { $0.kind == "activity" })
+    }
+
+    /// The text of a file on the node (a report), by its path.
+    func readText(_ path: String) async throws -> String {
+        guard let link, let client, online, !path.isEmpty else { throw WireError.disconnected }
+        let bytes = try await client.attachment(path, on: link)
+        guard self.client === client, let text = String(data: bytes, encoding: .utf8) else { throw WireError.invalidResponse }
+        return text
+    }
+
     private func visible(_ row: ChatRow) -> Bool {
-        guard ["user", "agent", "notice", "media", "question", "approval", "voice_note"].contains(row.kind) else { return false }
+        guard ["user", "agent", "notice", "media", "question", "approval", "voice_note", "report", "call", "activity"].contains(row.kind) else { return false }
+        if row.kind == "activity", !ChatExtras.isPlainStep(row.metadata) { return false }
         if row.isPendingApproval || row.isPendingQuestion { return true }
         if row.belongsToMain && row.isBackground { return false }
         if row.kind == "notice", row.metadata["workers"] as? Bool == true,

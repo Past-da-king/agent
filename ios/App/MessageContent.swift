@@ -105,8 +105,10 @@ private struct InlineMarkdownText: View {
 
     var body: some View {
         let attributed = styled(text)
-        // Selection mode swallows taps on links, so text with a link stays tappable instead.
-        if Linkify.hasLink(attributed) {
+        if VaultRef.contains(text) {
+            VaultLine(text: text, palette: palette) { styled($0) }
+        } else if Linkify.hasLink(attributed) {
+            // Selection mode swallows taps on links, so text with a link stays tappable instead.
             Text(attributed).fixedSize(horizontal: false, vertical: true)
         } else {
             Text(attributed).textSelection(.enabled)
