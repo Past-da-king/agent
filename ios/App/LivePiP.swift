@@ -82,8 +82,9 @@ final class LiveChipRenderer {
         let onPrimaryColor = CGColor(colorSpace: colorSpace, components: [onPrimary.r, onPrimary.g, onPrimary.b, 1.0])!
 
         // 1. Clean canvas background matching dark/light app theme.
-        let bgRGB: (CGFloat, CGFloat, CGFloat) = dark ? (0x13 / 255.0, 0x12 / 255.0, 0x18 / 255.0) : (0xFA / 255.0, 0xF8 / 255.0, 0xF4 / 255.0)
-        ctx.setFillColor(CGColor(colorSpace: colorSpace, components: [bgRGB.0, bgRGB.1, bgRGB.2, 1.0])!)
+        let backgroundChannels: [UInt8] = dark ? [0x13, 0x12, 0x18] : [0xFA, 0xF8, 0xF4]
+        let backgroundComponents = backgroundChannels.map { CGFloat($0) / 255 } + [1]
+        ctx.setFillColor(CGColor(colorSpace: colorSpace, components: backgroundComponents)!)
         ctx.fill(CGRect(x: 0, y: 0, width: w, height: w))
 
         // 2. Subtle ambient radial glow behind the mascot in the user's accent colour.
