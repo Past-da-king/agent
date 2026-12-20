@@ -14,12 +14,16 @@ Ayanda: "tap to reveal" is the Vault chip; the iPhone chat drew none of Android'
 | Helper tap in the running tray opens live detail (steps, result, Stop) | **Built in 19** |
 | OpenUI: Card, CardHeader, ListBlock, Steps, EntityList, Table, charts, Callout, Tag, Buttons, FollowUp, Product, Image, Video, agent-media:// | Already on iOS |
 | Approval and question cards, code blocks with Copy, media cards, voice notes, tappable links | Already on iOS |
-| Helper rows inside the chat, helper steps inside their card | Open (the tray and detail sheet cover it) |
-| Card rows (kind card), mention cards (Sent to project), connect-an-app card | Open |
+| Helper rows inside the chat, helper steps inside their card | **Built in round 2**: helper row (tile, status, live step), tap opens the live sheet; shown only while working or until the agent replies |
+| Card rows (kind card), mention cards (Sent to project), connect-an-app card | **Built in round 2**: card row opens a slide-up sheet; Sent-to pill and project answer card open the project chat in a sheet, with Reply; connect-an-app card (CONNECT| questions) with Connect and Decline. Needs the node to emit these rows: iOS has no local card store |
+| Swipe to reply | **Built in round 2** (right swipe on user and agent rows; quotes into the composer) |
+| Double message on send | **Fixed in round 2**: bubble leaves the thread the same frame its echo lands; every row list is deduped by id, send id and repeated agent reply (ThreadDedupe) |
+| Voice transcription error posted as his message | **Fixed in round 2**: error text never shows as his words; the note stays with Couldn't transcribe, tap to retry (node retry, then on-device). Node-side Groq then Gemini Hydrogen fallback still has to be done in the node |
 | Swipe right to reply, long-press action sheet | Open (long-press menu with Copy, Reply, Share exists) |
-| Vault chips inside headings, tables, code blocks and Live captions | Open |
-| Running server helpers in the strip when the phone is connected to the PC | Open: the phone reads helpers.cards from the one node it is connected to (it prefers impetix) |
-| phone_files, photos_recent, transfer_serve, phone_logs, vault_confirm (Face ID) | Still not built |
+| Vault chips inside headings, tables, code blocks and Live captions | **Built in round 2** (code blocks and Live captions new; headings and tables already went through the chip line) |
+| Running server helpers in the strip when the phone is connected to the PC | **Built in round 2**: a short second connection to impetix every 12 s merges its helpers and projects; Stop goes to the right node |
+| Live call agent activity feed and tap-an-agent sheet | **Built in round 2** (agent chips and feed under the status line, tap for the live sheet) |
+| phone_files, phone_file_get, photos_recent, transfer_serve, phone_logs | **Built in round 2**, limited to what iOS allows: the app's own folders, recent photos after a one-time permission, an in-app log. Other apps' files are impossible |
 
 
 Android source 8a5de85. Each entry maps a source surface to its iPhone destination. Checked entries cover the named interaction only. Open entries include partial equivalents, node-only features and device checks.
