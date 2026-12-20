@@ -24,6 +24,8 @@ class ExportTests(unittest.TestCase):
                 verify(app, src, "TEAM", "18.1")
             codesign.return_value = plistlib.dumps({**signed, **group})
             verify(app, src, "TEAM", "18.1")
+            codesign.assert_called_with(
+                ["codesign", "--display", "--entitlements", "-", "--xml", app])
 
 
 if __name__ == "__main__":

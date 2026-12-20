@@ -14,7 +14,7 @@ def run(*args):
 def verify(product, source, team, version):
     info = plistlib.loads((product / "Info.plist").read_bytes())
     signed = plistlib.loads(subprocess.check_output(
-        ["codesign", "-d", "--entitlements", "-", product]))
+        ["codesign", "--display", "--entitlements", "-", "--xml", product]))
     expected = plistlib.loads(source.read_bytes())
     expected["application-identifier"] = team + "." + info["CFBundleIdentifier"]
     expected["com.apple.developer.team-identifier"] = team
