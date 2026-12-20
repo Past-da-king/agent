@@ -11,7 +11,7 @@ import Foundation
 final class ChatModel: ObservableObject {
     @Published private(set) var link: Link?
     @Published private(set) var answerOrder: [Link] = []
-    var nodeStatus: String { connection.label(link?.displayName ?? "Node") }
+    var nodeStatus: String { connection == .online ? "Ready" : connection.rawValue }
     private var reconnect: Task<Void, Never>?
     @Published private(set) var rows: [ChatRow] = [] { didSet { PulseWriter.shared.rowsChanged(self) } }
     @Published private(set) var outbox: [OutgoingMessage] = [] { didSet { persistQueue() } }
@@ -1023,6 +1023,7 @@ final class ChatModel: ObservableObject {
         serverPoll = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.refreshServerHelpers()
+                self?.failBack()
                 try? await Task.sleep(for: .seconds(12))
             }
         }
@@ -1103,24 +1104,28 @@ final class ChatModel: ObservableObject {
             applyPhoneDefaults(merged)
             try? LinkStore.save(merged)
         }
-        // Automatically hand over from PC to impetix server only after confirming impetix is reachable now.
-        if let best = merged.first, best.fingerprint != link?.fingerprint,
-           best.isImpetix, !hasDraft, !recording, !thinking, !busy {
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                guard case .reachable(let reachable) = await NodeClient.probeReachable(best.orderedAddresses, fingerprint: best.fingerprint, timeout: 4) else {
-                    return
-                }
-                guard !self.hasDraft, !self.recording, !self.thinking, !self.busy,
-                      self.link?.fingerprint != best.fingerprint else { return }
-                let ready = Link(
-                    id: best.id, address: reachable, fingerprint: best.fingerprint,
-                    pass: best.pass, name: best.name, deviceID: best.deviceID,
-                    alternatives: best.orderedAddresses.filter { $0 != reachable },
-                    priority: best.priority, pairedAt: best.pairedAt
-                )
-                try? await self.prefer(ready)
+        failBack()
+    }
+
+    /// Silently returns to the first node in the answer order once it is reachable again (the server, normally).
+    /// Never while a draft, recording, reply or send is in flight.
+    func failBack() {
+        guard !fixture, let best = answerOrder.first, best.fingerprint != link?.fingerprint,
+              !hasDraft, !recording, !thinking, !busy, !connecting else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            guard case .reachable(let reachable) = await NodeClient.probeReachable(best.orderedAddresses, fingerprint: best.fingerprint, timeout: 4) else {
+                return
             }
+            guard !self.hasDraft, !self.recording, !self.thinking, !self.busy, !self.connecting,
+                  self.link?.fingerprint != best.fingerprint else { return }
+            let ready = Link(
+                id: best.id, address: reachable, fingerprint: best.fingerprint,
+                pass: best.pass, name: best.name, deviceID: best.deviceID,
+                alternatives: best.orderedAddresses.filter { $0 != reachable },
+                priority: best.priority, pairedAt: best.pairedAt
+            )
+            try? await self.prefer(ready)
         }
     }
 

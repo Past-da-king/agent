@@ -119,8 +119,9 @@ public struct PairedNode: Codable, Equatable {
     }
 
     private var effectiveRank: Int {
-        if isImpetix { return -1 }
-        return priority ?? 50
+        // The node's own answer order (devices order) wins; the impetix server is only the default when no order is known.
+        if let priority { return priority }
+        return isImpetix ? -1 : 50
     }
 
     private static func parseBrain(_ row: [String: Any], pass: String, deviceID: String?, fallbackPin: String?, answeredID: String?) -> PairedNode? {

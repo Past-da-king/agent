@@ -270,7 +270,7 @@ struct Hub: View {
                             Circle()
                                 .fill(model.online ? Color.green : model.connection == .connecting ? Color.orange : Color.red)
                                 .frame(width: 8, height: 8)
-                            Text(model.link?.displayName ?? "Node")
+                            Text(model.online ? "Ready" : model.connection == .connecting ? "Connecting" : "Offline")
                                 .font(.subheadline.weight(.medium))
                                 .lineLimit(1)
                         }
@@ -531,7 +531,7 @@ extension Hub {
         if !pending.isEmpty {
             return pending.count == 1 ? "1 item waiting for your decision" : "\(pending.count) items waiting for your decision"
         }
-        return model.online ? "Ready on \(model.link?.displayName ?? "server")" : "Tap \(model.link?.displayName ?? "node") above to reconnect"
+        return model.online ? "Ready" : "Tap the status above to reconnect"
     }
 
     // MARK: - Collapsible Connections & Profiles with Brand Icons
