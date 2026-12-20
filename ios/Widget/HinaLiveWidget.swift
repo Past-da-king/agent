@@ -32,12 +32,12 @@ extension PulseSnapshot {
     static let preview = PulseSnapshot(
         updated: .now, online: true, agentName: "Hina",
         helpers: [
-            .init(id: "1", title: "TestFlight build", line: "Uploading to App Store Connect", project: "Agent", color: "iris", started: .now.addingTimeInterval(-724), waiting: false),
-            .init(id: "2", title: "PR review", line: "npm test, 214 of 260 passed", project: "Guavas", color: "mint", started: .now.addingTimeInterval(-1870), waiting: false),
-            .init(id: "3", title: "Mail desk", line: "6 new mails, nothing for you", project: "Desk", color: "ocean", started: .now.addingTimeInterval(-161), waiting: false),
-            .init(id: "4", title: "Reply to Sakhile", line: "Waiting for you", project: "", color: "", started: nil, waiting: true),
+            .init(id: "1", title: "Release checklist", line: "Checking the release notes", project: "Product", color: "iris", started: .now.addingTimeInterval(-724), waiting: false),
+            .init(id: "2", title: "PR review", line: "Running tests", project: "Engineering", color: "mint", started: .now.addingTimeInterval(-1870), waiting: false),
+            .init(id: "3", title: "Mail desk", line: "Checking new replies", project: "Desk", color: "ocean", started: .now.addingTimeInterval(-161), waiting: false),
+            .init(id: "4", title: "Review a reply", line: "Waiting for you", project: "", color: "", started: nil, waiting: true),
         ],
-        move: .init(id: "t", title: "Renew Wix with Ben", due: .now.addingTimeInterval(3600)), movesLeft: 3)
+        move: .init(id: "t", title: "Review the weekly plan", due: .now.addingTimeInterval(3600)), movesLeft: 3)
 }
 
 // MARK: - Tokens
@@ -118,21 +118,7 @@ private struct OrbitFace: View {
     var body: some View {
         ZStack {
             if mood != .sleep && mood != .happy {
-                Canvas { context, bounds in
-                    let r = bounds.width / 2, R = r * 0.97
-                    let ring = Path(ellipseIn: CGRect(x: r - R, y: r - R * 0.92, width: R * 2, height: R * 1.84))
-                    context.stroke(ring, with: .color(tone.accent.opacity(0.24)), style: StrokeStyle(lineWidth: 1.2, dash: [2, 5]))
-                    var moons: [(Color, Bool)] = snap.running.prefix(5).map { (tone.project($0.color), false) }
-                    if !snap.waiting.isEmpty || snap.move != nil && mood == .alert { moons.append((tone.amberDot, true)) }
-                    let step = moons.count > 4 ? 46.0 : 54.0
-                    for (i, moon) in moons.enumerated() {
-                        let a = (-150 + Double(i) * step) * .pi / 180
-                        let p = CGPoint(x: r + R * cos(a), y: r + R * 0.92 * sin(a))
-                        let d: CGFloat = moon.1 ? size * 0.11 : size * 0.075
-                        context.fill(Path(ellipseIn: CGRect(x: p.x - d / 2 - 3, y: p.y - d / 2 - 3, width: d + 6, height: d + 6)), with: .color(moon.0.opacity(0.2)))
-                        context.fill(Path(ellipseIn: CGRect(x: p.x - d / 2, y: p.y - d / 2, width: d, height: d)), with: .color(moon.0))
-                    }
-                }
+                Canvas { context, bounds in drawOrbit(context, in: bounds) }
             }
             HinaFace(mood: mood, look: mood == .alert ? CGSize(width: 0.9, height: 0.6) : CGSize(width: 0.8, height: -0.5),
                      body_: tone.accent, eye: tone.onAccent)
@@ -140,6 +126,34 @@ private struct OrbitFace: View {
                 .frame(width: size * 0.72, height: size * 0.72)
         }
         .frame(width: size, height: size)
+    }
+
+    private func drawOrbit(_ context: GraphicsContext, in bounds: CGSize) {
+        let center = bounds.width / 2
+        let horizontalRadius = center * 0.97
+        let verticalRadius = horizontalRadius * 0.92
+        let ringBounds = CGRect(x: center - horizontalRadius, y: center - verticalRadius,
+                                width: horizontalRadius * 2, height: verticalRadius * 2)
+        let stroke = StrokeStyle(lineWidth: 1.2, dash: [2, 5])
+        context.stroke(Path(ellipseIn: ringBounds), with: .color(tone.accent.opacity(0.24)), style: stroke)
+
+        var moons: [(color: Color, diameter: CGFloat)] = snap.running.prefix(5).map {
+            (tone.project($0.color), size * 0.075)
+        }
+        if !snap.waiting.isEmpty || (snap.move != nil && mood == .alert) {
+            moons.append((tone.amberDot, size * 0.11))
+        }
+        let step: CGFloat = moons.count > 4 ? 46 : 54
+        for (index, moon) in moons.enumerated() {
+            let angle = (-150 + CGFloat(index) * step) * CGFloat.pi / 180
+            let x = center + horizontalRadius * cos(angle)
+            let y = center + verticalRadius * sin(angle)
+            let dot = CGRect(x: x - moon.diameter / 2, y: y - moon.diameter / 2,
+                             width: moon.diameter, height: moon.diameter)
+            let glow = dot.insetBy(dx: -3, dy: -3)
+            context.fill(Path(ellipseIn: glow), with: .color(moon.color.opacity(0.2)))
+            context.fill(Path(ellipseIn: dot), with: .color(moon.color))
+        }
     }
 }
 
@@ -305,11 +319,12 @@ struct HinaLiveView: View {
             Canvas { context, bounds in
                 let total = max(snap.helpers.count + (snap.move == nil ? 0 : 1), 1), lit = snap.helpers.count + (snap.move == nil ? 0 : 1)
                 let gap = 12.0, per = (300 - gap * Double(total - 1)) / Double(total)
-                let c = CGPoint(x: bounds.midX, y: bounds.midY), r = bounds.width / 2 - 3
+                let center = CGPoint(x: bounds.width / 2, y: bounds.height / 2)
+                let radius = bounds.width / 2 - 3
                 for i in 0..<min(total, 8) {
                     let a0 = -240 + Double(i) * (per + gap)
                     var arc = Path()
-                    arc.addArc(center: c, radius: r, startAngle: .degrees(a0), endAngle: .degrees(a0 + per), clockwise: false)
+                    arc.addArc(center: center, radius: radius, startAngle: .degrees(a0), endAngle: .degrees(a0 + per), clockwise: false)
                     context.stroke(arc, with: .color(.white.opacity(i < lit ? 1 : 0.3)), style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
                 }
             }

@@ -7,7 +7,7 @@ struct CallAgentFeed: View {
     @ObservedObject var model: ChatModel
     @ObservedObject var call: LiveCall
     let palette: Palette
-    @EnvironmentObject private var data: WorkspaceData
+    @StateObject private var data = WorkspaceData()
     @State private var detail: HelperGroup.Member?
 
     struct Line: Identifiable {
@@ -112,6 +112,7 @@ struct CallAgentFeed: View {
                 .frame(maxHeight: 118)
             }
             .accessibilityIdentifier("call-agent-feed")
+            .onReceive(model.$helperSnapshot) { data.receiveHelpers($0) }
             .sheet(item: $detail) { member in
                 HelperDetailSheet(member: member, data: data, model: model, palette: palette)
                     .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
