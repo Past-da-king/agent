@@ -226,7 +226,13 @@ final class NodeClient {
             "name": "vault_enrol", "group": "vault", "readOnly": false,
             "description": "Set this iPhone up to confirm locked Vault uses: makes a Secure Enclave key and signs the challenge after Face ID. Started only from Settings > Vault on the computer.",
             "params": ["type": "object", "properties": ["challenge": ["type": "string", "description": "The set-up challenge text"]], "required": ["challenge"]] as [String: Any]]
-        return [receiveFile, legacyFile, vaultConfirm, vaultEnrol] + AgentBrowser.toolManifest + ScreenShareManager.toolManifest + PhoneControl.toolManifest + LocationTools.toolManifest + PhoneFileTools.toolManifest
+        var all: [[String: Any]] = [receiveFile, legacyFile, vaultConfirm, vaultEnrol]
+        all.append(contentsOf: AgentBrowser.toolManifest)
+        all.append(contentsOf: ScreenShareManager.toolManifest)
+        all.append(contentsOf: PhoneControl.toolManifest)
+        all.append(contentsOf: LocationTools.toolManifest)
+        all.append(contentsOf: PhoneFileTools.toolManifest)
+        return all
     }
 
     func attachment(_ path: String, on link: Link) async throws -> Data {
