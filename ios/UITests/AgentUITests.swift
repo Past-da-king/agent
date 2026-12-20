@@ -501,21 +501,19 @@ final class AgentUITests: XCTestCase {
     }
 
     @MainActor
-    func testChatParityVaultActivityReport() {
+    func testChatParityVaultReportHidesCompletedActivity() {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-fixture", "--build6", "--preview-chat-b6", "--preview-parity"]
         app.launch()
         let chip = app.buttons["vault-chip"].firstMatch
         XCTAssertTrue(chip.waitForExistence(timeout: 14))
-        XCTAssertTrue(app.buttons["activity-fold"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["activity-fold"].firstMatch.exists)
         XCTAssertTrue(app.buttons["report-card"].firstMatch.exists)
         screenshot("20-parity-chat")
         app.buttons["report-card"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Three tenders qualify for review."].firstMatch.waitForExistence(timeout: 5))
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(chip.waitForExistence(timeout: 5))
-        app.buttons["activity-fold"].firstMatch.tap()
-        screenshot("21-parity-activity-open")
         chip.tap()
         XCTAssertTrue(app.staticTexts["vault-value"].waitForExistence(timeout: 8) || app.otherElements["vault-value"].waitForExistence(timeout: 2))
         screenshot("22-parity-vault-sheet")
