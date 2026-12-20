@@ -31,6 +31,7 @@ targets:
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleDisplayName: Agent
+        ITSAppUsesNonExemptEncryption: false
         UILaunchScreen:
           UIColorName: Canvas
           UIImageName: AgentMark
