@@ -65,3 +65,32 @@ struct ChatExtrasTests {
         #expect(ChatExtras.callTitle(durationMs: 0, lines: 0) == "Voice call")
     }
 }
+
+struct VaultGateLogicTests {
+    private func payload(issued: Double = 1_000_000, ttl: Double = 60_000, kind: String = "use") -> String {
+        VaultGateLogic.prefix + #"{"action":"reveal","expiresAt":\#(Int(issued + ttl)),"fields":["password"],"host":"iPhone","issuedAt":\#(Int(issued)),"itemId":"v_aa11","itemName":"GitHub","kind":"\#(kind)","nonce":"abcdefghijklmnopqrstuv","requester":"phone:d1","v":1}"#
+    }
+
+    @Test func acceptsALiveUse() throws {
+        let r = try VaultGateLogic.parse(payload(), now: 1_010_000).get()
+        #expect(r.itemId == "v_aa11" && r.fields == ["password"] && r.host == "iPhone")
+        #expect(VaultGateLogic.matchesReveal(r, itemId: "v_aa11", itemName: "GitHub", action: "reveal", field: "password"))
+        #expect(!VaultGateLogic.matchesReveal(r, itemId: "v_other", itemName: "GitHub", action: "reveal", field: ""))
+    }
+
+    @Test func refusesExpiredOrOverlongOrForeignText() {
+        if case .success = VaultGateLogic.parse(payload(), now: 5_000_000) { Issue.record("expired request accepted") }
+        if case .success = VaultGateLogic.parse(payload(ttl: 500_000), now: 1_010_000) { Issue.record("overlong request accepted") }
+        if case .success = VaultGateLogic.parse("hello", now: 0) { Issue.record("foreign text accepted") }
+    }
+
+    @Test func enrolChallengeNeedsDeviceAndNonce() throws {
+        let good = VaultGateLogic.enrolPrefix + #"{"deviceId":"d1","issuedAt":1,"nonce":"abcdefghijklmnopqrstuv","v":1}"#
+        #expect(try VaultGateLogic.parseEnrol(good).get()["deviceId"] as? String == "d1")
+        if case .success = VaultGateLogic.parseEnrol(VaultGateLogic.enrolPrefix + "{}") { Issue.record("empty challenge accepted") }
+    }
+
+    @Test func answersAreSortedJSON() {
+        #expect(VaultGateLogic.approved(nonce: "n", signature: "s") == #"{"decision":"approved","nonce":"n","signature":"s"}"#)
+    }
+}

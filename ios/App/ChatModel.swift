@@ -1190,6 +1190,13 @@ final class ChatModel: ObservableObject {
                         _ = try? await client.call("device.result", [id, true, result])
                     } catch { _ = try? await client.call("device.result", [id, false, error.localizedDescription]) }
                 }
+            } else if tool == "vault_confirm" || tool == "vault_enrol" {
+                Task {
+                    let answer = tool == "vault_confirm"
+                        ? await VaultGate.shared.confirm(payload: args["payload"] as? String ?? "")
+                        : await VaultGate.shared.enrol(challenge: args["challenge"] as? String ?? "")
+                    _ = try? await client.call("device.result", [id, true, answer], timeoutSeconds: 20)
+                }
             } else if tool.hasPrefix("browser_") {
                 Task {
                     do {

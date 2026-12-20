@@ -198,29 +198,48 @@ struct VaultRevealSheet: View {
         if VaultBridge.model?.fixture == true { value = "ghp_FixtureDemo9xK2mP7q"; return }
         #endif
         do {
-            let auth = LAContext()
-            var failure: NSError?
-            let policy: LAPolicy = auth.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &failure)
-                ? .deviceOwnerAuthenticationWithBiometrics : .deviceOwnerAuthentication
-            guard try await auth.evaluatePolicy(policy, localizedReason: "Show " + ref.label(target)) else { return }
-            guard let model = VaultBridge.model,
-                  let response = try await model.request("vault.phoneField", [target.id, ref.requestField(target), "reveal"]) as? [String: Any] else {
+            guard let model = VaultBridge.model else { note = "Connect to your node to open the Vault."; return }
+            let field = ref.requestField(target)
+            let args: [Any] = [target.id, field, "reveal"]
+            guard var response = try await model.request("vault.phoneField", args) as? [String: Any] else {
                 note = "Connect to your node to open the Vault."
                 return
             }
-            if let secret = response["value"] as? String, !secret.isEmpty { value = secret; return }
             if response["needsEnrolment"] as? Bool == true {
-                note = "This item needs phone confirmation. Open the Vault on your computer to set it up."
-            } else if response["challenge"] != nil {
-                note = "This item is locked with a biometric key. Face ID keys for iPhone are not set up yet."
-            } else {
-                note = (response["error"] as? String) ?? "Can't show this item here. Open the Vault on your computer."
+                note = "This item is locked. Set this iPhone up in Settings > Vault on your computer, then try again."
+                return
             }
+            if let payload = response["challenge"] as? String {
+                // A locked item: the node sends one use to sign. Face ID unlocks the Secure Enclave key for exactly this.
+                guard VaultGateKey.exists() else {
+                    note = "This item is locked. Set this iPhone up in Settings > Vault on your computer, then try again."
+                    return
+                }
+                guard case .success(let challenge) = VaultGateLogic.parse(payload, now: Date().timeIntervalSince1970 * 1000),
+                      VaultGateLogic.matchesReveal(challenge, itemId: target.id, itemName: target.name, action: "reveal", field: field) else {
+                    note = "The Vault asked for something other than what you tapped, so nothing was signed."
+                    return
+                }
+                let signature = try await VaultGateKey.sign(payload, reason: "Show " + ref.label(target))
+                guard let signed = try await model.request("vault.phoneField", args + [challenge.nonce, signature]) as? [String: Any] else {
+                    throw WireError.invalidResponse
+                }
+                response = signed
+            } else {
+                // An item with no lock: still behind Face ID on this phone before the value is shown.
+                let auth = LAContext()
+                var failure: NSError?
+                let policy: LAPolicy = auth.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &failure)
+                    ? .deviceOwnerAuthenticationWithBiometrics : .deviceOwnerAuthentication
+                guard try await auth.evaluatePolicy(policy, localizedReason: "Show " + ref.label(target)) else { return }
+            }
+            if let secret = response["value"] as? String, !secret.isEmpty { value = secret; return }
+            note = (response["error"] as? String) ?? "Can't show this item here. Open the Vault on your computer."
         } catch let error as LAError where error.code == .userCancel || error.code == .appCancel || error.code == .systemCancel {
             note = "Cancelled"
         } catch {
             note = error.localizedDescription.localizedCaseInsensitiveContains("unavailable")
-                ? "Your node does not allow the Vault on iPhone yet. Update the node, or open the Vault on your computer."
+                ? "The node refused. Pair this iPhone again so it holds the screen and brain roles, or open the Vault on your computer."
                 : error.localizedDescription
         }
     }

@@ -124,6 +124,7 @@ struct RootView: View {
     @ObservedObject private var browser: AgentBrowser
     @EnvironmentObject private var call: LiveCall
     @ObservedObject private var wakes = WakeCenter.shared
+    @ObservedObject private var gate = VaultGate.shared
     @Environment(\.colorScheme) private var scheme
     @AppStorage("accent", store: Look.store) private var accent = "iris"
     private var palette: Palette { Palette(dark: scheme == .dark, colors: Accent.named(accent)) }
@@ -166,6 +167,11 @@ struct RootView: View {
         }
         .fullScreenCover(isPresented: Binding(get: { (model.link != nil || model.fixture) && !wakes.ringing.isEmpty }, set: { _ in })) {
             WakeRingScreen(center: wakes)
+        }
+        .sheet(item: $gate.pending, onDismiss: { gate.dismissed() }) { item in
+            VaultGateSheet(item: item, palette: palette)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $wakes.explainer) {
             WakeExplainerSheet(center: wakes, palette: palette)

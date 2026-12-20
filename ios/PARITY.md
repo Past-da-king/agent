@@ -6,7 +6,7 @@ Ayanda: "tap to reveal" is the Vault chip; the iPhone chat drew none of Android'
 
 | Android chat draws | iPhone |
 | --- | --- |
-| Vault chip for [vault:REF] / {{vault:REF}} (tap, biometric, reveal, copy, auto-hide) | **Built in 19**: chip, Face ID, 30 s reveal, Copy (local only, 60 s). Needs the node to allow iOS in vault.phoneField (it allows only Android today); until then the sheet says so. Items locked with a phone biometric key (cards) need Secure Enclave enrolment: not built |
+| Vault chip for [vault:REF] / {{vault:REF}} (tap, biometric, reveal, copy, auto-hide) | **Built in 19**: chip, Face ID, 30 s reveal, Copy (local only, 60 s). Locked items: Secure Enclave key, enrolment and one-use signing built (needs the screen and brain roles: pair again) |
 | Activity steps folded to one line, tap for every step | **Built in 19** |
 | Report card (long answers kept out of the chat) with reader | **Built in 19** |
 | Call log row (duration, last line, tap for words) | **Built in 19** |
@@ -759,6 +759,6 @@ Inline presentations • 66 Sheet, 149 AppSheet
 - [x] Goals → Tasks / Goals
 - [x] Helpers → More / Helpers
 
-## Node change needed for the Vault chip on iPhone
+## Locked Vault items on iPhone (build 19)
 
-`vault.phoneField` answers only Android phones and needs the caller to hold the screen and brain roles. The patch is in `/home/impetix/out/node-vault-phonefield-ios.patch` on the server (allow platform ios for items without a biometric lock, refuse locked items with a clear line, give the iPhone the roles). Until the node carries it, the iPhone Vault sheet says "Your node does not allow the Vault on iPhone yet".
+Same protocol as Android: `vault_enrol` (Secure Enclave P-256 key, Face ID, six digit code to compare on the computer) and `vault_confirm` (one-use challenge, signed after Face ID) are advertised tools; the Vault chip signs a locked item's challenge itself. The session needs the screen and brain roles, so pairing now asks for screen, hands and brain. An iPhone paired before build 19 must pair again.

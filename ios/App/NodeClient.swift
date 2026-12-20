@@ -149,7 +149,7 @@ final class NodeClient {
         request.httpBody = try JSONSerialization.data(withJSONObject: [
             "code": offer.code,
             "device": facts(),
-            "wantRoles": ["screen", "hands"]
+            "wantRoles": ["screen", "hands", "brain"]
         ])
         let (data, response): (Data, URLResponse)
         do { (data, response) = try await client.data(for: request) }
@@ -218,7 +218,15 @@ final class NodeClient {
         var legacyFile = receiveFile
         legacyFile["name"] = "file_receive"
         legacyFile["description"] = "Receive a file up to 16 MB in one request."
-        return [receiveFile, legacyFile] + AgentBrowser.toolManifest + ScreenShareManager.toolManifest + PhoneControl.toolManifest + LocationTools.toolManifest
+        let vaultConfirm: [String: Any] = [
+            "name": "vault_confirm", "group": "vault", "readOnly": false,
+            "description": "The computer's Vault asks the person to confirm one use of a locked item with Face ID. Shows a slide-up sheet with exactly what is asked. Agents never call this themselves.",
+            "params": ["type": "object", "properties": ["payload": ["type": "string", "description": "The exact request text from the Vault"]], "required": ["payload"]] as [String: Any]]
+        let vaultEnrol: [String: Any] = [
+            "name": "vault_enrol", "group": "vault", "readOnly": false,
+            "description": "Set this iPhone up to confirm locked Vault uses: makes a Secure Enclave key and signs the challenge after Face ID. Started only from Settings > Vault on the computer.",
+            "params": ["type": "object", "properties": ["challenge": ["type": "string", "description": "The set-up challenge text"]], "required": ["challenge"]] as [String: Any]]
+        return [receiveFile, legacyFile, vaultConfirm, vaultEnrol] + AgentBrowser.toolManifest + ScreenShareManager.toolManifest + PhoneControl.toolManifest + LocationTools.toolManifest
     }
 
     func attachment(_ path: String, on link: Link) async throws -> Data {
