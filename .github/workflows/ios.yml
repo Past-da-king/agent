@@ -200,7 +200,7 @@ jobs:
           fi
 
   testflight-asc:
-    needs: [simulator, asc-gate]
+    needs: [device, asc-gate]
     if: needs.asc-gate.outputs.ready == 'true'
     runs-on: macos-26
     timeout-minutes: 40
