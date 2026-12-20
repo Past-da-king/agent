@@ -19,8 +19,12 @@ final class PulseWriter {
     /// The chat rows changed: an approval or question was answered, expired or arrived.
     func rowsChanged(_ model: ChatModel) {
         guard !model.fixture else { return }
+        HomeWriter.shared.rowsChanged(model.rows)
         let open = model.rows.filter { $0.isPendingApproval || $0.isPendingQuestion }.count
-        guard open != needs else { return }
+        guard open != needs else {
+            HomeWriter.shared.publish(tasks: tasks, online: model.online, needCount: open)
+            return
+        }
         needs = open
         publish(cards: model.liveHelpers, projects: model.liveProjects, online: model.online)
     }
@@ -33,6 +37,7 @@ final class PulseWriter {
     func helpersChanged(_ model: ChatModel) {
         guard !model.fixture else { return }
         needs = model.rows.filter { $0.isPendingApproval || $0.isPendingQuestion }.count
+        HomeWriter.shared.rowsChanged(model.rows)
         publish(cards: model.liveHelpers, projects: model.liveProjects, online: model.online)
         guard model.online else { return }
         Task { await self.sync(model) }
@@ -43,6 +48,7 @@ final class PulseWriter {
         guard !fetching else { return }
         fetching = true
         defer { fetching = false }
+        await HomeWriter.shared.flushPending { method, args in (try? await model.request(method, args)) != nil }
         for id in PulseStore.pending {
             if (try? await model.request("data.upsert", ["task", ["id": id, "status": "done"]])) != nil {
                 PulseStore.setPending(PulseStore.pending.filter { $0 != id })
@@ -58,6 +64,7 @@ final class PulseWriter {
 
     /// Background path: a short-lived node link from Background App Refresh.
     func refresh(with node: NodeClient) async {
+        await HomeWriter.shared.flushPending { method, args in (try? await node.call(method, args, timeoutSeconds: 6)) != nil }
         for id in PulseStore.pending {
             if (try? await node.call("data.upsert", ["task", ["id": id, "status": "done"]], timeoutSeconds: 6)) != nil {
                 PulseStore.setPending(PulseStore.pending.filter { $0 != id })
@@ -93,7 +100,8 @@ final class PulseWriter {
             .map { member in
                 let raw = member.raw
                 let icon = member.info.owner["icon"] as? [String: Any]
-                let started = (raw["startedAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
+                // This run's start: a helper's own start, a project chat's current burst of work (never the chat's birth).
+                let started = member.info.since
                 let title = ["label", "title", "brief", "id"].compactMap { raw[$0] as? String }.first { !$0.isEmpty } ?? "Helper"
                 return PulseSnapshot.Helper(
                     id: member.id, title: HelperLine.title(title), line: HelperLine.line(latest: member.info.latest, waiting: member.info.waiting && openNeeds > 0, started: started),
@@ -115,6 +123,7 @@ final class PulseWriter {
         let next = open.min { (due($0) ?? .distantFuture, ($0["createdAt"] as? NSNumber)?.doubleValue ?? 0)
             < (due($1) ?? .distantFuture, ($1["createdAt"] as? NSNumber)?.doubleValue ?? 0) }
 
+        HomeWriter.shared.publish(tasks: tasks, online: online, needCount: openNeeds)
         let previous = PulseStore.read()
         var snap = PulseSnapshot(
             updated: Date(), online: online,
@@ -137,6 +146,7 @@ final class PulseWriter {
         lastWritten = snap
         PulseStore.write(snap)
         WidgetCenter.shared.reloadTimelines(ofKind: HinaLiveKind.kind)
+        for kind in [SuiteKind.now, SuiteKind.agents] { WidgetCenter.shared.reloadTimelines(ofKind: kind) }
         updateActivity(snap)
     }
 

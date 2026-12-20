@@ -24,6 +24,7 @@ final class Alerts: NSObject, UIApplicationDelegate, UNUserNotificationCenterDel
         BackgroundRefresh.shared.register()
         StayConnected.shared.resumeIfEnabled()
         PulseWriter.install()
+        HomeWriter.install()
         if Self.apnsEnabled {
             Task {
                 let status = await center.notificationSettings().authorizationStatus

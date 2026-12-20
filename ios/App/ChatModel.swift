@@ -1,3 +1,4 @@
+import WidgetKit
 import AgentProtocol
 import AVFoundation
 import UIKit
@@ -363,6 +364,44 @@ final class ChatModel: ObservableObject {
             NotificationCenter.default.post(name: .init("startLiveCallIntent"), object: nil)
         case "share":
             receiveShareURL(url)
+        default:
+            handleSuiteURL(url)
+        }
+    }
+
+    /// Set by agent://place-here: the app asks for a name, then saves where he is for the Walk home widget.
+    @Published var placePrompt = false
+
+    /// Taps on the Hina widget suite and its Control Center buttons.
+    private func handleSuiteURL(_ url: URL) {
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        func value(_ name: String) -> String? { query.first { $0.name == name }?.value }
+        switch url.host?.lowercased() {
+        case "photo":
+            Task {
+                if let image = await HomeWriter.shared.lastPhoto() { attach(image) }
+                openComposer = true
+            }
+        case "walk":
+            guard let place = HomeWriter.shared.startWalk(placeID: value("id") ?? "") else { placePrompt = true; return }
+            Task { await send("Walk me to \(place.name) (\(place.lat), \(place.lon)) with live directions.") }
+        case "maps":
+            let snap = HomeStore.read()
+            guard let place = snap.places.first(where: { $0.id == value("id") }) ?? snap.places.first,
+                  let maps = URL(string: "maps://?daddr=\(place.lat),\(place.lon)&dirflg=w") else { return }
+            UIApplication.shared.open(maps)
+        case "place-here":
+            placePrompt = true
+        case "place":
+            if let name = value("name"), let lat = value("lat").flatMap(Double.init), let lon = value("lon").flatMap(Double.init) {
+                HomeStore.savePlace(name: name, lat: lat, lon: lon)
+                WidgetCenter.shared.reloadAllTimelines()
+            }
+        case "codes":
+            UserDefaults.standard.set(true, forKey: "shortcutShowAuthenticator")
+            NotificationCenter.default.post(name: .init("showAuthenticatorIntent"), object: nil)
+        case "calendar":
+            Task { _ = await HomeWriter.shared.requestCalendar() }
         default:
             break
         }

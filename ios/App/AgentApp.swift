@@ -11,14 +11,17 @@ struct AgentApp: App {
     @StateObject private var call = LiveCall()
 
     @State private var showAuthenticator = false
+    @State private var placeName = ""
     @AppStorage("appearance") private var appearance = "System"
 
     var body: some Scene {
         WindowGroup {
             RootView(model: model).environmentObject(model).environmentObject(call)
+                .overlay { WidgetGalleryOverlay() }
                 .task {
                     await model.start()
                     openAuthenticatorShortcut()
+                    openWidgetShortcut()
                     if UserDefaults.standard.bool(forKey: "shortcutStartCall") {
                         UserDefaults.standard.removeObject(forKey: "shortcutStartCall")
                         await call.begin(model)
@@ -56,6 +59,18 @@ struct AgentApp: App {
                         Task { await call.begin(model) }
                     }
                 }
+                .onReceive(NotificationCenter.default.publisher(for: .init("openAgentURL"))) { _ in openWidgetShortcut() }
+                .alert("Save this place", isPresented: $model.placePrompt) {
+                    TextField("Name, like Home", text: $placeName)
+                    Button("Save") {
+                        let name = placeName
+                        placeName = ""
+                        Task { _ = await HomeWriter.shared.saveHere(named: name.isEmpty ? "Home" : name) }
+                    }
+                    Button("Cancel", role: .cancel) { placeName = "" }
+                } message: {
+                    Text("The Walk home widget will walk you back here. Agent uses where you are right now.")
+                }
                 #if !SIDELOAD
                 .task(id: model.thinking) { await WorkingActivity.update(model.thinking) }
                 .task { await WorkingActivity.endStale() }
@@ -77,6 +92,13 @@ struct AgentApp: App {
                 .onReceive(NotificationCenter.default.publisher(for: .init("pushError"))) { model.error = $0.object as? String }
         }
     }
+    /// A Control Center button (Last photo, Walk home) opened the app with somewhere to go.
+    private func openWidgetShortcut() {
+        guard let text = UserDefaults.standard.string(forKey: "shortcutOpenURL"), let url = URL(string: text) else { return }
+        UserDefaults.standard.removeObject(forKey: "shortcutOpenURL")
+        model.handleIncomingURL(url)
+    }
+
     private func openAuthenticatorShortcut() {
         guard UserDefaults.standard.bool(forKey: "shortcutShowAuthenticator") else { return }
         UserDefaults.standard.removeObject(forKey: "shortcutShowAuthenticator")

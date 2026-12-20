@@ -144,6 +144,8 @@ final class PhoneLocationService: NSObject, ObservableObject, CLLocationManagerD
         let good = locations.filter { $0.horizontalAccuracy >= 0 }
         guard let newest = good.max(by: { $0.timestamp < $1.timestamp }) else { return }
         lastFix = newest
+        // The Walk home widget measures from here.
+        HomeStore.recordFix(lat: newest.coordinate.latitude, lon: newest.coordinate.longitude)
         let all = waiters
         waiters = [:]
         for (_, c) in all { c.resume(returning: newest) }

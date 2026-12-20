@@ -94,8 +94,15 @@ public struct HelperInfo {
     public let owner: [String:Any]
     public let home, status, latest, group: String
     public let running, waiting: Bool
+    /// A project chat that finished its turn and is waiting for a next message: not working, and not his move.
+    public let idle: Bool
+    /// When THIS run began: a helper's own start, or for a project chat the first line of its current burst of work
+    /// (never when the chat was created).
+    public let since: Date?
     public let stopMethod, stopID: String
-    public init(_ raw: [String:Any], projects: [[String:Any]]) {
+    /// A project chat with no new line for this long is not working, whatever its stored state says.
+    public static let quietAfter: TimeInterval = 180
+    public init(_ raw: [String:Any], projects: [[String:Any]], now: Date = Date()) {
         func text(_ key: String) -> String { raw[key] as? String ?? "" }
         let chat = text("projectChat")
         home = [chat,text("parentChat"),text("chat")].first { !$0.isEmpty } ?? "main"
@@ -115,14 +122,36 @@ public struct HelperInfo {
         owner = project
         group = [project["id"] as? String, project["name"] as? String].compactMap { $0 }.first { !$0.isEmpty }
             ?? (home == "main" ? "main" : "other")
-        waiting = raw["waiting"] as? Bool == true
+        // The node marks a project chat "waiting" when its agent had the last word: the chat is idle, not blocked on him.
+        let isChat = text("kind") == "project-chat"
+        let rawWaiting = raw["waiting"] as? Bool == true
+        waiting = rawWaiting && !isChat
         let queued = raw["queued"] as? Bool == true
         let stall = (raw["stall"] as? [String:Any])?["label"] as? String
         let rawState = text("state").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let effectiveState = rawState.isEmpty ? "working" : rawState
         let ended = (raw["endedAt"] as? NSNumber)?.doubleValue ?? 0
-        running = (effectiveState == "working" || effectiveState == "running" || queued) && !waiting && ended <= 0
-        status = waiting ? "Waiting for you" : queued ? "Queued" : stall ?? effectiveState.capitalized
+        let stepTimes = (raw["steps"] as? [[String:Any]] ?? []).compactMap { ($0["at"] as? NSNumber)?.doubleValue }.filter { $0 > 0 }
+        let activity = max((raw["activityAt"] as? NSNumber)?.doubleValue ?? 0, stepTimes.max() ?? 0)
+        let quiet = isChat && activity > 0 && now.timeIntervalSince1970 * 1000 - activity > Self.quietAfter * 1000
+        running = (effectiveState == "working" || effectiveState == "running" || queued) && !rawWaiting && ended <= 0 && !quiet
+        idle = isChat && !running
+        if waiting { status = "Waiting for you" }
+        else if queued { status = "Queued" }
+        else if running { status = stall ?? "Working" }
+        else if isChat { status = (raw["done"] as? String ?? "").isEmpty && (raw["result"] as? String ?? "").isEmpty ? "Idle" : "Done" }
+        else { status = stall ?? effectiveState.capitalized }
+        if !isChat {
+            since = (raw["startedAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
+        } else {
+            // Walk back through this chat's lines while they come within ten minutes of each other: that burst is this run.
+            var start = stepTimes.last
+            for time in stepTimes.reversed().dropFirst() {
+                guard let current = start, current - time < 600_000 else { break }
+                start = time
+            }
+            since = (start ?? (activity > 0 ? activity : nil)).map { Date(timeIntervalSince1970: $0 / 1000) }
+        }
         let step = (raw["steps"] as? [[String:Any]])?.last?["text"] as? String ?? ""
         let lines = running ? [text("line"),step,text("brief")] : [text("done"),step,text("result"),text("line")]
         latest = lines.first { !$0.isEmpty } ?? ""

@@ -13,7 +13,7 @@ targets:
   Agent:
     type: application
     platform: iOS
-    sources: [App, Shared, ControlIntents]
+    sources: [App, Shared, ControlIntents, WidgetViews]
     dependencies:
       - package: AgentProtocol
       - target: AgentWidget
@@ -43,6 +43,7 @@ targets:
         NSLocationWhenInUseUsageDescription: Share where you are with your agent when it asks, for example to guide you on foot.
         NSLocationAlwaysAndWhenInUseUsageDescription: Let your agent find you, or guide you on foot, when Agent is closed. It only shares while you allow it, and a live stream shows the blue location indicator.
         NSCameraUsageDescription: Scan a pairing or Authenticator code or take a photo to attach to a message.
+        NSCalendarsFullAccessUsageDescription: Show your next meeting, with its Join button, on the Today and Hina Now widgets. Nothing leaves this iPhone.
         NSFaceIDUsageDescription: Verify your identity to open Vault items and Authenticator codes.
         NSAlarmKitUsageDescription: Wake-ups ring as alarms through Silent and Focus, so you never miss something that needs you now.
         UIFileSharingEnabled: true
@@ -69,7 +70,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.past9.agent.ios
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "ForestGhost VioletGhost"
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         SWIFT_VERSION: "5.0"
         MARKETING_VERSION: "0.2.0"
@@ -78,7 +79,9 @@ targets:
   AgentWidget:
     type: app-extension
     platform: iOS
-    sources: [Widget, Shared, ControlIntents]
+    sources: [Widget, Shared, ControlIntents, WidgetViews]
+    dependencies:
+      - package: AgentProtocol
     entitlements:
       path: Widget/AgentWidget.entitlements
       properties:

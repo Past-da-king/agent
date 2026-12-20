@@ -62,63 +62,6 @@ private struct AskHinaWidgetView: View {
     }
 }
 
-/// Lock Screen + Home Screen widget to start a live voice call with Hina in one tap.
-struct TalkToHinaLauncher: Widget {
-    var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "AgentTalkToHina", provider: Provider()) { _ in
-            TalkToHinaWidgetView()
-                .widgetURL(URL(string: "agent://call"))
-        }
-        .configurationDisplayName("Talk to Hina")
-        .description("Start a live voice call with Hina from your Lock Screen.")
-        .supportedFamilies([.accessoryCircular, .accessoryRectangular, .systemSmall])
-    }
-}
-
-private struct TalkToHinaWidgetView: View {
-    @Environment(\.widgetFamily) private var family
-
-    var body: some View {
-        switch family {
-        case .accessoryCircular:
-            ZStack {
-                AccessoryWidgetBackground()
-                Image(systemName: "waveform")
-                    .font(.title3.weight(.semibold))
-                    .widgetAccentable()
-            }
-            .containerBackground(.clear, for: .widget)
-        case .accessoryRectangular:
-            HStack(spacing: 10) {
-                Image(systemName: "phone.fill")
-                    .font(.title3.weight(.semibold))
-                    .widgetAccentable()
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Talk to Hina").font(.headline).widgetAccentable()
-                    Text("Start a live voice call").font(.caption2).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-            }
-            .containerBackground(.clear, for: .widget)
-        default:
-            VStack(alignment: .leading) {
-                HStack {
-                    Mark(size: 38).widgetAccentable()
-                    Spacer()
-                    Image(systemName: "phone.fill")
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Text("Talk to Hina").font(.headline)
-                Text("Live voice call").font(.caption).foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .containerBackground(Color("Canvas"), for: .widget)
-        }
-    }
-}
-
 @available(iOS 18.0, *)
 struct TalkToHinaControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
@@ -270,7 +213,7 @@ struct LiveLocationWidget: Widget {
     var body: some Widget {
         HinaLive()
         Launcher()
-        TalkToHinaLauncher()
+        SuiteWidgets().body
         #if !SIDELOAD
         HelperRunLiveActivity()
         Working()
@@ -280,6 +223,9 @@ struct LiveLocationWidget: Widget {
         if #available(iOSApplicationExtension 18.0, *) {
             TalkToHinaControl()
             AskHinaControl()
+            StayConnectedControl()
+            SendLastPhotoControl()
+            WalkHomeControl()
         }
         #if canImport(AlarmKit)
         if #available(iOSApplicationExtension 26.0, *) {

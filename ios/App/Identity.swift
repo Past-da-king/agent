@@ -64,30 +64,6 @@ struct AgentSettings: View {
     @AppStorage("mascot", store: Look.store) private var mascot = "scout"
     @State private var picker: Choice?
     @State private var switching = false
-    @State private var alternate = UIApplication.shared.alternateIconName
-    private var iconTitle: String {
-        switch alternate {
-        case "ForestGhost": return "Forest Ghost"
-        case "VioletGhost": return "Violet Ghost"
-        default: return "Original"
-        }
-    }
-
-    private func iconButton(_ name: String?, _ title: String) -> some View {
-        Button {
-            picker = nil
-            guard alternate != name else { return }
-            UIApplication.shared.setAlternateIconName(name) { error in
-                Task { @MainActor in
-                    alternate = UIApplication.shared.alternateIconName
-                    if let error { status = error.localizedDescription }
-                }
-            }
-        } label: {
-            HStack { Text(title); Spacer(); if name == alternate { Image(systemName: "checkmark") } }
-        }
-    }
-
     enum Choice: String, Identifiable {
         case colour = "Accent colour", mascot = "Mascot", theme = "Theme", icon = "Home Screen icon"
         var id: String { rawValue }
@@ -113,7 +89,6 @@ struct AgentSettings: View {
                 choice(.colour, accent.capitalized)
                 choice(.mascot, mascot.capitalized)
                 choice(.theme, appearance)
-                if UIApplication.shared.supportsAlternateIcons { choice(.icon, iconTitle) }
             }
             Section {
                 NavigationLink { QuickLaunchGuideView(model: model, screenShare: model.screenShare) } label: {
@@ -162,13 +137,7 @@ struct AgentSettings: View {
         .sheet(item: $picker) { target in
             NavigationStack {
                 Group {
-                    if target == .icon {
-                        List {
-                            iconButton(nil, "Original")
-                            iconButton("ForestGhost", "Forest Ghost")
-                            iconButton("VioletGhost", "Violet Ghost")
-                        }
-                    } else if target == .theme {
+                    if target == .theme {
                         List(["System","Light","Dark"], id: \.self) { value in
                             Button { appearance = value; picker = nil } label: {
                                 HStack { Text(value); Spacer(); if appearance == value { Image(systemName: "checkmark") } }
@@ -201,6 +170,9 @@ struct AgentSettings: View {
                 .presentationDragIndicator(.visible)
         }
         .onChange(of: accent + mascot) { _,_ in
+            // The Home Screen icon, widgets, Live Activity and Dynamic Island all follow his mascot and colour.
+            LookFile.sync()
+            AppIconSwitcher.apply()
             #if !SIDELOAD
             WidgetCenter.shared.reloadAllTimelines()
             #endif

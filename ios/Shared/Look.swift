@@ -48,6 +48,34 @@ enum Look {
     }()
     static var accent: Accent { Accent.named(store.string(forKey: "accent") ?? "iris") }
     static var mascotID: String { store.string(forKey: "mascot") ?? "scout" }
+
+    /// True inside the widget extension (widgets, Live Activities, controls).
+    static let isExtension = Bundle.main.bundlePath.hasSuffix(".appex")
+    /// The mascot and accent he chose. Outside the app they come from look.json in the App Group, which the app writes
+    /// whenever they change, so every widget, Live Activity and the Dynamic Island draws his choice.
+    static var currentMascot: String { (isExtension ? LookFile.read()?.mascot : nil) ?? mascotID }
+    static var currentAccent: Accent { (isExtension ? LookFile.read().map { Accent.named($0.accent) } : nil) ?? accent }
+}
+
+enum LookFile {
+    struct Value: Codable, Equatable { var mascot: String; var accent: String }
+    private static var url: URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.past9.agent.ios")?.appending(path: "look.json")
+    }
+    static func read() -> Value? {
+        guard let url, let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(Value.self, from: data)
+    }
+    /// Returns true when the file changed.
+    @discardableResult
+    static func write(mascot: String, accent: String) -> Bool {
+        let value = Value(mascot: mascot, accent: accent)
+        guard read() != value, let url, let data = try? JSONEncoder().encode(value) else { return false }
+        return (try? data.write(to: url, options: .atomic)) != nil
+    }
+    /// Copy what the app holds now into the shared file.
+    @discardableResult
+    static func sync() -> Bool { write(mascot: Look.mascotID, accent: Look.store.string(forKey: "accent") ?? "iris") }
 }
 
 // 120-point desktop Material outlines (ui/shapes.ts, 0.2.195), in tenths of a unit.
@@ -122,8 +150,9 @@ struct Mark: View {
     @AppStorage("accent", store: Look.store) private var accent = "iris"
 
     var body: some View {
-        let item = Mascot.all.first { $0.id == (choice ?? mascot) } ?? Mascot.all[0]
-        let colors = Accent.named(accent)
+        let chosen = choice ?? (Look.isExtension ? Look.currentMascot : mascot)
+        let item = Mascot.all.first { $0.id == chosen } ?? Mascot.all[0]
+        let colors = Look.isExtension ? Look.currentAccent : Accent.named(accent)
         let dark = scheme == .dark
         Canvas { context, bounds in
             context.scaleBy(x: bounds.width/1000, y: bounds.height/1000)

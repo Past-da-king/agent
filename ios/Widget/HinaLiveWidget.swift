@@ -44,10 +44,10 @@ extension PulseSnapshot {
 
 private struct Tone {
     let dark: Bool
-    var accent: Color { Look.accent.color(dark) }
-    var onAccent: Color { Look.accent.color(dark, 1) }
-    var container: Color { Look.accent.color(dark, 2) }
-    var onContainer: Color { Look.accent.color(dark, 3) }
+    var accent: Color { Look.currentAccent.color(dark) }
+    var onAccent: Color { Look.currentAccent.color(dark, 1) }
+    var container: Color { Look.currentAccent.color(dark, 2) }
+    var onContainer: Color { Look.currentAccent.color(dark, 3) }
     var surface: Color { hex(0xFEFDFB, 0x1F1E25) }
     var ink: Color { hex(0x1B1A1F, 0xECEAF2) }
     var muted: Color { hex(0x5E5B67, 0xA9A6B6) }
@@ -59,52 +59,6 @@ private struct Tone {
     private func hex(_ light: Int, _ darkValue: Int) -> Color {
         let v = dark ? darkValue : light
         return Color(red: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255)
-    }
-}
-
-// MARK: - Hina's face
-
-struct HinaFace: View {
-    var mood: PulseSnapshot.Mood
-    var look: CGSize = .zero
-    var body_: Color
-    var eye: Color
-
-    var body: some View {
-        Canvas { context, bounds in
-            context.scaleBy(x: bounds.width / 1000, y: bounds.height / 1000)
-            let shape = mood == .busy ? "softBurst" : "cookie9"
-            if let path = Mascot.paths[shape] { context.fill(path, with: .color(body_)) }
-            let centres: [CGFloat] = [375, 625]
-            switch mood {
-            case .sleep:
-                for x in centres {
-                    var lid = Path()
-                    lid.move(to: CGPoint(x: x - 46, y: 500))
-                    lid.addQuadCurve(to: CGPoint(x: x + 46, y: 500), control: CGPoint(x: x, y: 540))
-                    context.stroke(lid, with: .color(eye), style: StrokeStyle(lineWidth: 30, lineCap: .round))
-                }
-            case .happy:
-                for x in centres {
-                    var arc = Path()
-                    arc.move(to: CGPoint(x: x - 44, y: 520))
-                    arc.addQuadCurve(to: CGPoint(x: x + 44, y: 520), control: CGPoint(x: x, y: 448))
-                    context.stroke(arc, with: .color(eye), style: StrokeStyle(lineWidth: 30, lineCap: .round))
-                    context.fill(Path(ellipseIn: CGRect(x: x + (x < 500 ? -86 : -6), y: 588, width: 92, height: 44)),
-                                 with: .color(Color(red: 1, green: 0.56, blue: 0.69).opacity(0.35)))
-                }
-            case .busy, .alert:
-                let rx: CGFloat = mood == .alert ? 50 : 43, ry: CGFloat = mood == .alert ? 76 : 64
-                for x in centres {
-                    let cx = x + look.width * 34, cy = 490 + look.height * 40
-                    context.fill(Path(ellipseIn: CGRect(x: cx - rx, y: cy - ry, width: rx * 2, height: ry * 2)), with: .color(eye))
-                    if mood == .alert {
-                        context.fill(Path(ellipseIn: CGRect(x: cx + 1, y: cy - 33, width: 26, height: 26)), with: .color(body_.opacity(0.55)))
-                    }
-                }
-            }
-        }
-        .accessibilityHidden(true)
     }
 }
 
@@ -231,7 +185,7 @@ struct HinaLiveView: View {
                 OrbitFace(snap: snap, tone: tone, mood: mood, size: 92).padding(.leading, -6).padding(.top, -6)
                 Spacer(minLength: 0)
                 if mood == .busy, let started = snap.longest?.started {
-                    Text(started, style: .timer).font(.caption.weight(.semibold)).monospacedDigit()
+                    RunClock(started: started).font(.caption.weight(.semibold)).monospacedDigit()
                         .foregroundStyle(tone.muted).multilineTextAlignment(.trailing).frame(width: 48, alignment: .trailing)
                 } else if mood == .alert {
                     Circle().fill(tone.amberDot).frame(width: 9, height: 9)
@@ -254,7 +208,7 @@ struct HinaLiveView: View {
                     Text(words.summary).font(.system(size: 16, weight: .bold)).foregroundStyle(tone.ink).lineLimit(1)
                     Spacer(minLength: 4)
                     if let started = snap.longest?.started {
-                        Text(started, style: .timer).font(.caption.weight(.semibold)).monospacedDigit()
+                        RunClock(started: started).font(.caption.weight(.semibold)).monospacedDigit()
                             .foregroundStyle(tone.muted).multilineTextAlignment(.trailing).frame(width: 50, alignment: .trailing)
                     }
                 }
@@ -343,7 +297,7 @@ struct HinaLiveView: View {
                 Text(snap.waiting.first?.title ?? snap.move?.title ?? snap.longest?.title ?? words.detail)
                     .font(.caption).lineLimit(1)
                 if let started = snap.longest?.started {
-                    Text(started, style: .timer).font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+                    RunClock(started: started).font(.caption2).monospacedDigit().foregroundStyle(.secondary)
                 }
             }
             Spacer(minLength: 0)
@@ -386,7 +340,7 @@ private struct HelperRow: View {
                     Text(helper.title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(tone.ink).lineLimit(1)
                     Spacer(minLength: 4)
                     if let started = helper.started {
-                        Text(started, style: .timer).font(.caption.weight(.medium)).monospacedDigit()
+                        RunClock(started: started).font(.caption.weight(.medium)).monospacedDigit()
                             .foregroundStyle(tone.muted).multilineTextAlignment(.trailing).frame(width: 48, alignment: .trailing)
                     }
                 }
@@ -494,7 +448,7 @@ struct HelperRunLiveActivity: Widget {
                         Text(context.state.line.isEmpty ? "Working" : context.state.line).font(.caption).foregroundStyle(.white.opacity(0.72)).lineLimit(1)
                     }
                     Spacer(minLength: 4)
-                    Text(context.state.started, style: .timer).font(.subheadline.weight(.bold)).monospacedDigit()
+                    RunClock(started: context.state.started).font(.subheadline.weight(.bold)).monospacedDigit()
                         .foregroundStyle(tone.accent).multilineTextAlignment(.trailing).frame(width: 60, alignment: .trailing)
                 }
                 Text(counts(context.state)).font(.caption.weight(.semibold))
@@ -513,7 +467,7 @@ struct HelperRunLiveActivity: Widget {
                         .frame(width: 38, height: 38).padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text(context.state.started, style: .timer).font(.subheadline.weight(.bold)).monospacedDigit()
+                    RunClock(started: context.state.started).font(.subheadline.weight(.bold)).monospacedDigit()
                         .foregroundStyle(tone.accent).multilineTextAlignment(.trailing).frame(width: 64, alignment: .trailing)
                 }
                 DynamicIslandExpandedRegion(.center) {

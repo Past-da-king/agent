@@ -1,13 +1,13 @@
 {
   "images": [
     {
-      "filename": "Agent.png",
+      "filename": "Light.png",
       "idiom": "universal",
       "platform": "ios",
       "size": "1024x1024"
     },
     {
-      "filename": "AgentDark.png",
+      "filename": "Dark.png",
       "idiom": "universal",
       "platform": "ios",
       "size": "1024x1024",
@@ -19,7 +19,7 @@
       ]
     },
     {
-      "filename": "AgentTinted.png",
+      "filename": "Tinted.png",
       "idiom": "universal",
       "platform": "ios",
       "size": "1024x1024",

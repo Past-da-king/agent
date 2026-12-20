@@ -25,8 +25,28 @@ public enum HelperLine {
         let note = latest.trimmingCharacters(in: .whitespacesAndNewlines)
         if !note.isEmpty, !looksRaw(note) { return trim(note, 52) }
         guard let started else { return "Working" }
-        let minutes = Int(now.timeIntervalSince(started) / 60)
-        return minutes < 1 ? "Working, just started" : "Working, \(minutes) min"
+        return now.timeIntervalSince(started) < 60 ? "Working, just started" : "Working, " + elapsed(since: started, now: now)
+    }
+
+    /// A step for people: plain words stay, machine output becomes what it did ("Ran a command", "Read a file").
+    public static func plain(_ step: String) -> String {
+        let t = step.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard looksRaw(t) else { return trim(t, 120) }
+        let kinds: [(String, String)] = [("Read ", "Read a file"), ("Wrote ", "Wrote a file"), ("Edited ", "Edited a file"),
+                                         ("Searched ", "Searched"), ("Called ", "Used a tool"), ("git ", "Worked with git"),
+                                         ("gh ", "Checked GitHub"), ("curl ", "Fetched a page"), ("npm ", "Ran the build tools"),
+                                         ("node ", "Ran a script"), ("python", "Ran a script"), ("sleep ", "Waited")]
+        if let label = kinds.first(where: { t.hasPrefix($0.0) || t.hasPrefix("Ran " + $0.0) })?.1 { return label }
+        return "Ran a command"
+    }
+
+    /// "12 min" under an hour, "1 h 12 min" above it: a stopwatch reads like a fault on the lock screen.
+    public static func elapsed(since start: Date, now: Date = Date()) -> String {
+        let minutes = max(0, Int(now.timeIntervalSince(start) / 60))
+        if minutes < 1 { return "just now" }
+        if minutes < 60 { return "\(minutes) min" }
+        let rest = minutes % 60
+        return rest == 0 ? "\(minutes / 60) h" : "\(minutes / 60) h \(rest) min"
     }
 
     private static func trim(_ text: String, _ limit: Int) -> String {

@@ -247,7 +247,7 @@ struct HelperDetailSheet: View {
     }
     private var info: HelperInfo { HelperInfo(raw, projects: model.liveProjects) }
     private var steps: [String] {
-        (raw["steps"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.filter { !$0.isEmpty }
+        (raw["steps"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.filter { !$0.isEmpty }.map(HelperLine.plain)
     }
 
     var body: some View {
