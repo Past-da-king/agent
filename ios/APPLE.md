@@ -49,6 +49,8 @@ Create the GitHub environment ios-testflight, restrict deployments to the ios br
 
 Only after setup, enable repository variable IOS_BETA_ENABLED with value true. A push to ios changing ios/** with a commit subject beginning `[testflight] ` runs Simulator checks first. The protected beta job imports the identity into an ephemeral keychain, provisions all three targets with Fastlane, signs, uploads to TestFlight and removes the keychain. Ordinary pushes run unsigned tests only. Never put keys in Simulator artifacts. This branch-only workflow does not use workflow_dispatch because GitHub requires that trigger on the default branch.
 
+The automatic signing job uses repository Actions secrets `ASC_KEY_ID`, `ASC_ISSUER_ID`, and `ASC_KEY_P8` (PEM or Base64), and reads `APPLE_TEAM_ID` from repository variables. The same `[testflight] ` push runs this job after the simulator checks pass.
+
 ## APNs
 
 Install Node/push.mjs on the private node using the authorized RPC host, sqliteBindings on a private database and the current audience resolver described in README. Supply apns with the node-only APNs private key, its key ID, Apple Team ID, topic com.past9.agent.ios and sandbox false. Register on each token refresh. A push carries an opaque ID and generic alert. Tapping refreshes data over the pinned connection. Exercise token rotation, revoke, delivery to a locked signed device, notification tap and time-sensitive wake-up. Critical Alerts and incoming VoIP calls are excluded.
