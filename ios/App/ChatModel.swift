@@ -643,7 +643,7 @@ final class ChatModel: ObservableObject {
                     ChatRow(id: "r2-reply", kind: "notice", text: "Venue shortlisted: **The Mill** is free on the 14th and fits sixty guests.", createdAt: when - 6000,
                             meta: #"{"mentionReply":{"project":"p","name":"Studio launch","chat":"pc123","glyph":"palette","color":"violet"}}"#),
                     ChatRow(id: "r2-card", kind: "card", text: "Launch budget", createdAt: when - 5000,
-                            meta: #"{"card":"c1","title":"Launch budget","headline":"R 48 200 of R 60 000 spent","body":"## Launch budget\n\nR 48 200 of R 60 000 spent. Venue booked, catering pending."}"#),
+                            meta: #"{"card":"c1","title":"Launch budget","headline":"R 48 200 of R 60 000 spent","body":"**Launch budget**\n\nR 48 200 of R 60 000 spent. Venue booked, catering pending."}"#),
                     ChatRow(id: "r2-connect", kind: "question", text: "CONNECT|googlecalendar|Google Calendar|so I can check the venue dates", createdAt: when - 4000,
                             meta: #"{"options":["Connect","Decline"]}"#),
                     ChatRow(id: "r2-md", kind: "agent", text: """
