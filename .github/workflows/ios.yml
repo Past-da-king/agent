@@ -173,3 +173,75 @@ jobs:
           FASTLANE_OPT_OUT_USAGE: '1'
           FASTLANE_SKIP_UPDATE_CHECK: '1'
         run: bundle exec fastlane ios beta
+
+  # Automatic signing through an App Store Connect API key. Skipped (green) until all three secrets exist.
+  asc-gate:
+    if: >-
+      github.repository == 'Past-da-king/agent' &&
+      github.ref == 'refs/heads/ios' &&
+      github.event_name == 'push' &&
+      startsWith(github.event.head_commit.message, '[testflight] ')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - id: check
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          if [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_KEY_P8" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::TestFlight upload skipped: ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8 are not all set yet. See docs/ios/testflight.md."
+          fi
+
+  testflight-asc:
+    needs: [simulator, asc-gate]
+    if: needs.asc-gate.outputs.ready == 'true'
+    runs-on: macos-26
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+          working-directory: ios
+          bundler-cache: true
+      - name: Write the API key to a private temp file
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          umask 077
+          key="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          if printf '%s' "$ASC_KEY_P8" | grep -q 'BEGIN'; then
+            printf '%s\n' "$ASC_KEY_P8" > "$key"
+          else
+            printf '%s' "$ASC_KEY_P8" | base64 --decode > "$key"
+          fi
+          echo "ASC_KEY_PATH=$key" >> "$GITHUB_ENV"
+      - name: Generate the release project
+        run: |
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate
+          plutil -replace aps-environment -string production App/Agent.entitlements
+      - name: Sign automatically and upload to TestFlight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          FASTLANE_OPT_OUT_USAGE: '1'
+          FASTLANE_SKIP_UPDATE_CHECK: '1'
+        run: bundle exec fastlane ios beta_auto
+      - name: Remove the key
+        if: always()
+        run: rm -f "$ASC_KEY_PATH"
