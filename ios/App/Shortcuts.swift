@@ -126,18 +126,22 @@ struct AgentShortcuts: AppShortcutsProvider {
 
 @MainActor
 enum WorkingActivity {
+    /// The generic "Agent is working" pill is retired: the helper activity says what is happening, and a second pill
+    /// under it rendered empty. This only ends any left over from older builds.
     static func update(_ thinking: Bool) async {
         #if !SIDELOAD
-        let active = Activity<AgentActivity>.activities
-        if !thinking {
-            for item in active { await item.end(nil, dismissalPolicy: .immediate) }
-        } else if active.isEmpty && ActivityAuthorizationInfo().areActivitiesEnabled {
-            let state = AgentActivity.ContentState(started: Date())
-            _ = try? Activity.request(
-                attributes: AgentActivity(),
-                content: ActivityContent(state: state, staleDate: Date().addingTimeInterval(900)),
-                pushType: nil
-            )
+        for item in Activity<AgentActivity>.activities { await item.end(nil, dismissalPolicy: .immediate) }
+        #endif
+    }
+
+    /// On launch: end every activity nothing is driving any more (stale or ended state, duplicates).
+    static func endStale() async {
+        #if !SIDELOAD
+        for item in Activity<AgentActivity>.activities { await item.end(nil, dismissalPolicy: .immediate) }
+        for item in Activity<HelperRunActivity>.activities.dropFirst() { await item.end(nil, dismissalPolicy: .immediate) }
+        for item in Activity<LiveCallActivity>.activities { await item.end(nil, dismissalPolicy: .immediate) }
+        for item in Activity<LiveLocationActivity>.activities where item.activityState != .active || item.content.staleDate.map({ $0 < Date() }) == true {
+            await item.end(nil, dismissalPolicy: .immediate)
         }
         #endif
     }

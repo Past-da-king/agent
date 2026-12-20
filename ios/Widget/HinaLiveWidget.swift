@@ -490,8 +490,8 @@ struct HelperRunLiveActivity: Widget {
                     HinaFace(mood: context.state.waiting > 0 ? .alert : .busy, look: CGSize(width: 1, height: -0.3), body_: tone.accent, eye: tone.onAccent)
                         .frame(width: 36, height: 36)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(context.state.title).font(.subheadline.weight(.bold)).foregroundStyle(.white).lineLimit(1)
-                        Text(context.state.line).font(.caption).foregroundStyle(.white.opacity(0.72)).lineLimit(1)
+                        Text(context.state.title.isEmpty ? "Hina" : context.state.title).font(.subheadline.weight(.bold)).foregroundStyle(.white).lineLimit(1)
+                        Text(context.state.line.isEmpty ? "Working" : context.state.line).font(.caption).foregroundStyle(.white.opacity(0.72)).lineLimit(1)
                     }
                     Spacer(minLength: 4)
                     Text(context.state.started, style: .timer).font(.subheadline.weight(.bold)).monospacedDigit()

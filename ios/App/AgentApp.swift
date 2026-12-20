@@ -58,6 +58,7 @@ struct AgentApp: App {
                 }
                 #if !SIDELOAD
                 .task(id: model.thinking) { await WorkingActivity.update(model.thinking) }
+                .task { await WorkingActivity.endStale() }
                 #endif
                 .onChange(of: phase) { _, value in
                     if value == .background {

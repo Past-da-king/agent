@@ -82,7 +82,7 @@ final class PulseWriter {
                 let started = (raw["startedAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
                 let title = ["label", "title", "brief", "id"].compactMap { raw[$0] as? String }.first { !$0.isEmpty } ?? "Helper"
                 return PulseSnapshot.Helper(
-                    id: member.id, title: title, line: member.info.waiting ? "Waiting for you" : member.info.latest,
+                    id: member.id, title: HelperLine.title(title), line: HelperLine.line(latest: member.info.latest, waiting: member.info.waiting, started: started),
                     project: member.info.owner["name"] as? String ?? "",
                     color: icon?["color"] as? String ?? member.info.owner["color"] as? String ?? "",
                     started: started, waiting: member.info.waiting)
@@ -133,11 +133,14 @@ final class PulseWriter {
             Task { for item in active { await item.end(nil, dismissalPolicy: .after(Date().addingTimeInterval(60))) } }
             return
         }
+        // Never start an activity without something to say; one activity only, extras are ended.
+        guard !lead.title.isEmpty, !lead.line.isEmpty else { return }
         let state = HelperRunActivity.ContentState(
             title: lead.title, line: lead.line, started: lead.started ?? Date(),
             running: snap.running.count, waiting: snap.waiting.count, color: lead.color)
         let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(30 * 60))
         Task {
+            for extra in active.dropFirst() { await extra.end(nil, dismissalPolicy: .immediate) }
             if let current = active.first {
                 await current.update(content)
             } else if ActivityAuthorizationInfo().areActivitiesEnabled, UserDefaults.standard.object(forKey: "helperLiveActivity") as? Bool ?? true {
