@@ -48,7 +48,7 @@ for theme in light dark; do
   xcrun simctl launch --terminate-running-process "$simulator" com.past9.agent.ios --ui-fixture --preview-chat
   sleep 7
   xcrun simctl io "$simulator" screenshot "artifacts/$theme-chat.png"
-  for view in review chart empty media bg-none bg-two bg-open; do
+  for view in review chart empty media bg-none bg-two bg-open links; do
     xcrun simctl launch --terminate-running-process "$simulator" com.past9.agent.ios --ui-fixture "--preview-$view"
     sleep 4
     xcrun simctl io "$simulator" screenshot "artifacts/$theme-$view.png"

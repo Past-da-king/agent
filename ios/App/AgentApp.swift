@@ -708,8 +708,7 @@ struct ChatView: View {
         } else if row.kind == "user" && !row.attachments.isEmpty && (row.text.isEmpty || row.text == "Review the attached file.") {
             EmptyView()
         } else if row.kind == "user" {
-            Text(row.text)
-                .textSelection(.enabled)
+            userText(row.text)
                 .padding(.vertical, 11).padding(.horizontal, 17)
                 .foregroundStyle(palette.onAccent)
                 .background(palette.accent, in: UnevenRoundedRectangle(topLeadingRadius: 23, bottomLeadingRadius: 23, bottomTrailingRadius: 7, topTrailingRadius: 23))
@@ -723,6 +722,15 @@ struct ChatView: View {
             MessageContent(message: row.text, palette: palette) { text in
                 Task { await model.send(text) }
             }
+        }
+    }
+
+    @ViewBuilder private func userText(_ raw: String) -> some View {
+        let attributed = Linkify.attributed(raw, markdown: false, linkColor: palette.onAccent)
+        if Linkify.hasLink(attributed) {
+            Text(attributed).fixedSize(horizontal: false, vertical: true)
+        } else {
+            Text(raw).textSelection(.enabled)
         }
     }
 

@@ -482,6 +482,15 @@ final class ChatModel: ObservableObject {
         let args = ProcessInfo.processInfo.arguments
         if fixture { agentName = args.contains("--build6") ? "Hina" : "Iris" }
         #if DEBUG
+        if fixture && args.contains("--preview-links") {
+            link = Link(address: URL(string: "https://node.example")!, fingerprint: "", pass: "", name: "impetix")
+            connection = .online
+            rows = [
+                ChatRow(id: "ln-1", kind: "user", text: "Install it from https://testflight.apple.com/v1/invite/3f9a1c7e5b2d4a8e9c60 please", createdAt: 1),
+                ChatRow(id: "ln-2", kind: "agent", text: "Here is the invite: https://testflight.apple.com/v1/invite/3f9a1c7e5b2d4a8e9c60 and the notes are in [the release notes](https://example.com/notes). A very long one: https://example.com/a/really/long/path/that/keeps/going/and/going/and/going/with/query?token=abcdefghijklmnopqrstuvwxyz0123456789&other=abcdefghijklmnopqrstuvwxyz", createdAt: 2)
+            ]
+            return
+        }
         if fixture && (args.contains("--preview-bg-none") || args.contains("--preview-bg-two") || args.contains("--preview-bg-open")) {
             link = Link(address: URL(string: "https://node.example")!, fingerprint: "", pass: "", name: "impetix")
             connection = .online

@@ -104,22 +104,21 @@ private struct InlineMarkdownText: View {
     let palette: Palette
 
     var body: some View {
-        Text(styled(text))
-            .textSelection(.enabled)
+        let attributed = styled(text)
+        // Selection mode swallows taps on links, so text with a link stays tappable instead.
+        if Linkify.hasLink(attributed) {
+            Text(attributed).fixedSize(horizontal: false, vertical: true)
+        } else {
+            Text(attributed).textSelection(.enabled)
+        }
     }
 
     private func styled(_ raw: String) -> AttributedString {
-        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        guard var attributed = try? AttributedString(markdown: raw, options: options) else {
-            return AttributedString(raw)
-        }
+        var attributed = Linkify.attributed(raw, linkColor: palette.accent)
         for run in attributed.runs {
             if let intent = run.inlinePresentationIntent, intent.contains(.code) {
                 attributed[run.range].font = .system(.callout, design: .monospaced)
                 attributed[run.range].backgroundColor = palette.inset
-            }
-            if run.link != nil {
-                attributed[run.range].foregroundColor = palette.accent
             }
         }
         return attributed

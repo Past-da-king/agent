@@ -453,4 +453,14 @@ final class AgentUITests: XCTestCase {
         XCTAssertTrue(two.staticTexts["[Helper #5] Calendar hold placed for 10am."].waitForExistence(timeout: 6))
         XCTAssertTrue(fold.label.contains("Hide background updates"))
     }
+
+    @MainActor
+    func testChatLinksAreTappableAndWrap() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-fixture", "--preview-links"]
+        app.launch()
+        XCTAssertTrue(app.links.matching(NSPredicate(format: "label CONTAINS %@", "the release notes")).firstMatch.waitForExistence(timeout: 12))
+        XCTAssertGreaterThanOrEqual(app.links.matching(NSPredicate(format: "label CONTAINS %@", "testflight.apple.com")).count, 2)
+        screenshot("links")
+    }
 }
