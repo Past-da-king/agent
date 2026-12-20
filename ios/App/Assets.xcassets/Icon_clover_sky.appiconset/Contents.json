@@ -17,6 +17,18 @@
           "value": "dark"
         }
       ]
+    },
+    {
+      "filename": "Tinted.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "size": "1024x1024",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "tinted"
+        }
+      ]
     }
   ],
   "info": {
