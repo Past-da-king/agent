@@ -79,7 +79,6 @@ platform :ios do
     ipa = build_app(project: File.join(ENV.fetch("GITHUB_WORKSPACE"), "ios", "Agent.xcodeproj"), scheme: "Agent",
                     configuration: "Release", export_method: "app-store", output_directory: "artifacts",
                     xcargs: "#{auth} DEVELOPMENT_TEAM=#{team} CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION=#{build}",
-                    export_xcargs: auth,
                     export_options: { signingStyle: "automatic", teamID: team, method: "app-store-connect" })
     upload_to_testflight(api_key: api, app_identifier: bundle, ipa: ipa,
                          distribute_external: false, skip_waiting_for_build_processing: true)
