@@ -102,6 +102,7 @@ struct ReportSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text: String?
     @State private var failure: String?
+    @State private var attempt = 0
 
     var body: some View {
         NavigationStack {
@@ -111,6 +112,8 @@ struct ReportSheet: View {
                         MessageContent(message: text, palette: palette) { message in Task { await model.send(message) } }
                     } else if let failure {
                         Text(failure).foregroundStyle(palette.danger)
+                        Button("Try again") { self.failure = nil; attempt += 1 }
+                            .tint(palette.accent)
                     } else {
                         ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
                     }
@@ -122,10 +125,30 @@ struct ReportSheet: View {
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
         }
         .presentationDragIndicator(.visible)
-        .task {
-            let path = row.metadata["path"] as? String ?? ""
-            if model.fixture { text = "# \(title)\n\nThe full report appears here, rendered like any answer, with tables, charts and cards."; return }
-            do { text = try await model.readText(path) } catch { failure = error.localizedDescription }
+        .task(id: attempt) {
+            let metadata = row.metadata
+            // Node reports travel with the row and remain readable offline.
+            if let body = metadata["markdown"] as? String,
+               !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                text = body
+                return
+            }
+            guard let path = metadata["path"] as? String, !path.isEmpty else {
+                failure = "This report has no readable content."
+                return
+            }
+            do {
+                let body = try await model.readText(path)
+                try Task.checkCancellation()
+                guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    failure = "This report is empty."
+                    return
+                }
+                text = body
+            } catch {
+                guard !Task.isCancelled else { return }
+                failure = model.online ? "Couldn’t load the report file." : "Reconnect to load this report."
+            }
         }
     }
 }

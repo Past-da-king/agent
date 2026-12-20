@@ -582,7 +582,7 @@ final class ChatModel: ObservableObject {
                     ChatRow(id: "p4", kind: "activity", text: "Searched the Vault for GitHub", createdAt: 13, meta: #"{"tool":"memory"}"#),
                     ChatRow(id: "p5", kind: "agent", text: "Your login is ready. Password: {{vault:github-main}} and the API key `[vault:openai-key.key]`. Tap either to show it.", createdAt: 14),
                     ChatRow(id: "p6", kind: "report", text: "Three of the five tenders fit LondaCorp. The two others need a CIDB grade you do not hold.", createdAt: 15,
-                            meta: #"{"title":"Tender fit review","words":1320,"path":"/tmp/report.md"}"#),
+                            meta: #"{"title":"Tender fit review","words":1320,"markdown":"Three tenders qualify for review."}"#),
                     ChatRow(id: "p7", kind: "call", text: "Voice call", createdAt: 16,
                             meta: #"{"durationMs":184000,"lines":[{"who":"you","text":"Check the iPhone build"},{"who":"agent","text":"Build 18 is on TestFlight."}]}"#),
                     ChatRow(id: "p8", kind: "notice", text: "Reconnected to impetix", createdAt: 17)
