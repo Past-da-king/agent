@@ -32,3 +32,29 @@ struct ThreadDedupeTests {
         #expect(ThreadDedupe.collapse(later).count == 2)
     }
 }
+
+struct OutboxHandoffTests {
+    @Test func echoBeforeSendReturnsIsNotDrawnTwice() {
+        // Echo arrives while the send is still in flight and carries no send id: still one bubble.
+        let item = OutgoingMessage(text: "Cool make it", createdAt: 10_000, state: .sending(progress: 0.9))
+        let echo = ChatRow(id: "srv1", kind: "user", text: "Cool make it", createdAt: 10_400)
+        #expect(OutgoingMessage.stillShown([item], rows: [echo]).isEmpty)
+        #expect(OutgoingMessage.stillShown([item], rows: []).count == 1)
+    }
+
+    @Test func oneEchoClaimsOneBubble() {
+        let a = OutgoingMessage(text: "ok", createdAt: 10_000, state: .sending(progress: 0.5))
+        let b = OutgoingMessage(text: "ok", createdAt: 10_100, state: .sending(progress: 0.5))
+        let echo = ChatRow(id: "srv1", kind: "user", text: "ok", createdAt: 10_500)
+        #expect(OutgoingMessage.stillShown([a, b], rows: [echo]).count == 1)
+    }
+}
+
+struct TranscriptionErrorTests {
+    @Test func errorTextIsNeverTheMessage() {
+        #expect(ChatExtras.isTranscriptionError("\u{26A0} Individual quota reached. Resets in 52h"))
+        #expect(ChatExtras.isTranscriptionError("RESOURCE_EXHAUSTED: quota exceeded"))
+        #expect(!ChatExtras.isTranscriptionError("Cool make it"))
+        #expect(!ChatExtras.isTranscriptionError("Please check the quota report for Friday"))
+    }
+}

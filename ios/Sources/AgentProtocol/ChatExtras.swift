@@ -33,6 +33,15 @@ public enum ChatExtras {
         }
     }
 
+    /// A transcription service's error text that landed where the words should be ("⚠ Individual quota reached...").
+    /// It is never the person's message: the recording stays, with a retry.
+    public static func isTranscriptionError(_ text: String) -> Bool {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !t.isEmpty else { return false }
+        if t.hasPrefix("\u{26A0}") || t.hasPrefix("error:") || t.hasPrefix("transcription failed") || t.hasPrefix("could not transcribe") { return true }
+        return ["quota reached", "quota exceeded", "rate limit", "resource_exhausted", "resets in "].contains { t.contains($0) } && t.count < 400
+    }
+
     /// Whether an `activity` row is a plain step line (not a helper's own step, an old branch row, a picture or a file).
     public static func isPlainStep(_ meta: [String: Any]) -> Bool {
         if meta["helper"] != nil || meta["branch"] != nil { return false }

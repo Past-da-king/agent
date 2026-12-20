@@ -226,6 +226,25 @@ final class ChatModel: ObservableObject {
     }
 
     private let caption = LocalCaption()
+    /// Words recognised on this phone for a note the node could not transcribe (never posted as his message).
+    @Published private(set) var localTranscripts: [String: String] = [:]
+    @Published private(set) var retryingTranscripts: Set<String> = []
+
+    /// Retry a failed transcription: ask the node to run it again (it falls back from one service to the next),
+    /// and if it still fails read the recording on this phone. The error text is never sent as his words.
+    func retryTranscription(_ row: ChatRow) async {
+        guard let source = row.voiceSource, !retryingTranscripts.contains(row.id) else { return }
+        retryingTranscripts.insert(row.id)
+        defer { retryingTranscripts.remove(row.id) }
+        if online, let id = (row.metadata["dictation"] as? [String: Any])?["id"] as? String,
+           let reply = try? await request("voice.retranscribe", [["id": id, "row": row.id]]) as? [String: Any],
+           reply["ok"] as? Bool == true { return }
+        guard let url = try? await noteURL(source) else { return }
+        let local = LocalCaption()
+        local.begin(url)
+        let text = await local.fallback().trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.isEmpty { localTranscripts[row.id] = text }
+    }
 
     func noteURL(_ source: VoiceSource) async throws -> URL {
         #if DEBUG
@@ -1629,14 +1648,14 @@ final class ChatModel: ObservableObject {
         }
     }
 
+    /// What the thread still draws from the outbox: an item whose echo is already a row is gone the same frame.
+    var visibleOutbox: [OutgoingMessage] {
+        OutgoingMessage.stillShown(outbox.filter { $0.chat == "main" }, rows: rows)
+    }
+
     private func reconcileOutbox(against row: ChatRow? = nil) {
-        if let row {
-            outbox.removeAll { $0.matchesServerRow(row) }
-            return
-        }
-        outbox.removeAll { item in
-            rows.contains { item.matchesServerRow($0) }
-        }
+        let keep = Set(OutgoingMessage.stillShown(outbox, rows: rows).map(\.id))
+        outbox.removeAll { !keep.contains($0.id) }
     }
 
     func draftChanged() {

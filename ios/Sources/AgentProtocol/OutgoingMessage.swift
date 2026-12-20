@@ -118,7 +118,8 @@ public struct OutgoingMessage: Identifiable {
             if rowDictID == takeID { return true }
             if case .note(let file) = row.voiceSource, file.contains(takeID) { return true }
         }
-        guard confirmed else { return false }
+        // The echo can land before the send call returns, so an in-flight bubble matches too (never two bubbles).
+        guard confirmed || state.isSending else { return false }
         guard row.createdAt >= createdAt - 15_000 else { return false }
 
         if isVoiceNote {
@@ -137,5 +138,20 @@ public struct OutgoingMessage: Identifiable {
             return true
         }
         return false
+    }
+}
+
+extension OutgoingMessage {
+    /// The bubbles still to draw: each server row claims at most one bubble, so a sent message is drawn once, as the
+    /// optimistic bubble until its echo is in the thread and as the real row from that moment, never as both.
+    public static func stillShown(_ items: [OutgoingMessage], rows: [ChatRow]) -> [OutgoingMessage] {
+        var claimed: Set<String> = []
+        return items.filter { item in
+            if let row = rows.first(where: { !claimed.contains($0.id) && item.matchesServerRow($0) }) {
+                claimed.insert(row.id)
+                return false
+            }
+            return true
+        }
     }
 }

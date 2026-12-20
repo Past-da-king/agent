@@ -61,9 +61,12 @@ struct VoiceBubble: View {
     private var isLiveStreaming: Bool { row.metadata["streaming"] as? Bool == true }
     private var dictationState: [String: Any]? { row.metadata["dictation"] as? [String: Any] }
     private var isTranscribing: Bool { dictationState?["pending"] as? Bool == true }
-    private var transcriptFailed: Bool { dictationState?["failed"] as? Bool == true }
+    private var errorText: Bool { ChatExtras.isTranscriptionError(row.text) }
+    private var local: String { model.localTranscripts[row.id] ?? "" }
+    private var transcriptFailed: Bool { (dictationState?["failed"] as? Bool == true || errorText) && local.isEmpty }
+    private var shownText: String { errorText ? local : row.text }
     private var hasTranscript: Bool {
-        !isTranscribing && !row.text.isEmpty && row.text != "Listen to this voice note." && row.text != "…"
+        !isTranscribing && !shownText.isEmpty && shownText != "Listen to this voice note." && shownText != "…"
     }
 
     var body: some View {
@@ -143,10 +146,15 @@ struct VoiceBubble: View {
                 Text("Transcribing…").font(.caption).opacity(0.85)
             } else {
                 if transcriptFailed {
-                    Text("Full transcript unavailable").font(.caption).opacity(0.85)
+                    Button { Task { await model.retryTranscription(row) } } label: {
+                        Label(model.retryingTranscripts.contains(row.id) ? "Transcribing…" : "Couldn't transcribe, tap to retry", systemImage: "arrow.clockwise")
+                            .font(.caption.weight(.semibold)).frame(minHeight: 32)
+                    }
+                    .buttonStyle(.plain).disabled(model.retryingTranscripts.contains(row.id))
+                    .accessibilityIdentifier("retry-transcription")
                 }
-                if expanded && hasTranscript {
-                    Text(row.text)
+                if (expanded || !local.isEmpty) && hasTranscript {
+                    Text(shownText)
                         .font(.subheadline)
                         .textSelection(.enabled)
                         .foregroundStyle(sent ? palette.onAccent : palette.ink)

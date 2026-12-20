@@ -466,7 +466,7 @@ struct ChatView: View {
                 }
                 .buttonStyle(.plain)
             }
-            if model.rows.isEmpty && model.outbox.filter({ $0.chat == "main" }).isEmpty && !model.thinking {
+            if model.rows.isEmpty && model.visibleOutbox.isEmpty && !model.thinking {
                 ScrollView {
                     VStack(spacing: 12) {
                         Welcome(title: model.agentName, subtitle: model.online ? "What would you like to do?" : "Reconnect to continue the conversation.")
@@ -490,7 +490,7 @@ struct ChatView: View {
                                     .opacity(row.isFoldedBackground ? 0.72 : 1)
                                     .transition(.opacity.combined(with: .offset(y: quiet ? 0 : 7)))
                             }
-                            ForEach(model.outbox.filter { $0.chat == "main" }) { item in
+                            ForEach(model.visibleOutbox) { item in
                                 OutgoingBubbleView(
                                     item: item,
                                     palette: palette,
@@ -517,7 +517,7 @@ struct ChatView: View {
                     .defaultScrollAnchor(.bottom)
                     .onChange(of: model.rows.last?.id) { _, _ in reader.scrollTo("end", anchor: .bottom) }
                     .onChange(of: model.rows.last?.text) { _, _ in reader.scrollTo("end", anchor: .bottom) }
-                    .onChange(of: model.outbox.count) { _, _ in reader.scrollTo("end", anchor: .bottom) }
+                    .onChange(of: model.visibleOutbox.count) { _, _ in reader.scrollTo("end", anchor: .bottom) }
                 }
             }
         }
