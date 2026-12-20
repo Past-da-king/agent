@@ -29,6 +29,8 @@ struct PulseSnapshot: Codable, Equatable {
     var movesLeft: Int
     var lastDone: String?
     var doneAt: Date?
+    /// Real open approval and question cards waiting on him (the Approvals list), never a helper's own flag.
+    var needs: Int? = nil
 
     static let empty = PulseSnapshot(updated: .distantPast, online: false, agentName: "Hina", helpers: [], move: nil, movesLeft: 0)
 

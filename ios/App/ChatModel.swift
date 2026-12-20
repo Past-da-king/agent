@@ -13,7 +13,7 @@ final class ChatModel: ObservableObject {
     @Published private(set) var answerOrder: [Link] = []
     var nodeStatus: String { connection.label(link?.displayName ?? "Node") }
     private var reconnect: Task<Void, Never>?
-    @Published private(set) var rows: [ChatRow] = []
+    @Published private(set) var rows: [ChatRow] = [] { didSet { PulseWriter.shared.rowsChanged(self) } }
     @Published private(set) var outbox: [OutgoingMessage] = [] { didSet { persistQueue() } }
     private let pathMonitor = NWPathMonitor()
     private var lastPathOK = true

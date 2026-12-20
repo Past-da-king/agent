@@ -12,6 +12,18 @@ final class PulseWriter {
     private var tasksAt = Date.distantPast
     private var lastWritten: PulseSnapshot?
     private var fetching = false
+    /// Open approval and question cards for him, read from the chat rows: the one source of "waiting for you".
+    private var needs: Int?
+    private var currentNeeds: Int { needs ?? PulseStore.read().needs ?? 0 }
+
+    /// The chat rows changed: an approval or question was answered, expired or arrived.
+    func rowsChanged(_ model: ChatModel) {
+        guard !model.fixture else { return }
+        let open = model.rows.filter { $0.isPendingApproval || $0.isPendingQuestion }.count
+        guard open != needs else { return }
+        needs = open
+        publish(cards: model.liveHelpers, projects: model.liveProjects, online: model.online)
+    }
 
     /// Called once at launch: lets a widget Done button reach the node from the app's process.
     static func install() {
@@ -20,6 +32,7 @@ final class PulseWriter {
 
     func helpersChanged(_ model: ChatModel) {
         guard !model.fixture else { return }
+        needs = model.rows.filter { $0.isPendingApproval || $0.isPendingQuestion }.count
         publish(cards: model.liveHelpers, projects: model.liveProjects, online: model.online)
         guard model.online else { return }
         Task { await self.sync(model) }
@@ -73,6 +86,7 @@ final class PulseWriter {
 
     private func publish(cards: [[String: Any]], projects: [[String: Any]], online: Bool) {
         if !projects.isEmpty { lastProjects = projects }
+        let openNeeds = currentNeeds
         let helpers: [PulseSnapshot.Helper] = HelperGroup.groups(cards, projects: projects.isEmpty ? lastProjects : projects)
             .flatMap(\.members)
             .filter { $0.info.running || $0.info.waiting }
@@ -82,10 +96,10 @@ final class PulseWriter {
                 let started = (raw["startedAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
                 let title = ["label", "title", "brief", "id"].compactMap { raw[$0] as? String }.first { !$0.isEmpty } ?? "Helper"
                 return PulseSnapshot.Helper(
-                    id: member.id, title: HelperLine.title(title), line: HelperLine.line(latest: member.info.latest, waiting: member.info.waiting, started: started),
+                    id: member.id, title: HelperLine.title(title), line: HelperLine.line(latest: member.info.latest, waiting: member.info.waiting && openNeeds > 0, started: started),
                     project: member.info.owner["name"] as? String ?? "",
                     color: icon?["color"] as? String ?? member.info.owner["color"] as? String ?? "",
-                    started: started, waiting: member.info.waiting)
+                    started: started, waiting: member.info.waiting && openNeeds > 0)
             }
             .sorted { a, b in a.waiting != b.waiting ? a.waiting : (a.started ?? .distantFuture) < (b.started ?? .distantFuture) }
 
@@ -111,7 +125,7 @@ final class PulseWriter {
                 return PulseSnapshot.Move(id: id, title: title, due: due(row))
             } ?? (tasks.isEmpty ? previous.move : nil),
             movesLeft: tasks.isEmpty ? previous.movesLeft : open.count,
-            lastDone: previous.lastDone, doneAt: previous.doneAt)
+            lastDone: previous.lastDone, doneAt: previous.doneAt, needs: openNeeds)
         // A helper that was running and is gone now has landed: Hina smiles for a while.
         let finished = previous.running.filter { old in !helpers.contains { $0.id == old.id } }
         if let landed = finished.first {
@@ -137,7 +151,7 @@ final class PulseWriter {
         guard !lead.title.isEmpty, !lead.line.isEmpty else { return }
         let state = HelperRunActivity.ContentState(
             title: lead.title, line: lead.line, started: lead.started ?? Date(),
-            running: snap.running.count, waiting: snap.waiting.count, color: lead.color)
+            running: snap.running.count, waiting: snap.needs ?? 0, color: lead.color)
         let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(30 * 60))
         Task {
             for extra in active.dropFirst() { await extra.end(nil, dismissalPolicy: .immediate) }
