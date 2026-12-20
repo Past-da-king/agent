@@ -678,6 +678,10 @@ struct ChatView: View {
                 HStack { Mark(size: 27); Text(model.agentName).font(.subheadline.bold()) }
             }
             message(row)
+                .modifier(SwipeToReply(enabled: (row.kind == "user" || row.kind == "agent") && !row.text.isEmpty, palette: palette) {
+                    model.draft = "> " + row.text.replacingOccurrences(of: "\n", with: "\n> ") + "\n\n" + model.draft
+                    writing = true
+                })
                 .contextMenu {
                     if !row.text.isEmpty {
                         Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = row.text }
@@ -710,10 +714,20 @@ struct ChatView: View {
             ReportCardView(model: model, row: row, palette: palette)
         } else if row.kind == "call" {
             CallLogRowView(row: row, agentName: model.agentName, palette: palette)
+        } else if row.kind == "helper" {
+            HelperChatRow(model: model, row: row, palette: palette)
+        } else if row.kind == "card" {
+            CardChatRowView(model: model, row: row, palette: palette)
+        } else if row.kind == "notice", MentionSentRow.notice(row) != nil {
+            MentionSentRow(model: model, row: row, palette: palette)
+        } else if row.kind == "notice", MentionReplyRow.answer(row) != nil {
+            MentionReplyRow(model: model, row: row, palette: palette)
         } else if row.kind == "notice" {
             NoticeLine(row: row, palette: palette)
         } else if row.kind == "media" {
             MediaCard(model: model, row: row)
+        } else if row.kind == "question" && row.text.hasPrefix("CONNECT|") {
+            ConnectAppCard(model: model, row: row, palette: palette)
         } else if row.kind == "question" || row.kind == "approval" {
             RequestCard(model: model, row: row)
         } else {

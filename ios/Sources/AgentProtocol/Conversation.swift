@@ -140,6 +140,9 @@ public struct HelperGroup: Identifiable {
         public let raw: [String:Any]
         public let info: HelperInfo
         public let child: Bool
+        public init(id: String, raw: [String:Any], info: HelperInfo, child: Bool = false) {
+            self.id = id; self.raw = raw; self.info = info; self.child = child
+        }
     }
     public private(set) var members: [Member] = []
     public var running: Int { members.filter { $0.info.running }.count }

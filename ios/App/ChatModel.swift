@@ -1129,8 +1129,9 @@ final class ChatModel: ObservableObject {
     }
 
     private func visible(_ row: ChatRow) -> Bool {
-        guard ["user", "agent", "notice", "media", "question", "approval", "voice_note", "report", "call", "activity"].contains(row.kind) else { return false }
+        guard ["user", "agent", "notice", "media", "question", "approval", "voice_note", "report", "call", "activity", "helper", "card"].contains(row.kind) else { return false }
         if row.kind == "activity", !ChatExtras.isPlainStep(row.metadata) { return false }
+        if row.kind == "helper", !showsHelperRow(row) { return false }
         if row.isPendingApproval || row.isPendingQuestion { return true }
         if row.belongsToMain && row.isBackground { return false }
         if row.kind == "notice", row.metadata["workers"] as? Bool == true,
@@ -1138,6 +1139,18 @@ final class ChatModel: ObservableObject {
         if row.kind == "notice", row.metadata["routine"] != nil,
            ["failed", "error"].contains(row.metadata["state"] as? String ?? "") { return false }
         return row.belongsToMain && row.metadata["visibility"] as? String != "background"
+    }
+
+    /// A helper only shows in the chat while it works. Once it is done the agent's own reply carries its result;
+    /// if that reply never came, the helper stays so its result is not lost (same rule as Android).
+    private func showsHelperRow(_ row: ChatRow) -> Bool {
+        let m = row.metadata
+        let state = (m["state"] as? String ?? "working").lowercased()
+        if state == "stopped" { return false }
+        if state == "working" || state == "running" || state == "queued" { return true }
+        let ended = (m["endedAt"] as? NSNumber)?.int64Value ?? Int64.max
+        let lastAgent = rows.filter { $0.kind == "agent" }.map(\.createdAt).max() ?? 0
+        return !(lastAgent > ended)
     }
 
     private func chronological(_ lhs: ChatRow, _ rhs: ChatRow) -> Bool {
