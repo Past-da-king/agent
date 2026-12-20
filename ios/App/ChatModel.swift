@@ -68,8 +68,25 @@ final class ChatModel: ObservableObject {
     @Published var openComposer = false
     @Published var revision = 0
     @Published private(set) var helperSnapshot: Fields?
-    @Published private(set) var liveHelpers: [Fields] = []
-    @Published private(set) var liveProjects: [Fields] = []
+    @Published private(set) var primaryHelpers: [Fields] = []
+    @Published private(set) var primaryProjects: [Fields] = []
+    /// Helpers running on the impetix server while the phone is connected to another node (the PC).
+    @Published private(set) var serverHelpers: [Fields] = []
+    @Published private(set) var serverProjects: [Fields] = []
+    private var serverPoll: Task<Void, Never>?
+    /// Every helper the person's agents run, whichever node the phone is talking to.
+    var liveHelpers: [Fields] {
+        let own = Set(primaryHelpers.compactMap { $0["id"] as? String })
+        return primaryHelpers + serverHelpers.filter { !own.contains($0["id"] as? String ?? "") }
+    }
+    var liveProjects: [Fields] {
+        let own = Set(primaryProjects.compactMap { $0["id"] as? String })
+        return primaryProjects + serverProjects.filter { !own.contains($0["id"] as? String ?? "") }
+    }
+    func isServerHelper(_ info: HelperInfo) -> Bool {
+        serverHelpers.contains { ($0["id"] as? String) == info.stopID || ($0["projectChat"] as? String) == info.stopID }
+            && !primaryHelpers.contains { ($0["id"] as? String) == info.stopID || ($0["projectChat"] as? String) == info.stopID }
+    }
     private var lastHelperSeq: Int?
 
     let browser = AgentBrowser()
@@ -97,11 +114,11 @@ final class ChatModel: ObservableObject {
             lastHelperSeq = incoming
         }
         helperSnapshot = snapshot
-        liveHelpers = cards
+        primaryHelpers = cards
     }
 
     func updateProjects(_ projects: [Fields]) {
-        liveProjects = projects
+        primaryProjects = projects
     }
 
     @Published var threadRevision = 0
@@ -847,8 +864,10 @@ final class ChatModel: ObservableObject {
             uploadTasks.removeAll()
             outbox = []
             wakes = []
-            liveHelpers = []
-            liveProjects = []
+            primaryHelpers = []
+            primaryProjects = []
+            serverHelpers = []
+            serverProjects = []
             helperSnapshot = nil
             lastHelperSeq = nil
             library.stop()
@@ -976,6 +995,55 @@ final class ChatModel: ObservableObject {
         retryLater()
     }
 
+    /// The server's own helpers, read over a short second connection, so the strip shows them in every mode.
+    private func startServerPoll() {
+        guard !fixture else { return }
+        serverPoll?.cancel()
+        serverPoll = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.refreshServerHelpers()
+                try? await Task.sleep(for: .seconds(12))
+            }
+        }
+    }
+
+    private func serverReady() async -> Link? {
+        guard !fixture, online, let server = answerOrder.first(where: { $0.isImpetix }),
+              server.fingerprint != link?.fingerprint else { return nil }
+        guard case .reachable(let reachable) = await NodeClient.probeReachable(server.orderedAddresses, fingerprint: server.fingerprint, timeout: 4) else { return nil }
+        return Link(id: server.id, address: reachable, fingerprint: server.fingerprint, pass: server.pass, name: server.name,
+                    deviceID: server.deviceID, alternatives: server.orderedAddresses.filter { $0 != reachable },
+                    priority: server.priority, pairedAt: server.pairedAt)
+    }
+
+    private func refreshServerHelpers() async {
+        guard let ready = await serverReady() else {
+            if !serverHelpers.isEmpty || !serverProjects.isEmpty { serverHelpers = []; serverProjects = [] }
+            return
+        }
+        let node = NodeClient(link: ready)
+        defer { node.close() }
+        do {
+            try await node.connect(ready)
+            let snap = try await node.call("helpers.cards", [], timeoutSeconds: 6) as? Fields
+            let projects = (try? await node.call("data.list", ["project"], timeoutSeconds: 6)) as? [Fields]
+            guard link?.fingerprint != ready.fingerprint else { return }
+            serverHelpers = snap?["cards"] as? [Fields] ?? []
+            if let projects { serverProjects = projects }
+        } catch { }
+    }
+
+    /// One call to the server node while the phone is connected elsewhere (stopping a server helper).
+    func serverRequest(_ name: String, _ args: [Any]) async throws -> Any {
+        guard let ready = await serverReady() else { throw WireError.disconnected }
+        let node = NodeClient(link: ready)
+        defer { node.close() }
+        try await node.connect(ready)
+        let result = try await node.call(name, args, timeoutSeconds: 10)
+        await refreshServerHelpers()
+        return result
+    }
+
     private func monitor(_ node: NodeClient) {
         heartbeat?.cancel()
         heartbeat = Task { [weak self, weak node] in
@@ -1064,6 +1132,7 @@ final class ChatModel: ObservableObject {
             connection.receivedReply(current: client === node)
             retryStep = 0
             monitor(node)
+            startServerPoll()
             error = nil
             thinking = state?["running"] as? Bool ?? false
             if let snapshot = initialPage as? [[String: Any]] {
@@ -1104,7 +1173,7 @@ final class ChatModel: ObservableObject {
         backgroundRows = (snapshot.compactMap(decode).filter { !changedIDs.contains($0.id) && $0.isFoldedBackground }
             + backgroundRows.filter { changedIDs.contains($0.id) }).sorted(by: chronological)
         let merged = snapshot.compactMap(decode).filter { !changedIDs.contains($0.id) && visible($0) }
-        rows = (merged + rows.filter { changedIDs.contains($0.id) }).sorted(by: chronological)
+        rows = ThreadDedupe.collapse((merged + rows.filter { changedIDs.contains($0.id) }).sorted(by: chronological))
         BackgroundCursor.markSeen(rows)
         reconcileOutbox()
     }
@@ -1296,6 +1365,7 @@ final class ChatModel: ObservableObject {
             if payload["deleted"] as? Bool != true, let row, visible(row) {
                 rows.append(row)
                 rows.sort(by: chronological)
+                rows = ThreadDedupe.collapse(rows)
                 BackgroundCursor.markSeen([row])
                 reconcileOutbox(against: row)
             }

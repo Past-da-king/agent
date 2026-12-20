@@ -166,7 +166,9 @@ struct Entry: Identifiable {
             return
         }
         #endif
-        let value = try await model.request(info.stopMethod, [info.stopID])
+        let value = model.isServerHelper(info)
+            ? try await model.serverRequest(info.stopMethod, [info.stopID])
+            : try await model.request(info.stopMethod, [info.stopID])
         if value as? Bool == false { throw WireError.rejected("This run could not be stopped.") }
         await fetch("helpers", model)
     }
