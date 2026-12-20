@@ -703,7 +703,7 @@ class MainActivity : ComponentActivity() {
                             onAttach = { composerTools.pickPhotos(mainBox) }, onPasteImages = mainActs.onPasteImages,
                             onRemoveAttachment = { attachments.remove(it) }, onModel = { openModels() }, onCall = { startCall() }, callReady = settings.let { g.call.unavailableReason(remote != null) == null },onStopSpeaking = if (speakingNow) ({ g.stopSpeaking() }) else null,
                             onAnswer = { id, o -> g.runtime.answer(id, o) },
-                            onReport = { path -> nav.navigate("report?path=" + Uri.encode(path)) },
+                            onReport = { id -> nav.navigate("report/$id") },
                             onOpenChat = { chat, name -> nav.navigate("pchat/" + Uri.encode(chat) + "?name=" + Uri.encode(name)) },
                             onMenu = { nav.popBackStack() }, onBrowser = { nav.navigate("browser") }, onProfile = { nav.navigate("profile") },
                             onMic = { toggleMic(mainBox) },
@@ -718,11 +718,12 @@ class MainActivity : ComponentActivity() {
                         onBack = { if (!nav.popBackStack("chat", inclusive = false)) { nav.popBackStack(); nav.navigate("chat") { launchSingleTop = true } } }, live = liveUi,
                         showBackground = settings.showBackgroundMessages)
                 }
-                composable("report?path={path}") { e ->
+                composable("report/{id}") { e ->
+                    val reportId = e.arguments?.getString("id")?.toLongOrNull() ?: return@composable
                     // A button in a report's cards asks the agent, like in the chat.
                     androidx.compose.runtime.CompositionLocalProvider(com.past9.phoneaos.ui.openui.LocalOpenUiSend provides { msg -> g.runtime.send(msg); nav.navigate("chat") },
                         com.past9.phoneaos.ui.openui.LocalOpenUiAct provides { msg -> g.runtime.sendQuiet(msg); nav.navigate("chat") }) {
-                        ReportScreen(e.arguments?.getString("path").orEmpty(), onBack = { nav.popBackStack() })
+                        ReportScreen(reportId, g.db.chat(), onBack = { nav.popBackStack() })
                     }
                 }
                 composable("tasks") {

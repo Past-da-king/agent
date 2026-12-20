@@ -365,7 +365,7 @@ class AuditShotsTest(private val width: Int, private val height: Int, private va
     @Test fun wikiPageMissing() { shot("a83-memory-page-missing") { WikiPageScreen(null, emptyList(), {}, {}, {}, {}, {}) } }
     @Test fun wikiPageStress() { shot("a84-memory-page-stress") { val p = MemoryRow(9, longName, "# $longName\n\n$unbroken\n\n| Need | Us | Them | When | Who |\n|---|---|---|---|---|\n| ISO 27001 certificate | No | Yes | 2027 | Siphelele Mofokeng |\n\nSee [[Nothing here]] and [[Acme]].", "decision", "access, strat edge platform, finance, a much longer topic name than usual", pinned = true, updatedAt = now)
         WikiPageScreen(p, listOf(p), {}, {}, {}, {}, {}) } }
-    @Test fun reportMissing() { shot("a85-report-missing-file") { ReportScreen("/nope/missing.md") {} } }
+    @Test fun reportMissing() { shot("a85-report-missing-file") { ReportReader(null, false, {}, {}) } }
 
     // ---------- shared sheets ----------
     @Test fun confirmSheetDestructive() { sheet("a88-sheet-confirm-destructive") { ConfirmSheet(Icons.Rounded.DeleteForever, "This phone", "Reset everything?", "Deletes keys, memory, tasks and routines on this phone. It cannot be undone.", "Reset everything", {}, {}, destructive = true) } }
