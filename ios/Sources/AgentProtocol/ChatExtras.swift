@@ -51,6 +51,17 @@ public enum ChatExtras {
         return true
     }
 
+    /// The one step line to show while the main agent's turn runs: its newest plain step after his last message or its
+    /// last reply. Nil when the turn is over, so no step line ever stays in the chat.
+    public static func liveStep(_ rows: [ChatRow], working: Bool) -> ChatRow? {
+        guard working else { return nil }
+        for row in rows.reversed() {
+            if row.isLiveStepCandidate { return row }
+            if row.kind == "user" || row.kind == "agent" { return nil }
+        }
+        return nil
+    }
+
     /// "Voice call · 3 min" from the call row's meta.
     public static func callTitle(durationMs: Double, lines: Int) -> String {
         let minutes = Int((durationMs / 60_000).rounded())

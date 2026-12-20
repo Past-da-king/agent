@@ -34,7 +34,16 @@ struct MainChatWhitelistTests {
         #expect(row("agent", "Done.", #"{"visibility":"foreground"}"#).showsInMainChat)
         #expect(row("approval", "Store a key", "{}").showsInMainChat)
         #expect(row("media", "The widget").showsInMainChat)
-        #expect(row("activity", "delegate", #"{"tool":"delegate"}"#).showsInMainChat)
+        #expect(!row("activity", "Read Image (9).png", #"{"tool":"read"}"#).showsInMainChat)
+        #expect(row("activity", "Sent it", #"{"file":"/tmp/a.pdf"}"#).showsInMainChat)
         #expect(row("notice", "New chat", "{}").showsInMainChat)
+    }
+
+    @Test func stepLineIsLiveOnly() {
+        let rows = [row("user", "hi"), row("activity", "one"), row("activity", "two")]
+        #expect(ChatExtras.liveStep(rows, working: true)?.text == "two")
+        #expect(ChatExtras.liveStep(rows, working: false) == nil)
+        #expect(ChatExtras.liveStep(rows + [row("agent", "done")], working: true) == nil)
+        #expect(ChatExtras.liveStep([row("user", "hi"), row("activity", "x", #"{"helper":"1"}"#)], working: true) == nil)
     }
 }

@@ -127,7 +127,9 @@ public struct ChatRow: Decodable, Identifiable {
         case "user", "agent", "media", "voice_note", "report", "call", "card", "question", "approval":
             return true
         case "activity":
-            return ChatExtras.isPlainStep(m)
+            // The agent's own plain step lines are live only (ChatExtras.liveStep); never persisted in the thread.
+            // A step that carries a picture or a file is the media he was handed, so it stays.
+            return !ChatExtras.isPlainStep(m) && m["helper"] == nil && m["branch"] == nil && m["by"] as? String != "routine"
         case "notice":
             // His own "new chat" style notices stay; anything a worker, routine, helper or desk wrote does not.
             return !["workers", "routine", "helper", "worker", "desk", "project"].contains { m[$0] != nil }
@@ -135,6 +137,10 @@ public struct ChatRow: Decodable, Identifiable {
         default:
             return false
         }
+    }
+    /// One of the main agent's own plain step lines: drawn only as the single live line while its turn runs.
+    public var isLiveStepCandidate: Bool {
+        kind == "activity" && belongsToMain && !isBackground && ChatExtras.isPlainStep(metadata)
     }
     public var belongsToMain: Bool { ["", "main"].contains(metadata["chat"] as? String ?? "") }
     public var isPendingApproval: Bool {

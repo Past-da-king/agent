@@ -1231,11 +1231,15 @@ final class ChatModel: ObservableObject {
     var threadRows: [ChatRow] {
         var out: [ChatRow] = []
         for row in allThreadRows {
+            if row.isLiveStepCandidate { continue } // step lines are live only: see `liveStep`
             if row.kind == "activity", out.last?.kind == "activity" { continue }
             out.append(row)
         }
         return out
     }
+
+    /// The single step line shown while the main agent's turn runs; nil once it is done.
+    var liveStep: ChatRow? { ChatExtras.liveStep(rows, working: thinking) }
 
     /// Every step line in the run that starts at this row.
     func activityRun(from id: String) -> [ChatRow] {
@@ -1253,7 +1257,7 @@ final class ChatModel: ObservableObject {
     }
 
     /// The main chat's whitelist: see `ChatRow.showsInMainChat`. Helper rows are never drawn here; the strip shows them.
-    private func visible(_ row: ChatRow) -> Bool { row.showsInMainChat }
+    private func visible(_ row: ChatRow) -> Bool { row.showsInMainChat || row.isLiveStepCandidate }
 
     /// A helper only shows in the chat while it works. Once it is done the agent's own reply carries its result;
     /// if that reply never came, the helper stays so its result is not lost (same rule as Android).

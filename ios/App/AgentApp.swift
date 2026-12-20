@@ -501,6 +501,9 @@ struct ChatView: View {
                                 .transition(.opacity.combined(with: .offset(y: quiet ? 0 : 7)))
                             }
                             if model.thinking {
+                                if let step = model.liveStep {
+                                    ActivityFold(rows: [step], palette: palette)
+                                }
                                 HStack(spacing: 8) {
                                     Mark(size: 28, busy: true)
                                     Text(model.agentName + " is working").foregroundStyle(palette.muted)
