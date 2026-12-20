@@ -126,6 +126,8 @@ struct AgentSettings: View {
             Section("Conversation") {
                 Toggle("Message times", isOn: $showTimes)
                 Toggle("Haptics", isOn: $feedback)
+                Toggle("Show Agent background messages", isOn: $model.showBackground)
+                    .accessibilityIdentifier("settings-show-background")
                 Button("Enable notifications", systemImage: "bell") {
                     Task { do { try await Alerts.enable(); status = "Notifications allowed." } catch { status = error.localizedDescription } }
                 }

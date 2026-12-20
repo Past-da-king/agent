@@ -494,6 +494,7 @@ final class ChatModel: ObservableObject {
         if fixture && (args.contains("--preview-bg-none") || args.contains("--preview-bg-two") || args.contains("--preview-bg-open")) {
             link = Link(address: URL(string: "https://node.example")!, fingerprint: "", pass: "", name: "impetix")
             connection = .online
+            showBackground = args.contains("--preview-bg-open")
             rows = [
                 ChatRow(id: "bg-q", kind: "user", text: "Can you check the venue booking?", createdAt: 1),
                 ChatRow(id: "bg-a", kind: "agent", text: "Booked. The venue confirmed the 10am slot.", createdAt: 4)
@@ -503,7 +504,6 @@ final class ChatModel: ObservableObject {
                     ChatRow(id: "bg-1", kind: "user", text: "[Helper #4] Venue research finished: three options shortlisted.", createdAt: 2),
                     ChatRow(id: "bg-2", kind: "user", text: "[Helper #5] Calendar hold placed for 10am.", createdAt: 3)
                 ]
-                showBackground = args.contains("--preview-bg-open")
             }
             return
         }
@@ -1078,11 +1078,12 @@ final class ChatModel: ObservableObject {
     /// Quiet "N background updates" line: routine and helper plumbing stays out of the chat unless he opens it.
     /// Background rows that have something to show. Kept apart from `rows`; drawn in the thread only while opened.
     @Published private(set) var backgroundRows: [ChatRow] = []
-    /// Collapsed by default every time, like Android: the choice is not remembered.
-    @Published var showBackground = false
-    /// What the fold says and counts: only rows that would actually draw. Zero means no fold at all.
-    var foldedCount: Int { backgroundRows.count }
-    /// The thread as drawn: the chat rows, plus the background rows in time order while the fold is open.
+    /// Settings > "Show Agent background messages". Off by default: the chat shows no fold and no background rows.
+    /// On: the rows sit inline, muted, in time order (Android's switch). Fixtures set it directly.
+    @Published var showBackground = UserDefaults.standard.bool(forKey: "showBackgroundMessages") {
+        didSet { UserDefaults.standard.set(showBackground, forKey: "showBackgroundMessages") }
+    }
+    /// The thread as drawn: the chat rows, plus the background rows in time order only when the switch is on.
     var threadRows: [ChatRow] {
         showBackground && !backgroundRows.isEmpty ? (rows + backgroundRows).sorted(by: chronological) : rows
     }

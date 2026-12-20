@@ -445,13 +445,16 @@ final class AgentUITests: XCTestCase {
         let two = XCUIApplication()
         two.launchArguments = ["--ui-fixture", "--preview-bg-two"]
         two.launch()
-        let fold = two.buttons["background-fold"]
-        XCTAssertTrue(fold.waitForExistence(timeout: 12))
-        XCTAssertTrue(fold.label.contains("2 background updates"))
+        XCTAssertTrue(two.staticTexts["Booked. The venue confirmed the 10am slot."].waitForExistence(timeout: 12))
+        XCTAssertFalse(two.buttons["background-fold"].exists)
         XCTAssertFalse(two.staticTexts["[Helper #5] Calendar hold placed for 10am."].exists)
-        fold.tap()
-        XCTAssertTrue(two.staticTexts["[Helper #5] Calendar hold placed for 10am."].waitForExistence(timeout: 6))
-        XCTAssertTrue(fold.label.contains("Hide background updates"))
+        two.terminate()
+
+        let open = XCUIApplication()
+        open.launchArguments = ["--ui-fixture", "--preview-bg-open"]
+        open.launch()
+        XCTAssertTrue(open.staticTexts["[Helper #5] Calendar hold placed for 10am."].waitForExistence(timeout: 12))
+        XCTAssertFalse(open.buttons["background-fold"].exists)
     }
 
     @MainActor
