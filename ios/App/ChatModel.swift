@@ -67,6 +67,15 @@ final class ChatModel: ObservableObject {
     @Published private(set) var serverHelpers: [Fields] = []
     @Published private(set) var serverProjects: [Fields] = []
     private var serverPoll: Task<Void, Never>?
+    /// ONE long-lived second link to the server while the phone's main link is elsewhere. It is reused for every
+    /// poll and rebuilt only when it dies, with backoff. Opening and closing a socket every 12 s is what flapped.
+    private var serverNode: NodeClient?
+    private var serverNodeFingerprint = ""
+    private var serverBackoff = 12.0
+    private var failBackNotBefore = Date.distantPast
+    private var failBackDelay = 30.0
+    private var lastReconnectAt = Date.distantPast
+    private var stableReset: Task<Void, Never>?
     /// Every helper the person's agents run, whichever node the phone is talking to.
     var liveHelpers: [Fields] {
         let own = Set(primaryHelpers.compactMap { $0["id"] as? String })
@@ -976,7 +985,9 @@ final class ChatModel: ObservableObject {
         guard !connecting else { return }
 
         if online, let client, client.open {
-            if link?.fingerprint != answerOrder.first?.fingerprint && !hasDraft && !thinking && !recording {
+            if link?.fingerprint != answerOrder.first?.fingerprint && !hasDraft && !thinking && !recording,
+               Date().timeIntervalSince(lastReconnectAt) > 60 {
+                lastReconnectAt = Date()
                 await connect(silent: true)
                 return
             }
@@ -1000,8 +1011,15 @@ final class ChatModel: ObservableObject {
                 return
             } catch {
                 guard self.client === client else { return }
+                // A slow catch-up is not a dead link. The node spoke in the last 20 s, or answers a ping, so keep
+                // the one main socket. Only a link that is really silent is rebuilt.
+                if client.open, client.heardWithin(20) { return }
+                if client.open, (try? await client.call("chat.state", ["main"], timeoutSeconds: 8)) != nil,
+                   self.client === client { return }
+                guard self.client === client else { return }
             }
         }
+        lastReconnectAt = Date()
         // Reconnect silently in place (keeps existing messages on screen, no 'Updating' or offline flicker).
         await connect(silent: !rows.isEmpty)
     }
@@ -1061,7 +1079,7 @@ final class ChatModel: ObservableObject {
             while !Task.isCancelled {
                 await self?.refreshServerHelpers()
                 self?.failBack()
-                try? await Task.sleep(for: .seconds(12))
+                try? await Task.sleep(for: .seconds(self?.serverBackoff ?? 12))
             }
         }
     }
@@ -1076,28 +1094,58 @@ final class ChatModel: ObservableObject {
     }
 
     private func refreshServerHelpers() async {
-        guard let ready = await serverReady() else {
+        if let held = serverNode, !held.open { serverNode = nil }
+        // Phone is already on the server: nothing to poll, drop the spare link.
+        if link?.fingerprint == answerOrder.first(where: { $0.isImpetix })?.fingerprint {
+            serverNode?.close(); serverNode = nil
             if !serverHelpers.isEmpty || !serverProjects.isEmpty { serverHelpers = []; serverProjects = [] }
             return
         }
-        let node = NodeClient(link: ready)
-        defer { node.close() }
+        guard let ready = await serverReady() else {
+            if !serverHelpers.isEmpty || !serverProjects.isEmpty { serverHelpers = []; serverProjects = [] }
+            serverBackoff = min(serverBackoff * 2, 60)
+            return
+        }
+        let node: NodeClient
+        if let held = serverNode, held.open, serverNodeFingerprint == ready.fingerprint {
+            node = held
+        } else {
+            serverNode?.close(); serverNode = nil
+            node = NodeClient(link: ready)
+            do { try await node.connect(ready) } catch {
+                node.close()
+                serverBackoff = min(serverBackoff * 2, 60)
+                return
+            }
+            serverNode = node
+            serverNodeFingerprint = ready.fingerprint
+        }
         do {
-            try await node.connect(ready)
             let snap = try await node.call("helpers.cards", [], timeoutSeconds: 6) as? Fields
             let projects = (try? await node.call("data.list", ["project"], timeoutSeconds: 6)) as? [Fields]
             guard link?.fingerprint != ready.fingerprint else { return }
             serverHelpers = snap?["cards"] as? [Fields] ?? []
             if let projects { serverProjects = projects }
-        } catch { }
+            serverBackoff = 12
+        } catch {
+            node.close()
+            if serverNode === node { serverNode = nil }
+            serverBackoff = min(serverBackoff * 2, 60)
+        }
     }
 
     /// One call to the server node while the phone is connected elsewhere (stopping a server helper).
     func serverRequest(_ name: String, _ args: [Any]) async throws -> Any {
         guard let ready = await serverReady() else { throw WireError.disconnected }
-        let node = NodeClient(link: ready)
-        defer { node.close() }
-        try await node.connect(ready)
+        let node: NodeClient
+        if let held = serverNode, held.open, serverNodeFingerprint == ready.fingerprint { node = held }
+        else {
+            serverNode?.close()
+            node = NodeClient(link: ready)
+            try await node.connect(ready)
+            serverNode = node
+            serverNodeFingerprint = ready.fingerprint
+        }
         let result = try await node.call(name, args, timeoutSeconds: 10)
         await refreshServerHelpers()
         return result
@@ -1148,12 +1196,17 @@ final class ChatModel: ObservableObject {
     /// Never while a draft, recording, reply or send is in flight.
     func failBack() {
         guard !fixture, let best = answerOrder.first, best.fingerprint != link?.fingerprint,
-              !hasDraft, !recording, !thinking, !busy, !connecting else { return }
+              !hasDraft, !recording, !thinking, !busy, !connecting, Date() >= failBackNotBefore else { return }
+        // Each try waits longer than the last, so a node that answers health but will not hold a link cannot make
+        // the phone hop between nodes every poll.
+        failBackNotBefore = Date().addingTimeInterval(failBackDelay)
+        failBackDelay = min(failBackDelay * 2, 600)
         Task { @MainActor [weak self] in
             guard let self else { return }
             guard case .reachable(let reachable) = await NodeClient.probeReachable(best.orderedAddresses, fingerprint: best.fingerprint, timeout: 4) else {
                 return
             }
+            guard self.link?.fingerprint != best.fingerprint else { return }
             guard !self.hasDraft, !self.recording, !self.thinking, !self.busy, !self.connecting,
                   self.link?.fingerprint != best.fingerprint else { return }
             let ready = Link(
@@ -1193,7 +1246,14 @@ final class ChatModel: ObservableObject {
             activate(link)
             guard node.open else { throw WireError.disconnected }
             connection.receivedReply(current: client === node)
-            retryStep = 0
+            // Back-off resets only after the link has held 30 s, so a link that drops at once keeps backing off.
+            stableReset?.cancel()
+            stableReset = Task { [weak self, weak node] in
+                try? await Task.sleep(for: .seconds(30))
+                guard !Task.isCancelled, let self, let node, self.client === node, node.open else { return }
+                self.retryStep = 0
+                self.failBackDelay = 30
+            }
             monitor(node)
             startServerPoll()
             error = nil

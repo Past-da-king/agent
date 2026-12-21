@@ -42,6 +42,9 @@ final class NodeClient {
     private let session: URLSession
     private var socket: URLSessionWebSocketTask?
     var open: Bool { socket != nil }
+    /// When the node last sent us anything (a reply, an event or a pong). A link that spoke recently is alive.
+    private(set) var lastFrameAt = Date()
+    func heardWithin(_ seconds: TimeInterval) -> Bool { Date().timeIntervalSince(lastFrameAt) < seconds }
     private var pending: [String: CheckedContinuation<Any, Error>] = [:]
     var onEvent: ((String, [String: Any]) -> Void)?
     var onClose: (() -> Void)?
@@ -308,6 +311,7 @@ final class NodeClient {
                 case .data(let value): bytes = value
                 @unknown default: continue
                 }
+                lastFrameAt = Date()
                 guard let frame = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any] else { continue }
                 if frame["type"] as? String == "event", let name = frame["name"] as? String,
                    let payload = frame["payload"] as? [String: Any] { onEvent?(name, payload) }
@@ -330,7 +334,10 @@ final class NodeClient {
         socket = nil
         for continuation in pending.values { continuation.resume(throwing: WireError.disconnected) }
         pending.removeAll()
-        session.invalidateAndCancel()
+        // Invalidating at once killed the TCP connection before the close frame left: the node logged 1006 for our
+        // own close. Let the close handshake finish, then drop the session.
+        let session = self.session
+        Task { try? await Task.sleep(for: .seconds(2)); session.invalidateAndCancel() }
     }
 }
 
