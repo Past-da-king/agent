@@ -98,10 +98,31 @@ object ModelCatalog {
             ModelInfo("haiku", "Haiku (latest)", true, "", "Fastest and lightest on your limits"),
         )
         SubKind.CODEX -> {
-            val dev = catalogue(context)?.optJSONObject("openai")?.optJSONObject("models")
-            val ids = dev?.keys()?.asSequence()?.filter { it.startsWith("gpt-5") && !notChat.containsMatchIn(it) }?.toList().orEmpty()
-            listOf(ModelInfo("", "Codex default", true, "", "Whatever Codex recommends for your plan")) +
-                ids.map { info(it, dev?.optJSONObject(it)) }.sortedByDescending { it.released }.take(8)
+            // The user's own ChatGPT plan can run more (and newer) models than the public models.dev
+            // catalogue knows about (gpt-6.x, gpt-5.6 luna, ...). Codex CLI keeps the authoritative,
+            // plan-specific list in its own cache, so read that first; fall back to models.dev only
+            // when the cache isn't there yet (fresh install, before Codex has run once).
+            val cache = runCatching {
+                val f = File(context.filesDir, "runtime/home/.codex/models_cache.json")
+                if (!f.exists()) null else JSONObject(f.readText())
+            }.getOrNull()
+            val cached = cache?.optJSONArray("models")?.let { arr ->
+                (0 until arr.length()).mapNotNull { i ->
+                    val m = arr.optJSONObject(i) ?: return@mapNotNull null
+                    val slug = m.optString("slug").ifBlank { m.optString("model") }
+                    if (slug.isBlank()) return@mapNotNull null
+                    if (m.optBoolean("hidden")) return@mapNotNull null
+                    if (notChat.containsMatchIn(slug)) return@mapNotNull null
+                    ModelInfo(slug, m.optString("display_name").ifBlank { slug }, true, "")
+                }
+            }?.distinctBy { it.id }?.sortedBy { it.id }
+            if (!cached.isNullOrEmpty()) cached
+            else {
+                val dev = catalogue(context)?.optJSONObject("openai")?.optJSONObject("models")
+                val ids = dev?.keys()?.asSequence()?.filter { it.startsWith("gpt-5") && !notChat.containsMatchIn(it) }?.toList().orEmpty()
+                listOf(ModelInfo("", "Codex default", true, "", "Whatever Codex recommends for your plan")) +
+                    ids.map { info(it, dev?.optJSONObject(it)) }.sortedByDescending { it.released }.take(8)
+            }
         }
         SubKind.OPENCODE -> emptyList()
         SubKind.ANTIGRAVITY -> listOf(
