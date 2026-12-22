@@ -83,7 +83,7 @@ fun MediaChatRow(item: ChatItem, rs: RemoteSession?) {
     val name = info?.name ?: meta.optString("name").ifBlank { "A file" }
     val caption = meta.optString("caption").ifBlank { if (item.text == name) "" else item.text }
     var state by remember(info?.token) { mutableStateOf<ShownState>(ShownState.Waiting) }
-    var tapped by remember(info?.token) { mutableStateOf(false) }
+    var tapped by rememberMediaTap(item.id, info?.token)
 
     if (info == null) {
         MediaLine(name, "The computer did not say what this file is.")
@@ -122,6 +122,11 @@ fun MediaChatRow(item: ChatItem, rs: RemoteSession?) {
         }
     }
 }
+
+/** Lazy chat rows are disposed off-screen. Save only the consent to load, never the bitmap. */
+@Composable
+internal fun rememberMediaTap(messageId: Long, token: String?): androidx.compose.runtime.MutableState<Boolean> =
+    androidx.compose.runtime.saveable.rememberSaveable(messageId, token) { mutableStateOf(false) }
 
 /** What a row is doing right now. */
 private sealed interface ShownState {

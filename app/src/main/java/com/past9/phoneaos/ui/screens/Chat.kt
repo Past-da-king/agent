@@ -747,7 +747,7 @@ internal fun VoiceBubble(item: ChatItem) {
     }
     val spinning = !hasAudio && (loading || wantPlay)
     val tappable = hasAudio || canGet
-    var showText by remember { mutableStateOf(false) }
+    var showText by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     // A live note sounding now (LiveNoteStream): Pause and Play here too (9 Dec 2026).
     val liveNow = com.past9.phoneaos.voice.LiveNoteStream.now.collectAsStateWithLifecycle().value
     val liveHere = remoteName.isNotBlank() && liveNow?.file == remoteName
@@ -854,7 +854,7 @@ internal fun VoiceMessageBubble(item: ChatItem) {
     var path by remember(take, name) { mutableStateOf<String?>(null) }
     var fetching by remember { mutableStateOf(false) }
     var playError by remember { mutableStateOf<String?>(null) }
-    var showText by remember { mutableStateOf(false) }
+    var showText by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(take, name) {
         path = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -1066,7 +1066,7 @@ fun iconFor(tool: String): ImageVector = when (tool) {
 /** A voice call in the chat: one line ("Voice call · 12 messages · last thing said"), tap for the whole conversation. */
 @Composable
 internal fun CallRow(items: List<ChatItem>, agentName: String, startOpen: Boolean = false) {
-    var open by remember { mutableStateOf(startOpen) }
+    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(startOpen) }
     val live = LiveCallParts.isLive(items)
     val hands = LiveCallParts.handoffs(items)
     val cs = MaterialTheme.colorScheme
@@ -1116,7 +1116,7 @@ internal fun stepLabel(text: String, max: Int = 44): String {
 
 @Composable
 private fun StepsRow(items: List<ChatItem>) {
-    var open by remember { mutableStateOf(false) }
+    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val last = items.last()
     Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { open = !open }.padding(vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
