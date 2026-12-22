@@ -129,6 +129,19 @@ final class AgentUITests: XCTestCase {
     }
 
     @MainActor
+    func testMediaSurvivesScrollingWithoutAnotherFetch() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-fixture", "--preview-media", "--media-scroll"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Enlarge image"].waitForExistence(timeout: 12))
+        let chat = app.scrollViews.firstMatch
+        for _ in 0..<12 { chat.swipeDown() }
+        for _ in 0..<12 { chat.swipeUp() }
+        XCTAssertTrue(app.buttons["Enlarge image"].waitForExistence(timeout: 12))
+        XCTAssertFalse(app.staticTexts["Unexpected second media fetch"].exists)
+    }
+
+    @MainActor
     func testMainTabs() {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-fixture", "--preview-review", "--workspace"]

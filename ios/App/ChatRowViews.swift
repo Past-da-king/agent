@@ -5,14 +5,20 @@ import SwiftUI
 struct ActivityFold: View {
     let rows: [ChatRow]
     let palette: Palette
-    @State private var open = false
+    @EnvironmentObject private var model: ChatModel
+    private var open: Bool { rows.first.map { model.openActivityRows.contains($0.id) } ?? false }
 
     private func tool(_ row: ChatRow) -> String { row.metadata["tool"] as? String ?? "" }
 
     var body: some View {
         if let last = rows.last {
             VStack(alignment: .leading, spacing: 8) {
-                Button { withAnimation(.snappy(duration: 0.2)) { open.toggle() } } label: {
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        guard let id = rows.first?.id else { return }
+                        if open { model.openActivityRows.remove(id) } else { model.openActivityRows.insert(id) }
+                    }
+                } label: {
                     HStack(spacing: 10) {
                         Image(systemName: ChatExtras.stepSymbol(tool(last))).font(.system(size: 13, weight: .medium))
                             .frame(width: 28, height: 28)
@@ -158,7 +164,8 @@ struct CallLogRowView: View {
     let row: ChatRow
     let agentName: String
     let palette: Palette
-    @State private var open = false
+    @EnvironmentObject private var model: ChatModel
+    private var open: Bool { model.openCallRows.contains(row.id) }
 
     private var lines: [(who: String, text: String)] {
         (row.metadata["lines"] as? [[String: Any]] ?? []).compactMap { (line: [String: Any]) -> (who: String, text: String)? in
@@ -171,7 +178,7 @@ struct CallLogRowView: View {
         let lines = self.lines
         let duration = (row.metadata["durationMs"] as? NSNumber)?.doubleValue ?? 0
         let last = lines.last?.text ?? row.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        Button { if !lines.isEmpty { withAnimation(.snappy(duration: 0.2)) { open.toggle() } } } label: {
+        Button { if !lines.isEmpty { withAnimation(.snappy(duration: 0.2)) { if open { model.openCallRows.remove(row.id) } else { model.openCallRows.insert(row.id) } } } } label: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) {
                     Image(systemName: "phone.fill").font(.system(size: 13))
