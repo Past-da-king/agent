@@ -46,7 +46,7 @@ struct VoiceBubble: View {
     @State private var position = 0.0
     @State private var failure: String?
     @State private var attempt = 0
-    @State private var expanded = false
+    private var expanded: Bool { model.openTranscriptRows.contains(row.id) }
     @State private var demonstration = false
 
     /// Only the person's own notes sit on the right; Hina's voice_note rows are always incoming.
@@ -97,7 +97,7 @@ struct VoiceBubble: View {
 
                     if hasTranscript {
                         Button {
-                            withAnimation(.snappy(duration: 0.2)) { expanded.toggle() }
+                            withAnimation(.snappy(duration: 0.2)) { if expanded { model.openTranscriptRows.remove(row.id) } else { model.openTranscriptRows.insert(row.id) } }
                         } label: {
                             Image(systemName: expanded ? "text.bubble.fill" : "text.bubble")
                                 .font(.subheadline.weight(.medium))

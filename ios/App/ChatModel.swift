@@ -10,6 +10,10 @@ import Foundation
 
 @MainActor
 final class ChatModel: ObservableObject {
+    let shownMediaFiles = SessionMediaFiles()
+    @Published var openActivityRows: Set<String> = []
+    @Published var openTranscriptRows: Set<String> = []
+    @Published var openCallRows: Set<String> = []
     @Published private(set) var link: Link?
     @Published private(set) var answerOrder: [Link] = []
     var nodeStatus: String { connection == .online ? "Ready" : connection.rawValue }
@@ -133,10 +137,17 @@ final class ChatModel: ObservableObject {
     @Published var received = Inbox.files
     private var schedule: Task<Void, Never>?
 
+    #if DEBUG
+    private var fixtureMediaFetches = 0
+    #endif
     func request(_ name: String, _ args: [Any]) async throws -> Any {
         #if DEBUG
         if fixture, name == "media.fetch", let ask = args.first as? [String: Any],
            let token = ask["token"] as? String, let data = UIImage(named: "AgentMark")?.pngData() {
+            fixtureMediaFetches += 1
+            if ProcessInfo.processInfo.arguments.contains("--media-scroll"), fixtureMediaFetches > 1 {
+                throw WireError.rejected("Unexpected second media fetch")
+            }
             return ["chat": "main", "token": token, "mime": "image/png", "size": data.count,
                     "offset": 0, "length": data.count, "bytes": ["$b64": data.base64EncodedString()]] as [String: Any]
         }
@@ -809,6 +820,10 @@ final class ChatModel: ObservableObject {
                 ChatRow(id: "media", kind: "media", text: "Agent for iPhone", createdAt: 2,
                         meta: #"{"kind":"image","src":"agent-media://f/\#(token)"}"#)
             ]
+            if args.contains("--media-scroll") {
+                let earlier = (0..<40).map { ChatRow(id: "filler-\($0)", kind: "agent", text: "Earlier message \($0)", createdAt: Int64($0 - 40)) }
+                rows.insert(contentsOf: earlier, at: 0)
+            }
             if let data = UIImage(named: "AgentMark")?.pngData() {
                 let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
                 do {

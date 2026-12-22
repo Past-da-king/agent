@@ -70,6 +70,17 @@ struct InlineMedia: View {
         .quickLookPreview($preview)
         .task(id: "\(source)-\(attempt)-\(model.online)-\(stopped)") {
             guard !stopped, file == nil, player == nil else { return }
+            if let cached = model.shownMediaFiles.file(for: source) {
+                if kind == "image", let bitmap = UIImage(contentsOfFile: cached.path) {
+                    image = bitmap
+                    file = cached
+                    return
+                } else if kind != "image" {
+                    file = cached
+                    player = AVPlayer(url: cached)
+                    return
+                }
+            }
             if let url = URL(string: source), url.scheme == "https", url.host != nil, kind != "image" {
                 player = AVPlayer(url: url)
                 return
@@ -132,6 +143,7 @@ struct InlineMedia: View {
                 player = AVPlayer(url: url)
             }
             file = url
+            model.shownMediaFiles.remember(url, for: source)
         } catch {
             if !Task.isCancelled {
                 let reason = error.localizedDescription
