@@ -59,7 +59,9 @@ final class AgentUITests: XCTestCase {
         app.segmentedControls.buttons["Pairing link"].firstMatch.tap()
 
         app.buttons["Link device"].tap()
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Demo node")).firstMatch.waitForExistence(timeout: 5))
+        let statusButton = app.buttons["switch-node"]
+        XCTAssertTrue(statusButton.waitForExistence(timeout: 5))
+        XCTAssertTrue(statusButton.label.contains("Ready"))
 
         app.buttons["Send message"].tap()
         XCTAssertTrue(app.staticTexts["Check the link"].waitForExistence(timeout: 5))
@@ -185,9 +187,10 @@ final class AgentUITests: XCTestCase {
         for offline in [false, true] {
             app.launchArguments = ["--ui-fixture", "--build5", "--area-home"] + (offline ? ["--offline"] : [])
             app.launch()
-            let status = "impetix · " + (offline ? "Offline" : "Online")
-            XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", status))
-                .firstMatch.waitForExistence(timeout: 12))
+            let status = offline ? "Offline" : "Ready"
+            let badge = app.buttons["node-status"]
+            XCTAssertTrue(badge.waitForExistence(timeout: 12))
+            XCTAssertEqual(badge.label, status)
             app.terminate()
         }
     }
@@ -206,7 +209,20 @@ final class AgentUITests: XCTestCase {
         app.buttons["Paste image"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Remove Image.png"].waitForExistence(timeout: 5))
         app.buttons["Send message"].tap()
-        XCTAssertTrue(app.buttons["attachment-Image.png"].waitForExistence(timeout: 8))
+        let sent = app.buttons["attachment-Image.png"]
+        XCTAssertTrue(sent.waitForExistence(timeout: 8))
+        let loaded = NSPredicate(format: "value == %@", "Image")
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: loaded, object: sent)], timeout: 8), .completed)
+    }
+
+    @MainActor
+    func testPendingAttachmentSurvivesRelaunch() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-fixture", "--build6", "--preview-chat-b6", "--preview-restored-attachment"]
+        app.launch()
+        XCTAssertTrue(app.images["outgoing-attachment-Photo.jpg"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["Look at this photo"].waitForExistence(timeout: 5))
+        screenshot("26-pending-image-relaunch")
     }
 
     @MainActor
@@ -236,6 +252,16 @@ final class AgentUITests: XCTestCase {
         let stop = app.buttons["stop-a"]
         XCTAssertTrue(stop.waitForExistence(timeout: 5))
         stop.tap()
+        let confirm = app.buttons["stop-confirm-yes"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["stop-confirm-title"].exists)
+        app.buttons["stop-confirm-no"].tap()
+        let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: confirm)
+        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
+        XCTAssertEqual(group.label, "Studio launch, 2 running")
+        stop.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
         let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Studio launch, 1 running"), object: group)
         XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
         group.tap()

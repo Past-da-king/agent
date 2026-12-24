@@ -24,6 +24,76 @@ struct ProjectTile: View {
     }
 }
 
+struct StopTarget: Identifiable {
+    let id: String
+    let title: String
+    let info: HelperInfo
+}
+
+/// Slide-up confirmation shown before a running helper is stopped.
+struct StopHelperSheet: View {
+    let title: String
+    let palette: Palette
+    let busy: Bool
+    let onKeep: () -> Void
+    let onStop: () -> Void
+
+    var body: some View {
+        VStack(spacing: 14) {
+            ZStack {
+                Circle().fill(palette.danger.opacity(0.14))
+                Image(systemName: "stop.fill").font(.title3).foregroundStyle(palette.danger)
+            }
+            .frame(width: 54, height: 54)
+            .accessibilityHidden(true)
+            Text("Stop \(title)?")
+                .font(.title3.bold())
+                .foregroundStyle(palette.ink)
+                .multilineTextAlignment(.center)
+                .lineLimit(3)
+                .accessibilityIdentifier("stop-confirm-title")
+            Text("It stops after the step it is on now. Everything it already did stays in the chat.")
+                .font(.subheadline)
+                .foregroundStyle(palette.muted)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button(role: .destructive, action: onStop) {
+                HStack(spacing: 8) {
+                    if busy { ProgressView().controlSize(.small).tint(palette.canvas) }
+                    Text(busy ? "Stopping…" : "Stop helper").font(.body.weight(.semibold))
+                }
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .foregroundStyle(palette.canvas)
+                .background(palette.danger.opacity(busy ? 0.6 : 1), in: Capsule())
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(busy)
+            .accessibilityIdentifier("stop-confirm-yes")
+            Button(action: onKeep) {
+                Text("Keep running")
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .foregroundStyle(palette.ink)
+                    .background(palette.surface, in: Capsule())
+                    .overlay(Capsule().stroke(palette.line.opacity(0.6), lineWidth: 0.8))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("stop-confirm-no")
+        }
+        .padding(22)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("stop-confirm-sheet")
+        .presentationDetents([.medium])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(32)
+        .presentationBackground(palette.surface)
+    }
+}
+
 /// Compact horizontal project bubbles sitting above the chat composer; tapping expands live helpers inline.
 struct RunningTray: View {
     @ObservedObject var model: ChatModel
@@ -32,6 +102,7 @@ struct RunningTray: View {
     @State private var expandedGroupID: String?
     @State private var stoppingID: String?
     @State private var detail: HelperGroup.Member?
+    @State private var stopTarget: StopTarget?
 
     private var groups: [HelperGroup] { model.activeHelperGroups }
 
@@ -78,12 +149,7 @@ struct RunningTray: View {
                                             .accessibilityIdentifier("helper-row-" + member.id)
                                         if member.info.running {
                                             Button(role: .destructive) {
-                                                stoppingID = member.id
-                                                Task {
-                                                    defer { stoppingID = nil }
-                                                    do { try await data.stop(member.info, model) }
-                                                    catch { model.error = error.localizedDescription }
-                                                }
+                                                stopTarget = StopTarget(id: member.id, title: entry.title, info: member.info)
                                             } label: {
                                                 Text("Stop").font(.caption.weight(.semibold))
                                             }
@@ -150,6 +216,10 @@ struct RunningTray: View {
                     .padding(.horizontal, 14)
                 }
                 .frame(height: 40)
+                .sheet(item: $stopTarget) { target in
+                    StopHelperSheet(title: target.title, palette: palette, busy: stoppingID != nil,
+                                    onKeep: { stopTarget = nil }, onStop: { stop(target) })
+                }
             }
             .padding(.top, 6)
             .padding(.bottom, 8)
@@ -162,6 +232,15 @@ struct RunningTray: View {
             }
         }
     }
+
+    private func stop(_ target: StopTarget) {
+        stoppingID = target.id
+        Task {
+            defer { stoppingID = nil; stopTarget = nil }
+            do { try await data.stop(target.info, model) }
+            catch { model.error = error.localizedDescription }
+        }
+    }
 }
 
 struct HelperSection: View {
@@ -170,6 +249,10 @@ struct HelperSection: View {
     @EnvironmentObject private var model: ChatModel
     @EnvironmentObject private var data: WorkspaceData
     @State private var stopping: String?
+    @State private var stopTarget: StopTarget?
+    @Environment(\.colorScheme) private var scheme
+    @AppStorage("accent", store: Look.store) private var accent = "iris"
+    private var palette: Palette { Palette(dark: scheme == .dark, colors: Accent.named(accent)) }
     @AppStorage private var expanded: Bool
 
     init(group: HelperGroup, chat: Binding<Bool>, pin: String) {
@@ -195,6 +278,10 @@ struct HelperSection: View {
                 .accessibilityLabel(group.name + ", " + String(group.running) + " running")
                 .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                 .accessibilityIdentifier("helper-group-" + group.id)
+                .sheet(item: $stopTarget) { target in
+                    StopHelperSheet(title: target.title, palette: palette, busy: stopping != nil,
+                                    onKeep: { stopTarget = nil }, onStop: { stop(target) })
+                }
             ForEach(group.members.filter { expanded || $0.info.waiting }) { member in
                 helper(member).padding(.leading, member.child ? 18 : 0)
             }
@@ -218,17 +305,21 @@ struct HelperSection: View {
                 Spacer()
                 if info.running {
                     Button(role: .destructive) {
-                        stopping = member.id
-                        Task {
-                            defer { stopping = nil }
-                            do { try await data.stop(info, model) }
-                            catch { data.issue = error.localizedDescription }
-                        }
+                        stopTarget = StopTarget(id: member.id, title: entry.title, info: info)
                     } label: { Label("Stop", systemImage: "stop.circle").frame(minHeight: 44) }
                         .buttonStyle(.borderless).accessibilityIdentifier("stop-" + member.id).disabled(!model.online || stopping != nil)
                 }
             }.font(.subheadline.weight(.semibold))
         }.padding(.vertical, 4)
+    }
+
+    private func stop(_ target: StopTarget) {
+        stopping = target.id
+        Task {
+            defer { stopping = nil; stopTarget = nil }
+            do { try await data.stop(target.info, model) }
+            catch { data.issue = error.localizedDescription }
+        }
     }
 }
 
@@ -241,6 +332,7 @@ struct HelperDetailSheet: View {
     let palette: Palette
     @Environment(\.dismiss) private var dismiss
     @State private var stopping = false
+    @State private var confirmStop = false
 
     private var raw: [String: Any] {
         model.liveHelpers.first { $0["id"] as? String == member.id } ?? member.raw
@@ -295,12 +387,7 @@ struct HelperDetailSheet: View {
                         Button("Close") { dismiss() }.buttonStyle(.bordered).controlSize(.large)
                         if info.running {
                             Button(role: .destructive) {
-                                stopping = true
-                                Task {
-                                    defer { stopping = false }
-                                    do { try await data.stop(info, model); dismiss() }
-                                    catch { model.error = error.localizedDescription }
-                                }
+                                confirmStop = true
                             } label: { Label("Stop", systemImage: "stop.circle") }
                                 .buttonStyle(.borderedProminent).controlSize(.large)
                                 .disabled(!model.online || stopping)
@@ -314,5 +401,15 @@ struct HelperDetailSheet: View {
         }
         .background(palette.canvas.ignoresSafeArea())
         .accessibilityIdentifier("helper-detail")
+        .sheet(isPresented: $confirmStop) {
+            StopHelperSheet(title: entry.title, palette: palette, busy: stopping, onKeep: { confirmStop = false }, onStop: {
+                stopping = true
+                Task {
+                    defer { stopping = false }
+                    do { try await data.stop(info, model); confirmStop = false; dismiss() }
+                    catch { model.error = error.localizedDescription }
+                }
+            })
+        }
     }
 }
