@@ -177,7 +177,7 @@ final class HomeWriter {
         // Locked: the Keychain and the protected file cannot be read or written, so leave the last good file alone.
         guard UIApplication.shared.isProtectedDataAvailable else { return }
         let store = AuthenticatorStore.shared
-        if UserDefaults.standard.bool(forKey: AuthenticatorStore.lockKey) {
+        if Look.store.bool(forKey: AuthenticatorStore.lockKey) {
             // He asked for Face ID before codes show: the widget must not show them either.
             CodesStore.clear()
             return
@@ -210,7 +210,7 @@ final class HomeWriter {
 
     func startWalk(placeID: String) -> HomeSnapshot.Place? {
         let snap = HomeStore.read()
-        guard let place = snap.places.first(where: { $0.id == placeID }) ?? snap.places.first else { return nil }
+        guard let place = snap.places.first(where: { $0.id == placeID }) else { return nil }
         HomeStore.update { $0.walking = .init(place: place, started: Date()) }
         WidgetCenter.shared.reloadTimelines(ofKind: SuiteKind.now)
         return place

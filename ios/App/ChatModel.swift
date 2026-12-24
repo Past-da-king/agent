@@ -405,11 +405,6 @@ final class ChatModel: ObservableObject {
             UIApplication.shared.open(maps)
         case "place-here":
             placePrompt = true
-        case "place":
-            if let name = value("name"), let lat = value("lat").flatMap(Double.init), let lon = value("lon").flatMap(Double.init) {
-                HomeStore.savePlace(name: name, lat: lat, lon: lon)
-                WidgetCenter.shared.reloadAllTimelines()
-            }
         case "codes":
             UserDefaults.standard.set(true, forKey: "shortcutShowAuthenticator")
             NotificationCenter.default.post(name: .init("showAuthenticatorIntent"), object: nil)
