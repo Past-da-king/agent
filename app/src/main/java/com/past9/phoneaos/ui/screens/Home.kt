@@ -94,6 +94,7 @@ data class HomeActions(
     val onGoal: (GoalRow) -> Unit = {},
     val onRoutines: () -> Unit = {},
     val onSettings: () -> Unit = {},
+    val onAuthenticator: () -> Unit = {},
     val onBrowser: () -> Unit = {},
     val onNotifications: () -> Unit = {},
     val onPeople: () -> Unit = {},
@@ -227,6 +228,9 @@ fun HomeScreen(
                     }) {
                         Icon(Icons.Rounded.Shield, "Approvals", tint = if (livePendingCards.isNotEmpty()) cs.tertiary else cs.onSurfaceVariant)
                     }
+                }
+                IconButton(onClick = actions.onAuthenticator) {
+                    Icon(Icons.Rounded.Key, stringResource(R.string.auth_title), tint = cs.onSurfaceVariant)
                 }
                 IconButton(onClick = actions.onSettings) {
                     Icon(Icons.Rounded.Settings, stringResource(R.string.home_settings), tint = cs.onSurfaceVariant)
