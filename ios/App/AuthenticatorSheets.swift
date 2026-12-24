@@ -1,6 +1,7 @@
 import AgentProtocol
 import LocalAuthentication
 import SwiftUI
+import WidgetKit
 
 enum AddStep: Hashable { case choose, scan, manual }
 
@@ -744,7 +745,11 @@ struct AuthenticatorSettingsSheet: View {
         Task {
             let ok = await DeviceUnlock.verify("Turn on the Authenticator lock")
             checking = false
-            if ok { requireUnlock = true } else { problem = "That didn't confirm, so the lock is still off." }
+            if ok {
+                requireUnlock = true
+                CodesStore.clear()
+                WidgetCenter.shared.reloadAllTimelines()
+            } else { problem = "That didn't confirm, so the lock is still off." }
         }
     }
 }
