@@ -230,7 +230,7 @@ fun HomeScreen(
                     }
                 }
                 IconButton(onClick = actions.onAuthenticator) {
-                    Icon(Icons.Rounded.Key, "Authenticator", tint = cs.onSurfaceVariant)
+                    Icon(Icons.Rounded.Key, stringResource(R.string.auth_title), tint = cs.onSurfaceVariant)
                 }
                 IconButton(onClick = actions.onSettings) {
                     Icon(Icons.Rounded.Settings, stringResource(R.string.home_settings), tint = cs.onSurfaceVariant)

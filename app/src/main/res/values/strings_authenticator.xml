@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Authenticator (paired Vault TOTP). English only for now: marked not translatable so the translation checker
+     skips them until the language pass adds them (same as strings_watch.xml). -->
+<resources>
+    <string name="auth_title" translatable="false">Authenticator</string>
+    <string name="auth_back" translatable="false">Back</string>
+    <string name="auth_lock" translatable="false">Lock Authenticator</string>
+    <string name="auth_add_account" translatable="false">Add account</string>
+    <string name="auth_offline_title" translatable="false">Not connected</string>
+    <string name="auth_offline_line" translatable="false">Connect to your linked computer to use Authenticator.</string>
+    <string name="auth_locked_title" translatable="false">Authenticator is locked</string>
+    <string name="auth_locked_line" translatable="false">Use your fingerprint to see your codes.</string>
+    <string name="auth_unlock" translatable="false">Unlock Authenticator</string>
+    <string name="auth_waiting" translatable="false">Waiting for biometric confirmation</string>
+    <string name="auth_setup_title" translatable="false">Set up Authenticator</string>
+    <string name="auth_setup_line" translatable="false">Approve setup on another linked device and check that the code matches.</string>
+    <string name="auth_empty_title" translatable="false">Add your first account</string>
+    <string name="auth_empty_line" translatable="false">Microsoft Authenticator cannot export accounts. For each site, open its security settings, set up the authenticator again and scan the QR code here. Scan it in Microsoft Authenticator too if you want both.</string>
+    <string name="auth_search" translatable="false">Search accounts</string>
+    <string name="auth_no_match_title" translatable="false">No matching accounts</string>
+    <string name="auth_no_match_line" translatable="false">Try a different name or website.</string>
+    <string name="auth_unlock_code" translatable="false">Unlock code</string>
+    <string name="auth_refreshing" translatable="false">Refreshing…</string>
+    <string name="auth_seconds_left" translatable="false">%1$d seconds left</string>
+    <string name="auth_copy_code" translatable="false">Copy code</string>
+    <string name="auth_copied" translatable="false">Code copied</string>
+    <string name="auth_account_actions" translatable="false">Account actions</string>
+    <string name="auth_add_line" translatable="false">Scan the setup QR code from the site, or paste its setup link.</string>
+    <string name="auth_scan_qr" translatable="false">Scan QR code</string>
+    <string name="auth_paste_link" translatable="false">Paste link</string>
+    <string name="auth_scan_title" translatable="false">Scan a setup QR code</string>
+    <string name="auth_scan_line" translatable="false">Point the camera at the QR code on the other screen.</string>
+    <string name="auth_torch_on" translatable="false">Turn torch on</string>
+    <string name="auth_torch_off" translatable="false">Turn torch off</string>
+    <string name="auth_paste_title" translatable="false">Paste setup link</string>
+    <string name="auth_link_label" translatable="false">Setup link</string>
+    <string name="auth_rename_title" translatable="false">Rename account</string>
+    <string name="auth_name_label" translatable="false">Account name</string>
+    <string name="auth_save_name" translatable="false">Save name</string>
+    <string name="auth_rename" translatable="false">Rename</string>
+    <string name="auth_remove" translatable="false">Remove</string>
+    <string name="auth_remove_title" translatable="false">Remove account?</string>
+    <string name="auth_remove_line" translatable="false">This removes the Authenticator code for %1$s.</string>
+    <string name="auth_cancel" translatable="false">Cancel</string>
+    <string name="auth_error_unlock" translatable="false">Couldn’t unlock Authenticator. Check the linked device and try again.</string>
+    <string name="auth_error_add" translatable="false">Couldn’t add that account. Check the setup link and try again.</string>
+    <string name="auth_error_copy" translatable="false">Couldn’t copy the code. Unlock and try again.</string>
+    <string name="auth_error_rename" translatable="false">Couldn’t rename the account.</string>
+    <string name="auth_error_remove" translatable="false">Couldn’t remove the account.</string>
+    <string name="auth_error_camera" translatable="false">Allow camera access to scan, or paste the setup link.</string>
+</resources>
