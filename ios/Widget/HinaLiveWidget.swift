@@ -451,8 +451,13 @@ struct HelperRunLiveActivity: Widget {
                         Text(context.state.line.isEmpty ? "Working" : context.state.line).font(.caption).foregroundStyle(tone.muted).lineLimit(1)
                     }
                     Spacer(minLength: 4)
-                    RunClock(started: context.state.started).font(.subheadline.weight(.bold)).monospacedDigit()
-                        .foregroundStyle(tone.accent).multilineTextAlignment(.trailing).frame(width: 60, alignment: .trailing)
+                    if mood == .happy {
+                        Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(tone.mint)
+                            .frame(width: 60, alignment: .trailing)
+                    } else {
+                        RunClock(started: context.state.started).font(.subheadline.weight(.bold)).monospacedDigit()
+                            .foregroundStyle(tone.accent).multilineTextAlignment(.trailing).frame(width: 60, alignment: .trailing)
+                    }
                 }
                 HStack(spacing: 5) {
                     if mood == .happy {
