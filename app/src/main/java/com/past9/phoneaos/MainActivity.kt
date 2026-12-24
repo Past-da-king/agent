@@ -1195,16 +1195,25 @@ class MainActivity : ComponentActivity() {
     private suspend fun testKey(p: Provider, key: String): String? {
         val g = App.graph(this)
         val st = g.settings.state.value
-        val model = if (st.provider == p && st.model.isNotBlank()) st.model else p.defaultModel
+        // Don't pin the check to one hard-coded model (e.g. "gpt-5"): a key may not have access to it
+        // even though it can run other models. Ask the provider what the key can actually use and try
+        // those, so a missing flagship model no longer blocks saving a perfectly good key.
+        val candidates = if (p == Provider.CUSTOM) {
+            listOf(st.model).filter { it.isNotBlank() }
+        } else runCatching {
+            com.past9.phoneaos.agent.ModelCatalog.forKey(this, p, key, if (p == Provider.CUSTOM) st.baseUrl else p.baseUrl, p == Provider.CUSTOM && st.allowHttp).map { it.id }
+        }.getOrDefault(emptyList()).ifEmpty { listOf(p.defaultModel) }
         val provider = com.past9.phoneaos.agent.AgentRuntime.providerFor(p, key, if (p == Provider.CUSTOM) st.baseUrl else p.baseUrl, p == Provider.CUSTOM && st.allowHttp)
         suspend fun ping(m: String) = provider.complete("Reply with OK.", listOf(Msg.user("ping")), emptyList(), m, 16)
-        return try { ping(model); null } catch (e: com.past9.phoneaos.agent.ProviderException) {
-            // A retired model (Google refuses Gemini 2.5 to new keys) shouldn't block setup: switch to the provider's default.
-            if (e.status == 404 && model != p.defaultModel) {
-                try { ping(p.defaultModel); g.settings.setModel(p.defaultModel); return null } catch (_: Exception) {}
-            }
-            when (e.status) { 401, 403 -> getString(R.string.main_key_rejected); 404 -> getString(R.string.main_key_model_unavailable, model); 429 -> getString(R.string.main_key_no_credit); else -> e.message }
-        } catch (e: Exception) { getString(R.string.main_key_check_failed, e.message) }
+        for (m in candidates) {
+            try { ping(m); g.settings.setModel(m); return null } catch (e: com.past9.phoneaos.agent.ProviderException) {
+                // A 401/403 means the key itself is bad, not the model: stop trying.
+                if (e.status == 401 || e.status == 403) return getString(R.string.main_key_rejected)
+                // 429 means rate limit / no credit: report it, don't keep pinging.
+                if (e.status == 429) return getString(R.string.main_key_no_credit)
+            } catch (_: Exception) { /* try the next model */ }
+        }
+        return getString(R.string.main_key_model_unavailable, candidates.firstOrNull().orEmpty())
     }
 
     private suspend fun saveComposio(g: Graph, key: String): String? {
