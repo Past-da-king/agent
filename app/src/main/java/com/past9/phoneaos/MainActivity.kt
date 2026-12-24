@@ -1254,5 +1254,5 @@ class MainActivity : ComponentActivity() {
     private fun open(url: String) { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
 }
 
-/** The adb test hooks that take an address exist in debug builds only: this activity is open to every app. */
+/** The adb test hooks that take an address exist in debug builds only. */
 internal fun debugHook(open: String?, name: String, debug: Boolean = BuildConfig.DEBUG): Boolean = debug && open == name
