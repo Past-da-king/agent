@@ -96,7 +96,7 @@ struct AuthenticatorView: View {
                                 AuthEmptyState(palette: palette, scan: { sheet = .add(.scan) }, manual: { sheet = .add(.manual) })
                             }
                         } else if shown.isEmpty {
-                            ContentUnavailableView.search(text: term).padding(.top, 40)
+                            AuthSearchEmpty(palette: palette, term: term)
                         }
                         ForEach(shown) { entry in card(entry) }
                       }
@@ -137,10 +137,10 @@ struct AuthenticatorView: View {
         .searchable(text: $query, prompt: tab == .codes ? "Search codes" : "Search passwords")
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { sheet = .settings } label: { Image(systemName: "gearshape").foregroundStyle(scheme == .dark ? Color.white : palette.ink) }
+                Button { sheet = .settings } label: { Image(systemName: "gearshape").foregroundStyle(palette.ink) }
                     .accessibilityLabel("Authenticator settings")
                     .accessibilityIdentifier("authenticator-settings")
-                Button { sheet = .add(.choose) } label: { Image(systemName: "plus").foregroundStyle(scheme == .dark ? Color.white : palette.ink) }
+                Button { sheet = .add(.choose) } label: { Image(systemName: "plus").foregroundStyle(palette.ink) }
                     .accessibilityLabel("Add account")
                     .accessibilityIdentifier("authenticator-add")
             }
@@ -675,5 +675,28 @@ private struct AuthEmptyState: View {
         .onAppear {
             withAnimation(quiet ? nil : .spring(duration: 0.8, bounce: 0.45)) { shown = true }
         }
+    }
+}
+
+struct AuthSearchEmpty: View {
+    let palette: Palette
+    let term: String
+    var body: some View {
+        VStack(spacing: 12) {
+            ZStack {
+                Circle().fill(palette.quiet)
+                Image(systemName: "magnifyingglass").font(.title2.weight(.semibold)).foregroundStyle(palette.muted)
+            }
+            .frame(width: 56, height: 56)
+            .accessibilityHidden(true)
+            Text(term.trimmed.isEmpty ? "No accounts yet" : "No matches for “\(term.trimmed)”")
+                .font(.headline).foregroundStyle(palette.ink).multilineTextAlignment(.center)
+            Text(term.trimmed.isEmpty ? "Add an account to see its codes here." : "Try the account name or issuer.")
+                .font(.subheadline).foregroundStyle(palette.muted).multilineTextAlignment(.center)
+        }
+        .padding(.horizontal, 28).padding(.top, 48)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("auth-search-empty")
     }
 }

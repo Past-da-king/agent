@@ -36,9 +36,11 @@ struct AuthenticatorScanner: View {
     @State private var accepted = 0
     @State private var refused = 0
 
+    private var darkTone: Palette { Palette(dark: true, colors: palette.colors) }
+
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            darkTone.canvas.ignoresSafeArea()
             switch camera {
             case .live:
                 CodeScanner(active: look != .success, found: handle, unavailable: { camera = .unsupported })
@@ -48,7 +50,7 @@ struct AuthenticatorScanner: View {
                     .ignoresSafeArea()
                 controls
             case .checking:
-                ProgressView().tint(.white)
+                ProgressView().tint(darkTone.ink)
             case .denied, .unsupported:
                 fallback
             }
@@ -75,8 +77,8 @@ struct AuthenticatorScanner: View {
                         Image(systemName: torch ? "flashlight.on.fill" : "flashlight.off.fill")
                             .font(.title3.weight(.semibold))
                             .frame(width: 56, height: 56)
-                            .foregroundStyle(torch ? Color.black : Color.white)
-                            .background(torch ? AnyShapeStyle(Color.white) : AnyShapeStyle(.ultraThinMaterial), in: Circle())
+                            .foregroundStyle(torch ? darkTone.canvas : darkTone.ink)
+                            .background(torch ? AnyShapeStyle(darkTone.ink) : AnyShapeStyle(.ultraThinMaterial), in: Circle())
                             .contentTransition(.symbolEffect(.replace))
                     }
                     .buttonStyle(.plain)
@@ -86,7 +88,7 @@ struct AuthenticatorScanner: View {
                     Label("Enter key instead", systemImage: "keyboard")
                         .font(.body.weight(.semibold))
                         .frame(maxWidth: .infinity, minHeight: 56)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(darkTone.ink)
                         .background(.ultraThinMaterial, in: Capsule())
                 }
                 .buttonStyle(.plain)
@@ -100,15 +102,15 @@ struct AuthenticatorScanner: View {
     }
 
     @ViewBuilder private var panel: some View {
-        let tint = look == .rejected ? palette.colorForReview : look == .success ? palette.accent : Color.white
+        let tint = look == .rejected ? palette.colorForReview : look == .success ? palette.accent : darkTone.ink
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: look == .rejected ? "exclamationmark.triangle.fill" : look == .success ? "checkmark.circle.fill" : "qrcode")
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(tint)
                 .contentTransition(.symbolEffect(.replace))
             VStack(alignment: .leading, spacing: 3) {
-                Text(headline).font(.headline).foregroundStyle(.white)
-                Text(detail).font(.subheadline).foregroundStyle(.white.opacity(0.78))
+                Text(headline).font(.headline).foregroundStyle(darkTone.ink)
+                Text(detail).font(.subheadline).foregroundStyle(darkTone.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
@@ -152,10 +154,10 @@ struct AuthenticatorScanner: View {
             .frame(width: 112, height: 112)
             .accessibilityHidden(true)
             Text(denied ? "Camera access is off" : "Camera isn't available here")
-                .font(.title2.bold()).foregroundStyle(.white).multilineTextAlignment(.center)
+                .font(.title2.bold()).foregroundStyle(darkTone.ink).multilineTextAlignment(.center)
             Text(denied ? "Allow camera access for Agent in Settings to scan QR codes. You can also type the setup key instead."
                         : "Type the setup key instead. Sites show it next to the QR code, often under \u{201C}Can't scan it?\u{201D}")
-                .font(.body).foregroundStyle(.white.opacity(0.75)).multilineTextAlignment(.center)
+                .font(.body).foregroundStyle(darkTone.muted).multilineTextAlignment(.center)
                 .padding(.horizontal, 12)
             Spacer()
             VStack(spacing: 10) {
@@ -164,7 +166,7 @@ struct AuthenticatorScanner: View {
                     .accessibilityIdentifier("authenticator-scan-manual")
                 if denied, let settings = URL(string: UIApplication.openSettingsURLString) {
                     Button("Open Settings") { openURL(settings) }
-                        .font(.body.weight(.semibold)).foregroundStyle(.white)
+                        .font(.body.weight(.semibold)).foregroundStyle(darkTone.ink)
                         .frame(maxWidth: .infinity, minHeight: 48)
                 }
             }
@@ -237,6 +239,7 @@ private struct Viewfinder: View {
     let palette: Palette
     let shakes: CGFloat
     @Environment(\.accessibilityReduceMotion) private var quiet
+    private var darkTone: Palette { Palette(dark: true, colors: palette.colors) }
     @State private var breathe = false
 
     var body: some View {
@@ -244,10 +247,10 @@ private struct Viewfinder: View {
             let side = min(geo.size.width - 96, 290)
             let radius = side * 0.17
             let success = look == .success
-            let tint = look == .rejected ? palette.colorForReview : success ? palette.accent : Color.white
+            let tint = look == .rejected ? palette.colorForReview : success ? palette.accent : darkTone.ink
             ZStack {
                 Rectangle()
-                    .fill(Color.black.opacity(0.5))
+                    .fill(darkTone.canvas.opacity(0.5))
                     .overlay {
                         RoundedRectangle(cornerRadius: radius, style: .continuous)
                             .frame(width: side, height: side)

@@ -136,7 +136,7 @@ struct PasswordsList: View {
                 case .ready: PasswordsEmpty(palette: palette, offline: false) { Task { await store.refresh(model) } }
                 }
             } else if shown.isEmpty {
-                ContentUnavailableView.search(text: term).padding(.top, 40)
+                AuthSearchEmpty(palette: palette, term: term)
             } else {
                 Text(store.logins.count == 1 ? "1 login · \(DeviceUnlock.name) to show" : "\(store.logins.count) logins · \(DeviceUnlock.name) to show")
                     .font(.footnote.weight(.medium))

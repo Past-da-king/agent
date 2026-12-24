@@ -65,7 +65,7 @@ struct AuthenticatorAddFlow: View {
         .presentationDetents(step == .choose ? [.medium, .large] : [.large], selection: $detent)
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(32)
-        .presentationBackground(step == .scan ? Color.black : palette.canvas)
+        .presentationBackground(palette.canvas)
     }
 
     private func go(_ next: AddStep) {
@@ -570,9 +570,9 @@ struct AuthenticatorManageSheet: View {
                         dismiss()
                     }
                 } label: {
-                    if working != nil { ProgressView().tint(palette.dark ? Color.black : Color.white) } else { Text("Remove account") }
+                    if working != nil { ProgressView().tint(palette.canvas) } else { Text("Remove account") }
                 }
-                .buttonStyle(AuthPillStyle(fill: palette.danger, ink: palette.dark ? Color.black : Color.white))
+                .buttonStyle(AuthPillStyle(fill: palette.danger, ink: palette.canvas))
                 .accessibilityIdentifier("authenticator-remove-confirm")
                 Button("Keep it") { stage = .overview }
                     .buttonStyle(AuthPillStyle(fill: palette.accentSurface, ink: palette.onContainer))
