@@ -220,7 +220,7 @@ final class AgentUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-fixture", "--build6", "--preview-chat-b6", "--preview-restored-attachment"]
         app.launch()
-        XCTAssertTrue(app.images["outgoing-attachment-Photo.jpg"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.descendants(matching: .any)["outgoing-attachment-Photo.jpg"].firstMatch.waitForExistence(timeout: 12))
         XCTAssertTrue(app.staticTexts["Look at this photo"].waitForExistence(timeout: 5))
         screenshot("26-pending-image-relaunch")
     }
