@@ -59,3 +59,7 @@ Install Node/push.mjs on the private node using the authorized RPC host, sqliteB
 
 ## Encrypted push previews (20 Dec 2026)
 The node seals the lock-screen words with AES-256-GCM under a key the phone makes (App Group keychain, sent in `push.register`); the `AgentNotify` extension (`com.past9.agent.ios.notify`) opens `enc` and replaces "New message". Apple only sees the sealed blob. The beta_auto lane archives unsigned, applies ad hoc entitlements and uses Apple cloud signing only at export. Never revoke certificates based on their display name. Check issuance records and ownership first.
+
+## Internal TestFlight candidate (24 Dec 2026)
+
+Source commit `47d493164d72b7e71d285497a6af5e1975e6cb8a`. This documentation entry triggers the existing internal TestFlight workflow.
