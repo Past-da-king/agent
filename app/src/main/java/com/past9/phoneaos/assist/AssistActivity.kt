@@ -1,5 +1,6 @@
 package com.past9.phoneaos.assist
 
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.past9.phoneaos.R
 import android.Manifest
@@ -74,7 +75,8 @@ class AssistActivity : ComponentActivity() {
     /** What is going on right now (questions waiting, agents at work), for the strip and for routing his words. */
     private var ctx by mutableStateOf<AssistContext?>(null)
     private var choice by mutableStateOf<AskChoice?>(null)
-    private var working = false
+    private var working by mutableStateOf(false)
+    private var helpersRunning by mutableIntStateOf(0)
     private var dictation: SystemDictation? = null
     private var askingPermission = false
     private var follow: Job? = null
@@ -125,7 +127,7 @@ class AssistActivity : ComponentActivity() {
         // The same chat the app shows: this phone's own, or the linked computer's.
         follow = lifecycleScope.launch {
             launch { RemoteHub.session.flatMapLatest { (it?.db ?: g.db).chat().all() }.collectLatest { rows = it; refresh() } }
-            launch { RemoteHub.session.flatMapLatest { it?.status ?: g.runtime.status }.collectLatest { working = it.working; refresh() } }
+            launch { RemoteHub.session.flatMapLatest { it?.status ?: g.runtime.status }.collectLatest { working = it.working; helpersRunning = it.helpers; refresh() } }
             // Test builds: words put in by hand, as if spoken.
             // Live voice: the session is the host's; this sheet only shows it.
             launch { LiveHost.view.collect { liveView = it } }
@@ -333,6 +335,7 @@ class AssistActivity : ComponentActivity() {
         val cs = MaterialTheme.colorScheme
         val visible = remember { MutableTransitionState(false).apply { targetState = true } }
         var dragY by remember { mutableFloatStateOf(0f) }
+        var askStop by remember { mutableStateOf(false) }
         val screen by AssistHub.screen.collectAsState()
         // Real-time seeing: what is being watched, whether the screen/camera is shared, and how many times it spoke up.
         val see by SeeLive.view.collectAsState()
@@ -380,7 +383,7 @@ class AssistActivity : ComponentActivity() {
                         else AssistSheetBody(view, agentName, AssistWords.screenLine(screen, AssistPrefs.readScreen(this@AssistActivity), this@AssistActivity), AssistActions(
                             onMic = { g.stopSpeaking(); core.listen(); refresh(); beginListening() },
                             onDoneSpeaking = { dictation?.finish() ?: heard(core.words) },
-                            onStopAgent = { g.runtime.stop() },
+                            onStopAgent = { if (helpersRunning > 0) askStop = true else g.runtime.stop() },
                             onKeyboard = { stopListening(); g.stopSpeaking(); core.type(); refresh() },
                             onSendTyped = { t -> heard(t, byKeyboard = true) },
                             onOpenApp = { openApp() },
@@ -394,6 +397,16 @@ class AssistActivity : ComponentActivity() {
                 }
             }
             if (overlaySheet) OverlayPermissionSheet(agentName, onOpenSettings = { openOverlaySettings() }, onDismiss = { overlaySheet = false })
+            if (askStop && helpersRunning == 0) askStop = false   // the helpers ended while he was being asked
+            if (askStop) com.past9.phoneaos.ui.StopConfirmSheet(
+                eyebrow = stringResource(R.string.stop_guard_chat_eyebrow),
+                title = stringResource(R.string.stop_guard_all_title),
+                line = if (working) pluralStringResource(R.plurals.stop_guard_all_line, helpersRunning, helpersRunning)
+                    else pluralStringResource(R.plurals.stop_guard_helpers_line, helpersRunning, helpersRunning),
+                confirm = stringResource(R.string.stop_guard_stop_all),
+                cancel = stringResource(R.string.stop_guard_keep_going),
+                onConfirm = { if (askStop) { askStop = false; g.runtime.stop() } },
+                onDismiss = { askStop = false })
         }
     }
 

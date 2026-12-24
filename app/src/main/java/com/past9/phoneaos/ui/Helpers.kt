@@ -219,6 +219,7 @@ fun HelperSheet(h: HelperView, onStop: ((Long) -> Unit)?, onDismiss: () -> Unit,
                 onGoToChat: (() -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
     val look = lookOf(h.shownState)
+    var askStop by remember(h.id) { mutableStateOf(false) }
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = com.past9.phoneaos.ui.theme.Radius.xl, topEnd = com.past9.phoneaos.ui.theme.Radius.xl)
     val body: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 40.dp).navigationBarsPadding()) {
@@ -243,7 +244,7 @@ fun HelperSheet(h: HelperView, onStop: ((Long) -> Unit)?, onDismiss: () -> Unit,
             }
             if (h.working && onStop != null) {
                 Spacer(Modifier.height(if (onGoToChat != null) 8.dp else 16.dp))
-                OutlinedButton(onClick = { onStop(h.id); onDismiss() }, modifier = Modifier.fillMaxWidth().height(48.dp), shapes = ButtonDefaults.shapes(),
+                OutlinedButton(onClick = { askStop = true }, modifier = Modifier.fillMaxWidth().height(48.dp), shapes = ButtonDefaults.shapes(),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = cs.error)) {
                     Icon(Icons.Rounded.Stop, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.ui_stop_this_helper))
                 }
@@ -291,6 +292,13 @@ fun HelperSheet(h: HelperView, onStop: ((Long) -> Unit)?, onDismiss: () -> Unit,
     }
     // Screenshot tests can't capture a popup window, so they render the sheet in place.
     com.past9.phoneaos.ui.AgentSheet(onDismiss, shape) { body() }
+    // It finished while he was being asked: nothing left to stop, so the question goes.
+    if (askStop && !h.working) askStop = false
+    if (askStop && onStop != null) StopConfirmSheet(
+        eyebrow = stringResource(R.string.ui_helper_eyebrow), title = stringResource(R.string.stop_guard_helper_title),
+        line = stringResource(R.string.stop_guard_helper_line, h.label), confirm = stringResource(R.string.stop_guard_stop_helper),
+        cancel = stringResource(R.string.stop_guard_keep_working),
+        onConfirm = { if (askStop) { askStop = false; onStop(h.id); onDismiss() } }, onDismiss = { askStop = false })
 }
 
 @Composable
