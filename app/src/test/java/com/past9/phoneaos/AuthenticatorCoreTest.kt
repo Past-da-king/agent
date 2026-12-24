@@ -50,14 +50,14 @@ class AuthenticatorCoreTest {
     }
 
     @Test fun otpauthLink() {
-        val r = OtpUri.parse("otpauth://totp/ACME%20Co:jo%40acme.com?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=ACME%20Co&algorithm=SHA256&digits=8&period=60") as OtpParse.Ok
+        val r = OtpUri.parse("otpauth://totp/ACME%20Co:jo%40acme.com?secret=${Base32.encode(sha1)}&issuer=ACME%20Co&algorithm=SHA256&digits=8&period=60") as OtpParse.Ok
         val a = r.accounts.single()
         assertEquals("ACME Co", a.issuer); assertEquals("jo@acme.com", a.account)
         assertEquals(OtpAlgorithm.SHA256, a.algorithm); assertEquals(8, a.digits); assertEquals(60, a.period)
         // What we send to the Vault reads back the same.
         val back = (OtpUri.parse(a.uri()) as OtpParse.Ok).accounts.single()
         assertEquals(a.copy(id = back.id), back)
-        assertEquals(OtpParse.Bad(OtpProblem.HOTP), OtpUri.parse("otpauth://hotp/x?secret=GEZDGNBVGY3TQOJQ&counter=1"))
+        assertEquals(OtpParse.Bad(OtpProblem.HOTP), OtpUri.parse("otpauth://hotp/x?secret=${Base32.encode(sha1.copyOf(10))}&counter=1"))
         assertEquals(OtpParse.Bad(OtpProblem.NOT_OTP), OtpUri.parse("https://example.com"))
         assertEquals(OtpParse.Bad(OtpProblem.BAD_SECRET), OtpUri.parse("otpauth://totp/x?secret=!!"))
     }

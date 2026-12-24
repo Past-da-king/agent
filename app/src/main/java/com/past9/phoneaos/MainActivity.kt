@@ -153,13 +153,13 @@ class MainActivity : ComponentActivity() {
         com.past9.phoneaos.miniapps.MiniAppRules.idFromLink(i.data?.toString())?.let { com.past9.phoneaos.miniapps.MiniAppsHub.pendingOpen.value = it; return }
         // adb hook for checking how notifications look: am start -n <pkg>/.MainActivity --es open testnotify
         // adb hook for checking sites in the agent's browser: am start -n <pkg>/.MainActivity --es open browser --es url https://...
-        i.getStringExtra("url")?.takeIf { i.getStringExtra("open") == "browser" }?.let { u ->
+        i.getStringExtra("url")?.takeIf { debugHook(i.getStringExtra("open"), "browser") }?.let { u ->
             App.graph(this).scope.launch { runCatching { BrowserService.await(this@MainActivity, "main", App.graph(this@MainActivity).settings.state.value.browserProfiles.first()).goto(u) } }
         }
         // adb hook for checking how a site behaves in the browser (what it does by itself when a site refuses it):
         //   am start -n <pkg>/.MainActivity --es open probe --es url https://...   then read: logcat -s SiteProbe
         // It opens the site twice in its own throwaway browser (the second visit shows what was learned), logs both, and forgets the site again.
-        i.getStringExtra("url")?.takeIf { i.getStringExtra("open") == "probe" }?.let { u ->
+        i.getStringExtra("url")?.takeIf { debugHook(i.getStringExtra("open"), "probe") }?.let { u ->
             val g = App.graph(this)
             g.scope.launch {
                 runCatching {
@@ -703,7 +703,7 @@ class MainActivity : ComponentActivity() {
                             onAttach = { composerTools.pickPhotos(mainBox) }, onPasteImages = mainActs.onPasteImages,
                             onRemoveAttachment = { attachments.remove(it) }, onModel = { openModels() }, onCall = { startCall() }, callReady = settings.let { g.call.unavailableReason(remote != null) == null },onStopSpeaking = if (speakingNow) ({ g.stopSpeaking() }) else null,
                             onAnswer = { id, o -> g.runtime.answer(id, o) },
-                            onReport = { path -> nav.navigate("report?path=" + Uri.encode(path)) },
+                            onReport = { id -> nav.navigate("report/$id") },
                             onOpenChat = { chat, name -> nav.navigate("pchat/" + Uri.encode(chat) + "?name=" + Uri.encode(name)) },
                             onMenu = { nav.popBackStack() }, onBrowser = { nav.navigate("browser") }, onProfile = { nav.navigate("profile") },
                             onMic = { toggleMic(mainBox) },
@@ -718,11 +718,12 @@ class MainActivity : ComponentActivity() {
                         onBack = { if (!nav.popBackStack("chat", inclusive = false)) { nav.popBackStack(); nav.navigate("chat") { launchSingleTop = true } } }, live = liveUi,
                         showBackground = settings.showBackgroundMessages)
                 }
-                composable("report?path={path}") { e ->
+                composable("report/{id}") { e ->
+                    val reportId = e.arguments?.getString("id")?.toLongOrNull() ?: return@composable
                     // A button in a report's cards asks the agent, like in the chat.
                     androidx.compose.runtime.CompositionLocalProvider(com.past9.phoneaos.ui.openui.LocalOpenUiSend provides { msg -> g.runtime.send(msg); nav.navigate("chat") },
                         com.past9.phoneaos.ui.openui.LocalOpenUiAct provides { msg -> g.runtime.sendQuiet(msg); nav.navigate("chat") }) {
-                        ReportScreen(e.arguments?.getString("path").orEmpty(), onBack = { nav.popBackStack() })
+                        ReportScreen(reportId, g.db.chat(), onBack = { nav.popBackStack() })
                     }
                 }
                 composable("tasks") {
@@ -1253,3 +1254,5 @@ class MainActivity : ComponentActivity() {
     private fun open(url: String) { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
 }
 
+/** The adb test hooks that take an address exist in debug builds only. */
+internal fun debugHook(open: String?, name: String, debug: Boolean = BuildConfig.DEBUG): Boolean = debug && open == name

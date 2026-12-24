@@ -309,7 +309,7 @@ open class ScreensTest(private val dark: Boolean) {
     }
     @Test fun report() {
         val f = File.createTempFile("report", ".md").apply { writeText("# Transnet cyber tender readiness\n\n**Short answer:** not yet. Two gaps.\n\n## What they ask for\n\n- ISO 27001 certificate\n- A 24/7 security operations centre\n- B-BBEE level 1 or 2\n\n## What we have\n\n| Need | Us |\n|---|---|\n| ISO 27001 | No |\n| SOC | No |\n| B-BBEE | Level 1 |\n\n## The plan\n\n1. Partner with a SOC provider this month.\n2. Start ISO 27001 gap analysis.\n") }
-        shot("17-report") { ReportScreen(f.path) {} }
+        shot("17-report") { ReportReader(readReport(JSONObject().put("path", f.path), f.parentFile!!), false, {}, {}) }
     }
 
     @Test fun connectionsAppsOpen() {

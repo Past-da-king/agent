@@ -116,8 +116,8 @@ data class ChatActions(
     val callReady: Boolean = true,
     /** Non-null while a reply is being read aloud: tap to stop it. */
     val onStopSpeaking: (() -> Unit)? = null,
-    /** Open a report (its file path) in the full-screen reader. */
-    val onReport: (String) -> Unit = {},
+    /** Open a report by its local chat row ID in the full-screen reader. */
+    val onReport: (Long) -> Unit = {},
     /** Open one of the computer's chats (a project chat an @-mention went to): its id and the project's name. */
     val onOpenChat: (String, String) -> Unit = { _, _ -> },
     /** The message box's Send: its words leave the box only once the send was accepted (ui/Composer.kt). */
@@ -529,8 +529,8 @@ private fun ThreadItem(
                     UserBubble(item)
                 }
                 "agent" -> AgentMessage(item, quotedFor(item, items, byId), onJump, selecting == item.id)
-                "report" -> { val path = JSONObject(item.meta).optString("path")
-                    Column { quotedFor(item, items, byId)?.let { ReplyQuote(it) { onJump(it.id) }; Spacer(Modifier.height(8.dp)) }; ReportCard(item) { actions.onReport(path) } } }
+                "report" -> {
+                    Column { quotedFor(item, items, byId)?.let { ReplyQuote(it) { onJump(it.id) }; Spacer(Modifier.height(8.dp)) }; ReportCard(item) { actions.onReport(item.id) } } }
                 "question" -> when {
                     item.text.startsWith("APPROVAL|") -> ApprovalCard(item, actions.onAnswer, agentName)
                     item.text.startsWith(com.past9.phoneaos.tools.ConnectRequest.PREFIX) -> ConnectCard(item, actions.onAnswer)

@@ -128,7 +128,7 @@ fun LinkScreen(onBack: () -> Unit, onLinked: () -> Unit, offerText: String? = nu
     // ...unless it would replace the link to another computer: then it asks first (a link anyone sent could do that).
     val confirmFirst = remember(offerText) {
         offerText?.let { Pairing.parseQr(it) }?.let { o ->
-            RemoteHub.link.value?.takeIf { it.meshId.isNotBlank() && it.meshId != o.meshId }?.let { LinkStep.Confirm(o, it.nodeName.ifBlank { context.getString(R.string.link_your_computer) }) }
+            RemoteHub.link.value?.takeIf { Pairing.replacesLink(it, o) }?.let { LinkStep.Confirm(o, it.nodeName.ifBlank { context.getString(R.string.link_your_computer) }) }
         }
     }
     var step by remember { mutableStateOf<LinkStep>(confirmFirst ?: if (offerText != null) LinkStep.Busy(context.getString(R.string.link_your_computer)) else LinkStep.Ready) }
