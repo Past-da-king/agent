@@ -150,13 +150,13 @@ class MainActivity : ComponentActivity() {
         com.past9.phoneaos.miniapps.MiniAppRules.idFromLink(i.data?.toString())?.let { com.past9.phoneaos.miniapps.MiniAppsHub.pendingOpen.value = it; return }
         // adb hook for checking how notifications look: am start -n <pkg>/.MainActivity --es open testnotify
         // adb hook for checking sites in the agent's browser: am start -n <pkg>/.MainActivity --es open browser --es url https://...
-        i.getStringExtra("url")?.takeIf { i.getStringExtra("open") == "browser" }?.let { u ->
+        i.getStringExtra("url")?.takeIf { debugHook(i.getStringExtra("open"), "browser") }?.let { u ->
             App.graph(this).scope.launch { runCatching { BrowserService.await(this@MainActivity, "main", App.graph(this@MainActivity).settings.state.value.browserProfiles.first()).goto(u) } }
         }
         // adb hook for checking how a site behaves in the browser (what it does by itself when a site refuses it):
         //   am start -n <pkg>/.MainActivity --es open probe --es url https://...   then read: logcat -s SiteProbe
         // It opens the site twice in its own throwaway browser (the second visit shows what was learned), logs both, and forgets the site again.
-        i.getStringExtra("url")?.takeIf { i.getStringExtra("open") == "probe" }?.let { u ->
+        i.getStringExtra("url")?.takeIf { debugHook(i.getStringExtra("open"), "probe") }?.let { u ->
             val g = App.graph(this)
             g.scope.launch {
                 runCatching {
@@ -1241,3 +1241,5 @@ class MainActivity : ComponentActivity() {
     private fun open(url: String) { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
 }
 
+/** The adb test hooks that take an address exist in debug builds only: this activity is open to every app. */
+internal fun debugHook(open: String?, name: String, debug: Boolean = BuildConfig.DEBUG): Boolean = debug && open == name
