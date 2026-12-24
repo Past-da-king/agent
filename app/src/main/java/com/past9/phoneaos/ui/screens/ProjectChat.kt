@@ -73,6 +73,13 @@ fun ProjectChatScreen(chat: String, name: String, onBack: () -> Unit,
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
     var askNewChat by remember(chat) { mutableStateOf(false) }
+    // Stop with this chat's agents running asks first. Updated state, not the value: the composer's gesture handler can
+    // hold on to an older callback.
+    var askStop by remember { mutableStateOf(false) }
+    LaunchedEffect(chat) { askStop = false }
+    val latestMine by rememberUpdatedState(mine)
+    val agentsRunning = { latestMine?.cards.orEmpty().any { it.working && !it.waiting } }
+    val stopChat: () -> Unit = { session?.let { s -> scope.launch { runCatching { s.call("chat.stop", listOf(chat), 15_000) } } } }
     // Background rows (what the agent's own helpers, routines and projects sent it) fold into one quiet line each run, the
     // same rule as the main chat (remote/Background.kt); switched on in Settings they stay inline, muted.
     val background = remember(rows) { com.past9.phoneaos.remote.Background.hiddenRows(rows) }
@@ -158,7 +165,7 @@ fun ProjectChatScreen(chat: String, name: String, onBack: () -> Unit,
                 val s = session ?: throw java.io.IOException(ctx.getString(R.string.chat_not_linked))
                 s.sendTo(chat, text, pics, files)
                 scope.launch { load(s) }
-            }, stop = { session?.let { s -> scope.launch { runCatching { s.call("chat.stop", listOf(chat), 15_000) } } } },
+            }, stop = { if (agentsRunning()) askStop = true else stopChat() },
                 onFailed = { problem = ctx.getString(R.string.proj_send_failed, it) })
             Column {
             if (live != null && agentsFolded) Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(start = 16.dp, end = 16.dp, top = 6.dp)) {
@@ -197,6 +204,13 @@ fun ProjectChatScreen(chat: String, name: String, onBack: () -> Unit,
             }
         }
     }
+    // The agents or the run ended while he was being asked: the question no longer holds.
+    if (askStop && (!working || !agentsRunning())) askStop = false
+    if (askStop) com.past9.phoneaos.ui.StopConfirmSheet(
+        eyebrow = stringResource(R.string.ui_project_eyebrow), title = stringResource(R.string.stop_guard_project_title),
+        line = stringResource(R.string.stop_guard_project_line, name), confirm = stringResource(R.string.stop_guard_stop_agents),
+        cancel = stringResource(R.string.stop_guard_keep_going),
+        onConfirm = { if (askStop) { askStop = false; stopChat() } }, onDismiss = { askStop = false })
     // A slide-up sheet, never a pop-up: what New chat in this chat does, said before it does it.
     if (askNewChat) com.past9.phoneaos.ui.ConfirmSheet(Icons.Rounded.RestartAlt, name, stringResource(R.string.proj_new_chat_q),
         stringResource(R.string.proj_new_chat_line), stringResource(R.string.proj_new_chat),

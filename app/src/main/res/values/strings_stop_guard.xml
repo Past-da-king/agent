@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Stop guards: a swipe or tap that would stop running work asks first. English only for now: marked not
+     translatable so the translation checker skips them until the language pass adds them (same as strings_watch.xml). -->
+<resources>
+    <string name="stop_guard_helper_title" translatable="false">Stop this helper?</string>
+    <string name="stop_guard_helper_line" translatable="false">“%s” stops now. Its finished work stays in the chat.</string>
+    <string name="stop_guard_helper_leave_line" translatable="false">“%s” stops now and leaves the list. Finished work stays in the chat.</string>
+    <string name="stop_guard_stop_helper" translatable="false">Stop helper</string>
+    <string name="stop_guard_keep_working" translatable="false">Keep working</string>
+    <string name="stop_guard_card_title" translatable="false">Stop “%s”?</string>
+    <string name="stop_guard_card_line" translatable="false">“%s” stops now and leaves the list. Finished work stays in the chat.</string>
+    <string name="stop_guard_stop_agent" translatable="false">Stop agent</string>
+    <string name="stop_guard_chat_eyebrow" translatable="false">CHAT</string>
+    <string name="stop_guard_all_title" translatable="false">Stop everything?</string>
+    <string name="stop_guard_stop_all" translatable="false">Stop everything</string>
+    <string name="stop_guard_keep_going" translatable="false">Keep going</string>
+    <string name="stop_guard_project_title" translatable="false">Stop this chat\'s agents?</string>
+    <string name="stop_guard_project_line" translatable="false">%s\'s running agents stop now.</string>
+    <string name="stop_guard_stop_agents" translatable="false">Stop agents</string>
+    <plurals name="stop_guard_helpers_line" translatable="false">
+        <item quantity="one">%1$d running helper stops now.</item>
+        <item quantity="other">%1$d running helpers stop now.</item>
+    </plurals>
+    <plurals name="stop_guard_all_line" translatable="false">
+        <item quantity="one">The agent\'s reply and %1$d running helper stop now.</item>
+        <item quantity="other">The agent\'s reply and %1$d running helpers stop now.</item>
+    </plurals>
+</resources>
