@@ -1,6 +1,7 @@
 import ActivityKit
 import AgentProtocol
 import Foundation
+import UIKit
 import WidgetKit
 
 /// Writes the Hina Live snapshot for the widget, drives the helper Live Activity, and sends widget ticks to the node.
@@ -150,25 +151,69 @@ final class PulseWriter {
         updateActivity(snap)
     }
 
+    /// Elastic (round 2): the island stretches with the lead job, splits a bud off when a second helper runs in
+    /// parallel, squeezes amber when something needs him and flashes mint when the job lands. Only real state
+    /// changes are pushed. The system owns every spring; nothing ticks.
     private func updateActivity(_ snap: PulseSnapshot) {
         #if !SIDELOAD
         let active = Activity<HelperRunActivity>.activities
+        let leadActivity = active.first { $0.content.state.bud != true }
+        let budActivity = active.first { $0.content.state.bud == true }
+        let enabled = ActivityAuthorizationInfo().areActivitiesEnabled
+            && (UserDefaults.standard.object(forKey: "helperLiveActivity") as? Bool ?? true)
+
         guard let lead = snap.longest ?? snap.waiting.first else {
-            Task { for item in active { await item.end(nil, dismissalPolicy: .after(Date().addingTimeInterval(60))) } }
+            // Landed: keep the last activity a moment longer with a mint aura, then let the system fade it.
+            if let done = snap.lastDone, let doneAt = snap.doneAt, Date().timeIntervalSince(doneAt) < 20 * 60, let current = leadActivity {
+                let state = HelperRunActivity.ContentState(
+                    title: done, line: "Landed", started: doneAt, running: 0, waiting: 0, color: "", mood: PulseSnapshot.Mood.happy.rawValue)
+                let content = ActivityContent(state: state, staleDate: doneAt.addingTimeInterval(20 * 60))
+                Task {
+                    await current.update(content)
+                    for extra in active where extra.id != current.id { await extra.end(nil, dismissalPolicy: .immediate) }
+                }
+            } else {
+                Task { for item in active { await item.end(nil, dismissalPolicy: .after(Date().addingTimeInterval(60))) } }
+            }
             return
         }
-        // Never start an activity without something to say; one activity only, extras are ended.
+        // Never start an activity without something to say.
         guard !lead.title.isEmpty, !lead.line.isEmpty else { return }
-        let state = HelperRunActivity.ContentState(
+        let mood = snap.mood()
+        var state = HelperRunActivity.ContentState(
             title: lead.title, line: lead.line, started: lead.started ?? Date(),
-            running: snap.running.count, waiting: snap.needs ?? 0, color: lead.color)
+            running: snap.running.count, waiting: snap.needs ?? 0, color: lead.color,
+            mood: mood == .sleep ? nil : mood.rawValue)
+        let other = snap.running.first { $0.id != lead.id }
+        if let other {
+            state.otherTitle = other.title
+            state.otherLine = other.line
+            state.otherStarted = other.started
+        }
+        // Reduce Motion: no split; the count stays in the pill (the expanded view still lists both).
+        let bud = UIAccessibility.isReduceMotionEnabled ? nil : other
         let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(30 * 60))
         Task {
-            for extra in active.dropFirst() { await extra.end(nil, dismissalPolicy: .immediate) }
-            if let current = active.first {
+            if let current = leadActivity {
                 await current.update(content)
-            } else if ActivityAuthorizationInfo().areActivitiesEnabled, UserDefaults.standard.object(forKey: "helperLiveActivity") as? Bool ?? true {
+            } else if enabled {
                 _ = try? Activity.request(attributes: HelperRunActivity(), content: content, pushType: nil)
+            }
+            if let bud, !bud.title.isEmpty, !bud.line.isEmpty {
+                let budState = HelperRunActivity.ContentState(
+                    title: bud.title, line: bud.line, started: bud.started ?? Date(), running: 1, waiting: 0,
+                    color: bud.color, mood: PulseSnapshot.Mood.busy.rawValue, bud: true)
+                let budContent = ActivityContent(state: budState, staleDate: Date().addingTimeInterval(30 * 60))
+                if let existing = budActivity {
+                    await existing.update(budContent)
+                } else if enabled {
+                    _ = try? Activity.request(attributes: HelperRunActivity(), content: budContent, pushType: nil)
+                }
+            } else if let budActivity {
+                await budActivity.end(nil, dismissalPolicy: .immediate)
+            }
+            for extra in active where extra.id != leadActivity?.id && extra.id != budActivity?.id {
+                await extra.end(nil, dismissalPolicy: .immediate)
             }
         }
         #endif

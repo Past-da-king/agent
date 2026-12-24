@@ -119,6 +119,15 @@ struct HelperRunActivity: ActivityAttributes {
         var running: Int
         var waiting: Int
         var color: String
+        // Hina in the Dynamic Island, Elastik vocabulary. All optional so an activity stored by an older build still decodes.
+        /// PulseSnapshot.Mood raw value: busy, alert, happy (landed). Nil means read it from running and waiting.
+        var mood: String? = nil
+        /// The second helper running in parallel, drawn as a bud inside the expanded island and as its own activity.
+        var otherTitle: String? = nil
+        var otherLine: String? = nil
+        var otherStarted: Date? = nil
+        /// True when this activity is the bud that split off the lead.
+        var bud: Bool? = nil
     }
 }
 #endif

@@ -55,6 +55,7 @@ private struct Tone {
     var amber: Color { hex(0x8A5100, 0xFFB86B) }
     var amberFill: Color { hex(0xFFE3BF, 0x3A2810) }
     var amberDot: Color { hex(0xF29A2E, 0xFFB86B) }
+    var mint: Color { hex(0x1B7F4D, 0x6EE7A8) }
     func project(_ name: String) -> Color { name.isEmpty ? accent : Accent.named(name).color(dark) }
     private func hex(_ light: Int, _ darkValue: Int) -> Color {
         let v = dark ? darkValue : light
@@ -439,64 +440,160 @@ struct HelperRunLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: HelperRunActivity.self) { context in
             let tone = Tone(dark: true)
-            VStack(alignment: .leading, spacing: 10) {
+            let mood = pulseMood(context.state)
+            let face: PulseSnapshot.Mood = context.state.waiting > 0 || mood == .alert ? .alert : (mood == .happy ? .happy : .busy)
+            return VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 11) {
-                    HinaFace(mood: context.state.waiting > 0 ? .alert : .busy, look: CGSize(width: 1, height: -0.3), body_: tone.accent, eye: tone.onAccent)
+                    HinaFace(mood: face, look: CGSize(width: 1, height: -0.3), body_: tone.accent, eye: tone.onAccent)
                         .frame(width: 36, height: 36)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(context.state.title.isEmpty ? "Hina" : context.state.title).font(.subheadline.weight(.bold)).foregroundStyle(.white).lineLimit(1)
-                        Text(context.state.line.isEmpty ? "Working" : context.state.line).font(.caption).foregroundStyle(.white.opacity(0.72)).lineLimit(1)
+                        Text(context.state.title.isEmpty ? "Hina" : context.state.title).font(.subheadline.weight(.bold)).foregroundStyle(tone.ink).lineLimit(1)
+                        Text(context.state.line.isEmpty ? "Working" : context.state.line).font(.caption).foregroundStyle(tone.muted).lineLimit(1)
                     }
                     Spacer(minLength: 4)
                     RunClock(started: context.state.started).font(.subheadline.weight(.bold)).monospacedDigit()
                         .foregroundStyle(tone.accent).multilineTextAlignment(.trailing).frame(width: 60, alignment: .trailing)
                 }
-                Text(counts(context.state)).font(.caption.weight(.semibold))
-                    .foregroundStyle(context.state.waiting > 0 ? tone.amber : .white.opacity(0.6))
+                HStack(spacing: 5) {
+                    if mood == .happy {
+                        Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(tone.mint)
+                    }
+                    Text(counts(context.state)).font(.caption.weight(.semibold))
+                        .foregroundStyle(context.state.waiting > 0 ? tone.amber : tone.muted)
+                }
+                if let other = budTitle(context.state) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        splitCaption(tone)
+                        miniRow(title: context.state.title.isEmpty ? "Hina" : context.state.title,
+                                color: tone.project(context.state.color), started: context.state.started, tone: tone)
+                        miniRow(title: other, color: tone.accent, started: context.state.otherStarted, tone: tone)
+                    }
+                }
             }
             .padding(16)
             .activityBackgroundTint(Color(red: 0.11, green: 0.1, blue: 0.16).opacity(0.85))
-            .activitySystemActionForegroundColor(tone.accent)
+            .activitySystemActionForegroundColor(auraColor(mood, tone))
             .widgetURL(URL(string: "agent://chat"))
         } dynamicIsland: { context in
             let tone = Tone(dark: true)
-            let mood: PulseSnapshot.Mood = context.state.waiting > 0 ? .alert : .busy
+            let mood = pulseMood(context.state)
+            let aura = auraColor(mood, tone)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     HinaFace(mood: mood, look: CGSize(width: 1, height: -0.3), body_: tone.accent, eye: tone.onAccent)
                         .frame(width: 38, height: 38).padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    RunClock(started: context.state.started).font(.subheadline.weight(.bold)).monospacedDigit()
-                        .foregroundStyle(tone.accent).multilineTextAlignment(.trailing).frame(width: 64, alignment: .trailing)
+                    switch mood {
+                    case .happy:
+                        Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(tone.mint)
+                    case .alert:
+                        Image(systemName: "exclamationmark.circle.fill").font(.title3).foregroundStyle(tone.amberDot)
+                    default:
+                        RunClock(started: context.state.started).font(.subheadline.weight(.bold)).monospacedDigit()
+                            .foregroundStyle(tone.accent).multilineTextAlignment(.trailing).frame(width: 64, alignment: .trailing)
+                    }
                 }
                 DynamicIslandExpandedRegion(.center) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(context.state.title).font(.subheadline.weight(.bold)).lineLimit(1)
-                        Text(context.state.line).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(context.state.line).font(.caption).foregroundStyle(tone.muted).lineLimit(1)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    HStack {
-                        Text(counts(context.state)).font(.caption.weight(.semibold))
-                            .foregroundStyle(context.state.waiting > 0 ? tone.amber : .secondary)
-                        Spacer()
-                        Link(destination: URL(string: "agent://chat")!) {
-                            Text("Open").font(.caption.weight(.bold)).foregroundStyle(tone.onAccent)
-                                .padding(.horizontal, 14).frame(height: 28).background(tone.accent, in: Capsule())
-                        }
-                    }.padding(.top, 4)
+                    if let other = budTitle(context.state) {
+                        HStack(alignment: .bottom, spacing: 10) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                splitCaption(tone)
+                                splitRow(title: context.state.title, line: context.state.line,
+                                         color: tone.project(context.state.color), started: context.state.started, tone: tone)
+                                splitRow(title: other, line: context.state.otherLine ?? "",
+                                         color: tone.accent, started: context.state.otherStarted, tone: tone)
+                            }
+                            openLink(fill: aura, text: mood == .busy || mood == .sleep ? tone.onAccent : Color.black.opacity(0.75))
+                        }.padding(.top, 4)
+                    } else {
+                        HStack {
+                            Text(counts(context.state)).font(.caption.weight(.semibold))
+                                .foregroundStyle(mood == .alert ? tone.amberDot : (mood == .happy ? tone.mint : .secondary))
+                            Spacer()
+                            openLink(fill: tone.accent, text: tone.onAccent)
+                        }.padding(.top, 4)
+                    }
                 }
             } compactLeading: {
                 HinaFace(mood: mood, look: CGSize(width: 1, height: -0.3), body_: tone.accent, eye: tone.onAccent).frame(width: 22, height: 22)
             } compactTrailing: {
-                Text("\(context.state.running + context.state.waiting)").font(.subheadline.weight(.bold)).monospacedDigit()
-                    .foregroundStyle(context.state.waiting > 0 ? tone.amber : tone.accent)
+                switch mood {
+                case .alert:
+                    Text("!").font(.subheadline.weight(.heavy)).foregroundStyle(tone.amberDot)
+                case .happy:
+                    Text("Done").font(.subheadline.weight(.bold)).foregroundStyle(tone.mint)
+                default:
+                    Text("\(max(1, context.state.running + context.state.waiting))").font(.subheadline.weight(.bold))
+                        .monospacedDigit().foregroundStyle(tone.accent).contentTransition(.numericText())
+                }
             } minimal: {
                 HinaFace(mood: mood, look: CGSize(width: 1, height: -0.3), body_: tone.accent, eye: tone.onAccent).frame(width: 22, height: 22)
             }
             .widgetURL(URL(string: "agent://chat"))
-            .keylineTint(tone.accent)
+            .keylineTint(aura)
+        }
+    }
+
+    private func pulseMood(_ state: HelperRunActivity.ContentState) -> PulseSnapshot.Mood {
+        if let raw = state.mood, let parsed = PulseSnapshot.Mood(rawValue: raw) { return parsed }
+        if state.waiting > 0 { return .alert }
+        return state.running == 0 ? .happy : .busy
+    }
+
+    private func auraColor(_ mood: PulseSnapshot.Mood, _ tone: Tone) -> Color {
+        switch mood {
+        case .alert: return tone.amberDot
+        case .happy: return tone.mint
+        case .busy, .sleep: return tone.accent
+        }
+    }
+
+    /// The second helper's title, only on the lead activity and only when there is one.
+    private func budTitle(_ state: HelperRunActivity.ContentState) -> String? {
+        guard state.bud != true, let title = state.otherTitle, !title.isEmpty else { return nil }
+        return title
+    }
+
+    private func splitCaption(_ tone: Tone) -> some View {
+        Text("TWO OF ME ARE OUT").font(.system(size: 10, weight: .bold)).tracking(0.8).foregroundStyle(tone.muted)
+    }
+
+    private func miniRow(title: String, color: Color, started: Date?, tone: Tone) -> some View {
+        HStack(spacing: 7) {
+            Circle().fill(color).frame(width: 7, height: 7)
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(tone.ink).lineLimit(1)
+            Spacer(minLength: 4)
+            if let started {
+                RunClock(started: started).font(.caption2).monospacedDigit().foregroundStyle(tone.muted)
+                    .lineLimit(1).multilineTextAlignment(.trailing).frame(width: 52, alignment: .trailing)
+            }
+        }
+    }
+
+    private func splitRow(title: String, line: String, color: Color, started: Date?, tone: Tone) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(color).frame(width: 8, height: 8)
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(tone.ink).lineLimit(1).layoutPriority(1)
+            Text(line).font(.caption).foregroundStyle(tone.muted).lineLimit(1)
+            Spacer(minLength: 4)
+            if let started {
+                RunClock(started: started).font(.caption2).monospacedDigit().foregroundStyle(tone.muted)
+                    .lineLimit(1).multilineTextAlignment(.trailing).frame(width: 48, alignment: .trailing)
+            }
+        }
+    }
+
+    private func openLink(fill: Color, text: Color) -> some View {
+        Link(destination: URL(string: "agent://chat")!) {
+            Text("Open").font(.caption.weight(.bold)).foregroundStyle(text)
+                .padding(.horizontal, 14).frame(height: 28).background(fill, in: Capsule())
         }
     }
 
@@ -505,7 +602,8 @@ struct HelperRunLiveActivity: Widget {
         var parts: [String] = []
         if others > 0 { parts.append("+\(others) more working") }
         if state.waiting > 0 { parts.append("\(state.waiting) waiting for you") }
-        return parts.isEmpty ? "Hina is on it" : parts.joined(separator: " · ")
+        if !parts.isEmpty { return parts.joined(separator: " · ") }
+        return pulseMood(state) == .happy ? "All done" : "Hina is on it"
     }
 }
 #endif
