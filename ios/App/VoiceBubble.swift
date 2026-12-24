@@ -125,7 +125,9 @@ struct VoiceBubble: View {
                     Spacer(minLength: 4)
                     if hasTranscript {
                         Button {
-                            withAnimation(.snappy(duration: 0.2)) { expanded.toggle() }
+                            withAnimation(.snappy(duration: 0.2)) {
+                                if expanded { model.openTranscriptRows.remove(row.id) } else { model.openTranscriptRows.insert(row.id) }
+                            }
                         } label: {
                             Image(systemName: expanded ? "text.bubble.fill" : "text.bubble")
                                 .font(.subheadline.weight(.medium))
