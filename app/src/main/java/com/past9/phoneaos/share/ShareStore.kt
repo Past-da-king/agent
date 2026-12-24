@@ -56,7 +56,7 @@ object ShareStore {
         cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
     }.getOrNull() ?: uri.lastPathSegment
 
-    /** A file:// path inside this app's own storage is never something another app can rightly hand in. */
+    /** Input check for shares: true for a file:// path inside this app's own storage. */
     internal fun isOwnPrivateFile(dataDir: File, scheme: String?, path: String?): Boolean {
         if (scheme?.lowercase() != "file" || path == null) return false
         return runCatching { File(path).canonicalPath.startsWith(dataDir.canonicalPath + File.separator) }.getOrDefault(true)
