@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">Зв’язок розірвано. Створіть новий код на комп’ютері й повторіть.</string>
     <string name="link_shows_else">Показує інше: розірвати зв’язок</string>
     <string name="link_confirm_title">Зв’язати цей телефон із %1$s?</string>
+    <string name="link_confirm_external">Продовжуйте, лише якщо ви самі створили цей код на своєму комп’ютері.</string>
     <string name="link_confirm_body">Зараз використовується %1$s. Зв’язок із %2$s замінить його. Продовжуйте, лише якщо ви самі створили цей код на своєму комп’ютері.</string>
     <string name="link_link_to">Зв’язати з %1$s</string>
     <string name="link_keep">Залишити %1$s</string>

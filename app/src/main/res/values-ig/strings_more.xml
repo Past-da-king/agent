@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">Ewepụla njikọ. Mee koodu ọhụrụ na kọmputa gị ma nwaa ọzọ.</string>
     <string name="link_shows_else">Ọ na-egosi ihe ọzọ: wepụ njikọ</string>
     <string name="link_confirm_title">Jikọọ ekwentị a na %1$s?</string>
+    <string name="link_confirm_external">Gaa n\'ihu naanị ma ọ bụrụ na ị mere koodu a na kọmputa nke gị.</string>
     <string name="link_confirm_body">Ọ na-eji %1$s ugbu a. Ijikọ na %2$s na-anọchi njikọ ahụ. Gaa n\'ihu naanị ma ọ bụrụ na ị mere koodu a na kọmputa nke gị.</string>
     <string name="link_link_to">Jikọọ na %1$s</string>
     <string name="link_keep">Debe %1$s</string>

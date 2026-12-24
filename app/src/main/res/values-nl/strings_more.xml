@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">Ontkoppeld. Maak een nieuwe code op je computer en probeer het opnieuw.</string>
     <string name="link_shows_else">Er staat iets anders: ontkoppelen</string>
     <string name="link_confirm_title">Deze telefoon koppelen aan %1$s?</string>
+    <string name="link_confirm_external">Ga alleen door als je deze code op je eigen computer hebt gemaakt.</string>
     <string name="link_confirm_body">Hij gebruikt nu %1$s. Koppelen aan %2$s vervangt die koppeling. Ga alleen door als je deze code op je eigen computer hebt gemaakt.</string>
     <string name="link_link_to">Koppelen aan %1$s</string>
     <string name="link_keep">%1$s behouden</string>

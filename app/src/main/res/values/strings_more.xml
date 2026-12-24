@@ -87,7 +87,7 @@
     <string name="link_unlinked_retry">Unlinked. Make a new code on your computer and try again.</string>
     <string name="link_shows_else">It shows something else: unlink</string>
     <string name="link_confirm_title">Link this phone to %1$s?</string>
-    <string name="link_confirm_external">Continue only if you created this pairing code on a computer you trust.</string>
+    <string name="link_confirm_external">Go ahead only if you made this code on your own computer.</string>
     <string name="link_confirm_body">It uses %1$s now. Linking to %2$s replaces that link. Go ahead only if you made this code on your own computer.</string>
     <string name="link_link_to">Link to %1$s</string>
     <string name="link_keep">Keep %1$s</string>

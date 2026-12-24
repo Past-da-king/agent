@@ -86,6 +86,7 @@
     <string name="link_unlinked_retry">Linkitys purettu. Luo uusi koodi tietokoneellasi ja yritä uudelleen.</string>
     <string name="link_shows_else">Se näyttää jotain muuta: pura linkitys</string>
     <string name="link_confirm_title">Linkitetäänkö tämä puhelin laitteeseen %1$s?</string>
+    <string name="link_confirm_external">Jatka vain, jos loit tämän koodin omalla tietokoneellasi.</string>
     <string name="link_confirm_body">Se käyttää nyt laitetta %1$s. Linkittäminen laitteeseen %2$s korvaa sen linkin. Jatka vain, jos loit tämän koodin omalla tietokoneellasi.</string>
     <string name="link_link_to">Linkitä: %1$s</string>
     <string name="link_keep">Säilytä %1$s</string>

@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">Kunqanyulwe. Yenza ikhowudi entsha kwikhompyutha yakho uze uzame kwakhona.</string>
     <string name="link_shows_else">Ibonisa enye into: nqamula</string>
     <string name="link_confirm_title">Dibanisa le fowuni ne-%1$s?</string>
+    <string name="link_confirm_external">Qhubeka kuphela ukuba ukwenze le khowudi kwikhompyutha yakho.</string>
     <string name="link_confirm_body">Isebenzisa i-%1$s ngoku. Ukudibanisa ku-%2$s kutshintsha olo dibaniso. Qhubeka kuphela ukuba ukwenze le khowudi kwikhompyutha yakho.</string>
     <string name="link_link_to">Dibanisa ne-%1$s</string>
     <string name="link_keep">Gcina i-%1$s</string>

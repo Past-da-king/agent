@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">Đã hủy liên kết. Hãy tạo mã mới trên máy tính rồi thử lại.</string>
     <string name="link_shows_else">Nó hiện mã khác: hủy liên kết</string>
     <string name="link_confirm_title">Liên kết điện thoại này với %1$s?</string>
+    <string name="link_confirm_external">Chỉ tiếp tục nếu bạn tạo mã này trên máy tính của chính mình.</string>
     <string name="link_confirm_body">Hiện đang dùng %1$s. Liên kết với %2$s sẽ thay thế liên kết đó. Chỉ tiếp tục nếu bạn tạo mã này trên máy tính của chính mình.</string>
     <string name="link_link_to">Liên kết với %1$s</string>
     <string name="link_keep">Giữ %1$s</string>

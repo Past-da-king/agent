@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">Ho khaotsoe. Etsa khoutu e ncha k\'homphieutheng ea hao \'me u leke hape.</string>
     <string name="link_shows_else">E bontša ntho e \'ngoe: khaola</string>
     <string name="link_confirm_title">Hokela mohala ona le %1$s?</string>
+    <string name="link_confirm_external">Tsoela pele feela haeba u entse khoutu ena k\'homphieutheng ea hao.</string>
     <string name="link_confirm_body">E sebelisa %1$s hajoale. Ho hokela ho %2$s ho nkela kamano eo sebaka. Tsoela pele feela haeba u entse khoutu ena k\'homphieutheng ea hao.</string>
     <string name="link_link_to">Hokela le %1$s</string>
     <string name="link_keep">Boloka %1$s</string>

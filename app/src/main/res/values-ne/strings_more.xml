@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">लिंक हटाइयो। आफ्नो कम्प्युटरमा नयाँ कोड बनाएर फेरि प्रयास गर्नुहोस्।</string>
     <string name="link_shows_else">अर्कै देखाउँछ: लिंक हटाउनुहोस्</string>
     <string name="link_confirm_title">यो फोनलाई %1$s सँग लिंक गर्ने?</string>
+    <string name="link_confirm_external">यो कोड आफ्नै कम्प्युटरमा तपाईंले नै बनाउनुभएको हो भने मात्र अघि बढ्नुहोस्।</string>
     <string name="link_confirm_body">यसले अहिले %1$s प्रयोग गर्छ। %2$s सँग लिंक गर्दा त्यो लिंक बदलिन्छ। यो कोड आफ्नै कम्प्युटरमा तपाईंले नै बनाउनुभएको हो भने मात्र अघि बढ्नुहोस्।</string>
     <string name="link_link_to">%1$s सँग लिंक गर्नुहोस्</string>
     <string name="link_keep">%1$s राख्नुहोस्</string>

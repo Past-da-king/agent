@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">연결이 해제되었습니다. 컴퓨터에서 새 코드를 만들어 다시 시도하세요.</string>
     <string name="link_shows_else">다른 것이 표시됨: 연결 해제</string>
     <string name="link_confirm_title">이 휴대폰을 %1$s에 연결할까요?</string>
+    <string name="link_confirm_external">내 컴퓨터에서 이 코드를 만든 경우에만 진행하세요.</string>
     <string name="link_confirm_body">지금은 %1$s을(를) 사용 중입니다. %2$s에 연결하면 그 연결이 바뀝니다. 내 컴퓨터에서 이 코드를 만든 경우에만 진행하세요.</string>
     <string name="link_link_to">%1$s에 연결</string>
     <string name="link_keep">%1$s 유지</string>

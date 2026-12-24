@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">リンクを解除しました。パソコンで新しいコードを作ってやり直してください。</string>
     <string name="link_shows_else">別のものが表示されている：リンク解除</string>
     <string name="link_confirm_title">このスマホを %1$s にリンクしますか？</string>
+    <string name="link_confirm_external">自分のパソコンでこのコードを作った場合のみ進めてください。</string>
     <string name="link_confirm_body">現在は %1$s を使用中です。%2$s にリンクすると、そのリンクが置き換わります。自分のパソコンでこのコードを作った場合のみ進めてください。</string>
     <string name="link_link_to">%1$s にリンク</string>
     <string name="link_keep">%1$s のままにする</string>

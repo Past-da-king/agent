@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">Desvinculado. Gere um novo código no seu computador e tente de novo.</string>
     <string name="link_shows_else">Mostra outra coisa: desvincular</string>
     <string name="link_confirm_title">Vincular este celular a %1$s?</string>
+    <string name="link_confirm_external">Continue só se você gerou este código no seu próprio computador.</string>
     <string name="link_confirm_body">Ele usa %1$s agora. Vincular a %2$s substitui esse vínculo. Continue só se você gerou este código no seu próprio computador.</string>
     <string name="link_link_to">Vincular a %1$s</string>
     <string name="link_keep">Manter %1$s</string>

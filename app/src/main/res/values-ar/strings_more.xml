@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">أُلغي الربط. أنشئ رمزًا جديدًا على حاسوبك وحاول مرة أخرى.</string>
     <string name="link_shows_else">يعرض شيئًا آخر: إلغاء الربط</string>
     <string name="link_confirm_title">ربط هذا الهاتف بـ %1$s؟</string>
+    <string name="link_confirm_external">تابع فقط إذا أنشأت هذا الرمز على حاسوبك أنت.</string>
     <string name="link_confirm_body">يستخدم الآن %1$s. الربط بـ %2$s يستبدل ذلك الربط. تابع فقط إذا أنشأت هذا الرمز على حاسوبك أنت.</string>
     <string name="link_link_to">الربط بـ %1$s</string>
     <string name="link_keep">إبقاء %1$s</string>

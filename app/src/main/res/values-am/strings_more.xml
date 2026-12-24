@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">ግንኙነቱ ተቋርጧል። በኮምፒውተርዎ ላይ አዲስ ኮድ ይፍጠሩና እንደገና ይሞክሩ።</string>
     <string name="link_shows_else">ሌላ ነገር ያሳያል፦ አቋርጥ</string>
     <string name="link_confirm_title">ይህን ስልክ ከ%1$s ጋር ያገናኙ?</string>
+    <string name="link_confirm_external">ይህን ኮድ በራስዎ ኮምፒውተር ላይ የፈጠሩት ከሆነ ብቻ ይቀጥሉ።</string>
     <string name="link_confirm_body">አሁን %1$sን ይጠቀማል። ከ%2$s ጋር ማገናኘት ያንን ግንኙነት ይተካዋል። ይህን ኮድ በራስዎ ኮምፒውተር ላይ የፈጠሩት ከሆነ ብቻ ይቀጥሉ።</string>
     <string name="link_link_to">ከ%1$s ጋር አገናኝ</string>
     <string name="link_keep">%1$sን አቆይ</string>

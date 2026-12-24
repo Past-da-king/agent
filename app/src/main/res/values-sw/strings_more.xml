@@ -86,6 +86,7 @@
     <string name="link_unlinked_retry">Imetenganishwa. Tengeneza msimbo mpya kwenye kompyuta yako na ujaribu tena.</string>
     <string name="link_shows_else">Inaonyesha kitu kingine: tenganisha</string>
     <string name="link_confirm_title">Unganisha simu hii na %1$s?</string>
+    <string name="link_confirm_external">Endelea tu ikiwa ulitengeneza msimbo huu kwenye kompyuta yako mwenyewe.</string>
     <string name="link_confirm_body">Inatumia %1$s sasa. Kuunganisha na %2$s hubadilisha muunganisho huo. Endelea tu ikiwa ulitengeneza msimbo huu kwenye kompyuta yako mwenyewe.</string>
     <string name="link_link_to">Unganisha na %1$s</string>
     <string name="link_keep">Weka %1$s</string>

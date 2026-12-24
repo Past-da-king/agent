@@ -86,6 +86,7 @@
     <string name="link_unlinked_retry">An katse haɗin. Yi sabuwar lamba a kwamfutarka ka sake gwadawa.</string>
     <string name="link_shows_else">Yana nuna wani abu daban: katse haɗi</string>
     <string name="link_confirm_title">Haɗa wannan wayar da %1$s?</string>
+    <string name="link_confirm_external">Ci gaba kawai idan ka yi wannan lambar a kwamfutarka ta kanka.</string>
     <string name="link_confirm_body">Yana amfani da %1$s yanzu. Haɗawa da %2$s yana maye gurbin wannan haɗin. Ci gaba kawai idan ka yi wannan lambar a kwamfutarka ta kanka.</string>
     <string name="link_link_to">Haɗa da %1$s</string>
     <string name="link_keep">Riƙe %1$s</string>

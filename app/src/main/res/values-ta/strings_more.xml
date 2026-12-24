@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">இணைப்பு நீக்கப்பட்டது. உங்கள் கணினியில் புதிய குறியீட்டை உருவாக்கி மீண்டும் முயற்சிக்கவும்.</string>
     <string name="link_shows_else">வேறு ஏதாவது காட்டுகிறது: இணைப்பை நீக்கு</string>
     <string name="link_confirm_title">இந்த ஃபோனை %1$s உடன் இணைக்கவா?</string>
+    <string name="link_confirm_external">இந்தக் குறியீட்டை உங்கள் சொந்தக் கணினியில் உருவாக்கியிருந்தால் மட்டும் தொடரவும்.</string>
     <string name="link_confirm_body">இது இப்போது %1$s ஐப் பயன்படுத்துகிறது. %2$s உடன் இணைப்பது அந்த இணைப்பை மாற்றிவிடும். இந்தக் குறியீட்டை உங்கள் சொந்தக் கணினியில் உருவாக்கியிருந்தால் மட்டும் தொடரவும்.</string>
     <string name="link_link_to">%1$s உடன் இணை</string>
     <string name="link_keep">%1$s வைத்திரு</string>

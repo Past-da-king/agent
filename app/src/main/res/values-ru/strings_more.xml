@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">Связь разорвана. Создайте новый код на компьютере и повторите.</string>
     <string name="link_shows_else">Показывает другое: разорвать связь</string>
     <string name="link_confirm_title">Связать этот телефон с %1$s?</string>
+    <string name="link_confirm_external">Продолжайте, только если вы сами создали этот код на своём компьютере.</string>
     <string name="link_confirm_body">Сейчас используется %1$s. Связь с %2$s заменит её. Продолжайте, только если вы сами создали этот код на своём компьютере.</string>
     <string name="link_link_to">Связать с %1$s</string>
     <string name="link_keep">Оставить %1$s</string>

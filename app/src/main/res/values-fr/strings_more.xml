@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">Dissocié. Créez un nouveau code sur votre ordinateur et réessayez.</string>
     <string name="link_shows_else">Il affiche autre chose : dissocier</string>
     <string name="link_confirm_title">Lier ce téléphone à %1$s ?</string>
+    <string name="link_confirm_external">Ne continuez que si vous avez créé ce code sur votre propre ordinateur.</string>
     <string name="link_confirm_body">Il utilise %1$s actuellement. Le lier à %2$s remplace cette liaison. Ne continuez que si vous avez créé ce code sur votre propre ordinateur.</string>
     <string name="link_link_to">Lier à %1$s</string>
     <string name="link_keep">Garder %1$s</string>

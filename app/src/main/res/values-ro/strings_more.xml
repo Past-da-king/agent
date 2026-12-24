@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">Deconectat. Creează un cod nou pe computer și încearcă din nou.</string>
     <string name="link_shows_else">Arată altceva: deconectează</string>
     <string name="link_confirm_title">Conectezi acest telefon la %1$s?</string>
+    <string name="link_confirm_external">Continuă doar dacă ai creat acest cod pe propriul tău computer.</string>
     <string name="link_confirm_body">Folosește acum %1$s. Conectarea la %2$s înlocuiește acea legătură. Continuă doar dacă ai creat acest cod pe propriul tău computer.</string>
     <string name="link_link_to">Conectează la %1$s</string>
     <string name="link_keep">Păstrează %1$s</string>

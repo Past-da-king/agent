@@ -86,6 +86,7 @@
     <string name="link_unlinked_retry">Ontkoppel. Maak \'n nuwe kode op jou rekenaar en probeer weer.</string>
     <string name="link_shows_else">Dit wys iets anders: ontkoppel</string>
     <string name="link_confirm_title">Koppel hierdie foon aan %1$s?</string>
+    <string name="link_confirm_external">Gaan net voort as jy hierdie kode op jou eie rekenaar gemaak het.</string>
     <string name="link_confirm_body">Dit gebruik nou %1$s. Om aan %2$s te koppel vervang daardie koppeling. Gaan net voort as jy hierdie kode op jou eie rekenaar gemaak het.</string>
     <string name="link_link_to">Koppel aan %1$s</string>
     <string name="link_keep">Behou %1$s</string>

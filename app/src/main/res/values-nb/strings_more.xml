@@ -86,6 +86,7 @@
     <string name="link_unlinked_retry">Koblet fra. Lag en ny kode på datamaskinen din og prøv igjen.</string>
     <string name="link_shows_else">Den viser noe annet: koble fra</string>
     <string name="link_confirm_title">Koble denne telefonen til %1$s?</string>
+    <string name="link_confirm_external">Fortsett bare hvis du laget denne koden på din egen datamaskin.</string>
     <string name="link_confirm_body">Den bruker %1$s nå. Å koble til %2$s erstatter den koblingen. Fortsett bare hvis du laget denne koden på din egen datamaskin.</string>
     <string name="link_link_to">Koble til %1$s</string>
     <string name="link_keep">Behold %1$s</string>

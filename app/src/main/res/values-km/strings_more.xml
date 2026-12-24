@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">បានផ្ដាច់។ បង្កើតកូដថ្មីនៅលើកុំព្យូទ័ររបស់អ្នក ហើយសាកម្តងទៀត។</string>
     <string name="link_shows_else">វាបង្ហាញអ្វីផ្សេង៖ ផ្ដាច់</string>
     <string name="link_confirm_title">ភ្ជាប់ទូរសព្ទនេះទៅ %1$s ឬ?</string>
+    <string name="link_confirm_external">បន្តតែនៅពេលអ្នកបានបង្កើតកូដនេះនៅលើកុំព្យូទ័ររបស់អ្នកផ្ទាល់។</string>
     <string name="link_confirm_body">ឥឡូវនេះវាប្រើ %1$s។ ការភ្ជាប់ទៅ %2$s ជំនួសតំណនោះ។ បន្តតែនៅពេលអ្នកបានបង្កើតកូដនេះនៅលើកុំព្យូទ័ររបស់អ្នកផ្ទាល់។</string>
     <string name="link_link_to">ភ្ជាប់ទៅ %1$s</string>
     <string name="link_keep">រក្សា %1$s</string>

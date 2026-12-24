@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">Dinyahpaut. Buat kod baharu pada komputer anda dan cuba lagi.</string>
     <string name="link_shows_else">Memaparkan yang lain: nyahpaut</string>
     <string name="link_confirm_title">Pautkan telefon ini ke %1$s?</string>
+    <string name="link_confirm_external">Teruskan hanya jika anda yang membuat kod ini pada komputer anda sendiri.</string>
     <string name="link_confirm_body">Ia menggunakan %1$s sekarang. Memautkan ke %2$s akan menggantikan pautan itu. Teruskan hanya jika anda yang membuat kod ini pada komputer anda sendiri.</string>
     <string name="link_link_to">Pautkan ke %1$s</string>
     <string name="link_keep">Kekalkan %1$s</string>

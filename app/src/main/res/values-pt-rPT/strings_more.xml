@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">Dissociado. Gere um novo código no seu computador e tente novamente.</string>
     <string name="link_shows_else">Mostra outra coisa: dissociar</string>
     <string name="link_confirm_title">Associar este telemóvel a %1$s?</string>
+    <string name="link_confirm_external">Continue apenas se gerou este código no seu próprio computador.</string>
     <string name="link_confirm_body">Está a usar %1$s neste momento. Associar a %2$s substitui essa associação. Continue apenas se gerou este código no seu próprio computador.</string>
     <string name="link_link_to">Associar a %1$s</string>
     <string name="link_keep">Manter %1$s</string>

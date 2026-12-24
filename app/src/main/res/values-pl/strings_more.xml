@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">Rozłączono. Utwórz nowy kod na komputerze i spróbuj ponownie.</string>
     <string name="link_shows_else">Pokazuje coś innego: rozłącz</string>
     <string name="link_confirm_title">Połączyć ten telefon z %1$s?</string>
+    <string name="link_confirm_external">Kontynuuj tylko wtedy, gdy ten kod utworzyłeś na własnym komputerze.</string>
     <string name="link_confirm_body">Teraz używa %1$s. Połączenie z %2$s zastąpi to połączenie. Kontynuuj tylko wtedy, gdy ten kod utworzyłeś na własnym komputerze.</string>
     <string name="link_link_to">Połącz z %1$s</string>
     <string name="link_keep">Zachowaj %1$s</string>

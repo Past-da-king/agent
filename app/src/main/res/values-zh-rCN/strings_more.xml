@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">已取消关联。请在你的电脑上生成新代码后重试。</string>
     <string name="link_shows_else">显示的是别的代码：取消关联</string>
     <string name="link_confirm_title">将这部手机关联到 %1$s？</string>
+    <string name="link_confirm_external">只有当这个代码是你在自己的电脑上生成的，才继续。</string>
     <string name="link_confirm_body">它现在使用 %1$s。关联到 %2$s 会替换该关联。只有当这个代码是你在自己的电脑上生成的，才继续。</string>
     <string name="link_link_to">关联到 %1$s</string>
     <string name="link_keep">保留 %1$s</string>

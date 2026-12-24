@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">הקישור בוטל. צור קוד חדש במחשב שלך ונסה שוב.</string>
     <string name="link_shows_else">הוא מציג משהו אחר: נתק</string>
     <string name="link_confirm_title">לחבר את הטלפון הזה ל-%1$s?</string>
+    <string name="link_confirm_external">המשך רק אם יצרת את הקוד במחשב שלך.</string>
     <string name="link_confirm_body">הוא משתמש עכשיו ב-%1$s. חיבור ל-%2$s מחליף את הקישור הזה. המשך רק אם יצרת את הקוד במחשב שלך.</string>
     <string name="link_link_to">חבר ל-%1$s</string>
     <string name="link_keep">השאר את %1$s</string>

@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">Desvinculat. Crea un codi nou al teu ordinador i torna-ho a provar.</string>
     <string name="link_shows_else">Mostra una altra cosa: desvincula</string>
     <string name="link_confirm_title">Vincular aquest telèfon amb %1$s?</string>
+    <string name="link_confirm_external">Continua només si has creat aquest codi al teu propi ordinador.</string>
     <string name="link_confirm_body">Ara fa servir %1$s. Vincular-lo amb %2$s substitueix aquest enllaç. Continua només si has creat aquest codi al teu propi ordinador.</string>
     <string name="link_link_to">Vincula amb %1$s</string>
     <string name="link_keep">Mantén %1$s</string>

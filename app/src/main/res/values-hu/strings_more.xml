@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">Leválasztva. Készíts új kódot a számítógépen, és próbáld újra.</string>
     <string name="link_shows_else">Mást mutat: leválasztás</string>
     <string name="link_confirm_title">Társítod a telefont ezzel: %1$s?</string>
+    <string name="link_confirm_external">Csak akkor folytasd, ha a kódot a saját számítógépeden készítetted.</string>
     <string name="link_confirm_body">Most ezt használja: %1$s. A(z) %2$s társítása lecseréli azt. Csak akkor folytasd, ha a kódot a saját számítógépeden készítetted.</string>
     <string name="link_link_to">Társítás: %1$s</string>
     <string name="link_keep">%1$s megtartása</string>

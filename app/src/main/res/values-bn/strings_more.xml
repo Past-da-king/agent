@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">লিংক বাতিল হয়েছে। আপনার কম্পিউটারে নতুন কোড তৈরি করে আবার চেষ্টা করুন।</string>
     <string name="link_shows_else">অন্য কিছু দেখাচ্ছে: লিংক বাতিল করুন</string>
     <string name="link_confirm_title">এই ফোনকে %1$s-এর সাথে লিংক করবেন?</string>
+    <string name="link_confirm_external">শুধু তখনই এগিয়ে যান যদি এই কোডটি আপনার নিজের কম্পিউটারে তৈরি করে থাকেন।</string>
     <string name="link_confirm_body">এটি এখন %1$s ব্যবহার করে। %2$s-এর সাথে লিংক করলে বর্তমান লিংকটি বদলে যাবে। শুধু তখনই এগিয়ে যান যদি এই কোডটি আপনার নিজের কম্পিউটারে তৈরি করে থাকেন।</string>
     <string name="link_link_to">%1$s-এর সাথে লিংক করুন</string>
     <string name="link_keep">%1$s রাখুন</string>

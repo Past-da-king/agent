@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">ലിങ്ക് വിട്ടു. കമ്പ്യൂട്ടറിൽ പുതിയ കോഡ് ഉണ്ടാക്കി വീണ്ടും ശ്രമിക്കുക.</string>
     <string name="link_shows_else">മറ്റെന്തോ കാണിക്കുന്നു: ലിങ്ക് വിടുക</string>
     <string name="link_confirm_title">ഈ ഫോൺ %1$s-ലേക്ക് ലിങ്ക് ചെയ്യണോ?</string>
+    <string name="link_confirm_external">ഈ കോഡ് നിങ്ങളുടെ സ്വന്തം കമ്പ്യൂട്ടറിൽ ഉണ്ടാക്കിയതാണെങ്കിൽ മാത്രം തുടരുക.</string>
     <string name="link_confirm_body">ഇപ്പോൾ അത് %1$s ഉപയോഗിക്കുന്നു. %2$s-ലേക്ക് ലിങ്ക് ചെയ്താൽ നിലവിലെ ലിങ്ക് മാറും. ഈ കോഡ് നിങ്ങളുടെ സ്വന്തം കമ്പ്യൂട്ടറിൽ ഉണ്ടാക്കിയതാണെങ്കിൽ മാത്രം തുടരുക.</string>
     <string name="link_link_to">%1$s-ലേക്ക് ലിങ്ക് ചെയ്യുക</string>
     <string name="link_keep">%1$s നിലനിർത്തുക</string>

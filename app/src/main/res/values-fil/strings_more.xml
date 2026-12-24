@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">Na-unlink. Gumawa ng bagong code sa computer mo at subukan muli.</string>
     <string name="link_shows_else">Iba ang ipinapakita: i-unlink</string>
     <string name="link_confirm_title">I-link ang telepono na ito sa %1$s?</string>
+    <string name="link_confirm_external">Ituloy lang kung ikaw mismo ang gumawa ng code na ito sa sarili mong computer.</string>
     <string name="link_confirm_body">Ginagamit nito ang %1$s ngayon. Papalitan ng pag-link sa %2$s ang link na iyon. Ituloy lang kung ikaw mismo ang gumawa ng code na ito sa sarili mong computer.</string>
     <string name="link_link_to">I-link sa %1$s</string>
     <string name="link_keep">Panatilihin ang %1$s</string>

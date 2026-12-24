@@ -121,15 +121,16 @@ class SettingsStore(context: Context) {
         context.getSharedPreferences("secrets_fallback", Context.MODE_PRIVATE)
     }
 
-    init {
-        // Snapshot the old implicit value on upgrade. Explicit choices survive unchanged.
-        if (!prefs.contains("whatsappBridge")) {
-            @Suppress("DEPRECATION")
-            val upgraded = context.packageManager.getPackageInfo(context.packageName, 0).let {
-                it.lastUpdateTime > it.firstInstallTime
-            }
-            prefs.edit().putBoolean("whatsappBridge", upgraded || prefs.all.isNotEmpty()).apply()
+    private val whatsappBridgeDefault = run {
+        if (prefs.contains("whatsappBridge")) return@run false
+        @Suppress("DEPRECATION")
+        val upgraded = context.packageManager.getPackageInfo(context.packageName, 0).let {
+            it.lastUpdateTime > it.firstInstallTime
         }
+        val legacy = upgraded || prefs.all.isNotEmpty()
+        // Record only the new default, so filling in other preferences cannot switch it on next time.
+        if (!legacy) prefs.edit().putBoolean("whatsappBridge", false).apply()
+        legacy
     }
 
     private val _state = MutableStateFlow(read())
@@ -159,7 +160,7 @@ class SettingsStore(context: Context) {
             liveEnabled = prefs.getBoolean("liveEnabled", false),
             autoPlayEarphones = prefs.getBoolean("autoPlayVoiceNotes", true),
             speakWithoutEarphones = prefs.getBoolean("speakWithoutEarphones", true),
-            whatsappBridge = prefs.getBoolean("whatsappBridge", false),
+            whatsappBridge = prefs.getBoolean("whatsappBridge", whatsappBridgeDefault),
             notifApps = prefs.getStringSet("notifApps", emptySet()) ?: emptySet(),
             browserProfiles = (prefs.getString("browserProfiles", null) ?: "Personal").split("\n").filter { it.isNotBlank() }.ifEmpty { listOf("Personal") },
             subKind = runCatching { SubKind.valueOf(prefs.getString("subKind", "CLAUDE")!!) }.getOrDefault(SubKind.CLAUDE),

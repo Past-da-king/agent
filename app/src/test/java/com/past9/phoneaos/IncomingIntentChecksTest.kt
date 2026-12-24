@@ -58,6 +58,8 @@ class IncomingIntentChecksTest {
         val prefs = ctx.getSharedPreferences("settings", 0)
         prefs.edit().clear().commit()
         assertFalse(SettingsStore(ctx).state.value.whatsappBridge)
+        prefs.edit().putBoolean("onboarded", true).commit()
+        assertFalse(SettingsStore(ctx).state.value.whatsappBridge)
         prefs.edit().clear().putBoolean("onboarded", true).commit()
         assertTrue(SettingsStore(ctx).state.value.whatsappBridge)
         prefs.edit().putBoolean("whatsappBridge", false).commit()

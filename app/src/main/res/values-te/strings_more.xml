@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">లింక్ తొలగించబడింది. మీ కంప్యూటర్‌లో కొత్త కోడ్ తయారు చేసి మళ్ళీ ప్రయత్నించండి.</string>
     <string name="link_shows_else">వేరేది చూపిస్తుంటే: లింక్ తొలగించు</string>
     <string name="link_confirm_title">ఈ ఫోన్‌ను %1$sకి లింక్ చేయాలా?</string>
+    <string name="link_confirm_external">ఈ కోడ్ మీ స్వంత కంప్యూటర్‌లోనే తయారు చేశారంటేనే ముందుకు వెళ్ళండి.</string>
     <string name="link_confirm_body">ఇది ఇప్పుడు %1$sను ఉపయోగిస్తోంది. %2$sకి లింక్ చేస్తే ఆ లింక్ మారుతుంది. ఈ కోడ్ మీ స్వంత కంప్యూటర్‌లోనే తయారు చేశారంటేనే ముందుకు వెళ్ళండి.</string>
     <string name="link_link_to">%1$sకి లింక్ చేయి</string>
     <string name="link_keep">%1$sను ఉంచు</string>

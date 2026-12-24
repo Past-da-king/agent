@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">ยกเลิกการเชื่อมโยงแล้ว สร้างโค้ดใหม่บนคอมพิวเตอร์แล้วลองอีกครั้ง</string>
     <string name="link_shows_else">แสดงอย่างอื่น: ยกเลิกการเชื่อมโยง</string>
     <string name="link_confirm_title">เชื่อมโยงโทรศัพท์เครื่องนี้กับ %1$s ไหม</string>
+    <string name="link_confirm_external">ดำเนินการต่อเฉพาะเมื่อคุณสร้างโค้ดนี้บนคอมพิวเตอร์ของคุณเอง</string>
     <string name="link_confirm_body">ตอนนี้ใช้ %1$s อยู่ การเชื่อมโยงกับ %2$s จะแทนที่การเชื่อมโยงนั้น ดำเนินการต่อเฉพาะเมื่อคุณสร้างโค้ดนี้บนคอมพิวเตอร์ของคุณเอง</string>
     <string name="link_link_to">เชื่อมโยงกับ %1$s</string>
     <string name="link_keep">คง %1$s ไว้</string>

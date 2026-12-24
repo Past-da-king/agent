@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">Go kgaoganngwe. Dira khoutu e ntšha mo khomphiutheng ya gago mme o leke gape.</string>
     <string name="link_shows_else">E bontsha sengwe se sengwe: kgaoganya</string>
     <string name="link_confirm_title">Golaganya mogala ono le %1$s?</string>
+    <string name="link_confirm_external">Tswelela fela fa o dirile khoutu eno mo khomphiutheng ya gago.</string>
     <string name="link_confirm_body">E dirisa %1$s jaanong. Go golagana le %2$s go emela kgolagano eo. Tswelela fela fa o dirile khoutu eno mo khomphiutheng ya gago.</string>
     <string name="link_link_to">Golagana le %1$s</string>
     <string name="link_keep">Boloka %1$s</string>

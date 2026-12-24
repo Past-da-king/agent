@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">A ti ge ìsopọ̀. Ṣe kóòdù tuntun lórí kọ̀ǹpútà rẹ, kí o sì gbìyànjú lẹ́ẹ̀kan sí i.</string>
     <string name="link_shows_else">Ó fi nǹkan mìíràn hàn: ge ìsopọ̀</string>
     <string name="link_confirm_title">So fóònù yìí mọ́ %1$s?</string>
+    <string name="link_confirm_external">Tẹ̀síwájú nìkan tí o bá ṣe kóòdù yìí lórí kọ̀ǹpútà tìrẹ.</string>
     <string name="link_confirm_body">Ó ń lo %1$s báyìí. Sísopọ̀ mọ́ %2$s yóò rọ́pò ìsopọ̀ náà. Tẹ̀síwájú nìkan tí o bá ṣe kóòdù yìí lórí kọ̀ǹpútà tìrẹ.</string>
     <string name="link_link_to">Sopọ̀ mọ́ %1$s</string>
     <string name="link_keep">Pa %1$s mọ́</string>

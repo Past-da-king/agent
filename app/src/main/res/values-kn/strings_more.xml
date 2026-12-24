@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">ಲಿಂಕ್ ತೆಗೆಯಲಾಗಿದೆ. ನಿಮ್ಮ ಕಂಪ್ಯೂಟರ್‌ನಲ್ಲಿ ಹೊಸ ಕೋಡ್ ರಚಿಸಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.</string>
     <string name="link_shows_else">ಬೇರೆ ಏನೋ ತೋರಿಸುತ್ತಿದೆ: ಲಿಂಕ್ ತೆಗೆ</string>
     <string name="link_confirm_title">ಈ ಫೋನ್ ಅನ್ನು %1$s ಗೆ ಲಿಂಕ್ ಮಾಡಬೇಕೇ?</string>
+    <string name="link_confirm_external">ಈ ಕೋಡ್ ನೀವು ನಿಮ್ಮ ಸ್ವಂತ ಕಂಪ್ಯೂಟರ್‌ನಲ್ಲಿ ರಚಿಸಿದ್ದರೆ ಮಾತ್ರ ಮುಂದುವರಿಯಿರಿ.</string>
     <string name="link_confirm_body">ಇದು ಈಗ %1$s ಬಳಸುತ್ತಿದೆ. %2$s ಗೆ ಲಿಂಕ್ ಮಾಡಿದರೆ ಆ ಲಿಂಕ್ ಬದಲಾಗುತ್ತದೆ. ಈ ಕೋಡ್ ನೀವು ನಿಮ್ಮ ಸ್ವಂತ ಕಂಪ್ಯೂಟರ್‌ನಲ್ಲಿ ರಚಿಸಿದ್ದರೆ ಮಾತ್ರ ಮುಂದುವರಿಯಿರಿ.</string>
     <string name="link_link_to">%1$s ಗೆ ಲಿಂಕ್ ಮಾಡಿ</string>
     <string name="link_keep">%1$s ಅನ್ನು ಇರಿಸಿ</string>

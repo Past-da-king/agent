@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">Getrennt. Erzeuge auf deinem Computer einen neuen Code und versuche es erneut.</string>
     <string name="link_shows_else">Es zeigt etwas anderes: trennen</string>
     <string name="link_confirm_title">Dieses Handy mit %1$s verknüpfen?</string>
+    <string name="link_confirm_external">Fahre nur fort, wenn du diesen Code auf deinem eigenen Computer erzeugt hast.</string>
     <string name="link_confirm_body">Es nutzt jetzt %1$s. Die Verknüpfung mit %2$s ersetzt diese. Fahre nur fort, wenn du diesen Code auf deinem eigenen Computer erzeugt hast.</string>
     <string name="link_link_to">Mit %1$s verknüpfen</string>
     <string name="link_keep">%1$s behalten</string>

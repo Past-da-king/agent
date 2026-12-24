@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">Tautan dilepas. Buat kode baru di komputer Anda dan coba lagi.</string>
     <string name="link_shows_else">Menampilkan yang lain: lepas tautan</string>
     <string name="link_confirm_title">Tautkan ponsel ini ke %1$s?</string>
+    <string name="link_confirm_external">Lanjutkan hanya jika Anda membuat kode ini di komputer Anda sendiri.</string>
     <string name="link_confirm_body">Saat ini memakai %1$s. Menautkan ke %2$s akan menggantikan tautan itu. Lanjutkan hanya jika Anda membuat kode ini di komputer Anda sendiri.</string>
     <string name="link_link_to">Tautkan ke %1$s</string>
     <string name="link_keep">Pertahankan %1$s</string>

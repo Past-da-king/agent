@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">منسلک ہونا ختم ہو گیا۔ اپنے کمپیوٹر پر نیا کوڈ بنائیں اور دوبارہ کوشش کریں۔</string>
     <string name="link_shows_else">یہ کچھ اور دکھاتا ہے: منسلک ختم کریں</string>
     <string name="link_confirm_title">اس فون کو %1$s سے منسلک کریں؟</string>
+    <string name="link_confirm_external">صرف تب آگے بڑھیں جب یہ کوڈ آپ نے اپنے کمپیوٹر پر بنایا ہو۔</string>
     <string name="link_confirm_body">یہ اب %1$s استعمال کرتا ہے۔ %2$s سے منسلک کرنا اس لنک کو بدل دیتا ہے۔ صرف تب آگے بڑھیں جب یہ کوڈ آپ نے اپنے کمپیوٹر پر بنایا ہو۔</string>
     <string name="link_link_to">%1$s سے منسلک کریں</string>
     <string name="link_keep">%1$s رکھیں</string>

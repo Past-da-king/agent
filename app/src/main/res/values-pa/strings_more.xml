@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">ਲਿੰਕ ਟੁੱਟ ਗਿਆ। ਆਪਣੇ ਕੰਪਿਊਟਰ \'ਤੇ ਨਵਾਂ ਕੋਡ ਬਣਾਓ ਅਤੇ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।</string>
     <string name="link_shows_else">ਇਹ ਕੁਝ ਹੋਰ ਦਿਖਾਉਂਦਾ ਹੈ: ਲਿੰਕ ਤੋੜੋ</string>
     <string name="link_confirm_title">ਇਸ ਫ਼ੋਨ ਨੂੰ %1$s ਨਾਲ ਲਿੰਕ ਕਰਨਾ ਹੈ?</string>
+    <string name="link_confirm_external">ਸਿਰਫ਼ ਤਾਂ ਹੀ ਅੱਗੇ ਵਧੋ ਜੇ ਇਹ ਕੋਡ ਤੁਸੀਂ ਆਪਣੇ ਕੰਪਿਊਟਰ \'ਤੇ ਬਣਾਇਆ ਹੈ।</string>
     <string name="link_confirm_body">ਇਹ ਹੁਣ %1$s ਵਰਤਦਾ ਹੈ। %2$s ਨਾਲ ਲਿੰਕ ਕਰਨ \'ਤੇ ਉਹ ਲਿੰਕ ਬਦਲ ਜਾਵੇਗਾ। ਸਿਰਫ਼ ਤਾਂ ਹੀ ਅੱਗੇ ਵਧੋ ਜੇ ਇਹ ਕੋਡ ਤੁਸੀਂ ਆਪਣੇ ਕੰਪਿਊਟਰ \'ਤੇ ਬਣਾਇਆ ਹੈ।</string>
     <string name="link_link_to">%1$s ਨਾਲ ਲਿੰਕ ਕਰੋ</string>
     <string name="link_keep">%1$s ਰੱਖੋ</string>

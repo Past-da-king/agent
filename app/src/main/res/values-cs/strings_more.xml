@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">Odpojeno. Vytvořte na počítači nový kód a zkuste to znovu.</string>
     <string name="link_shows_else">Zobrazuje něco jiného: odpojit</string>
     <string name="link_confirm_title">Propojit tento telefon s %1$s?</string>
+    <string name="link_confirm_external">Pokračujte, jen pokud jste tento kód vytvořili na vlastním počítači.</string>
     <string name="link_confirm_body">Teď používá %1$s. Propojení s %2$s toto propojení nahradí. Pokračujte, jen pokud jste tento kód vytvořili na vlastním počítači.</string>
     <string name="link_link_to">Propojit s %1$s</string>
     <string name="link_keep">Ponechat %1$s</string>

@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">已取消關聯。請在你的電腦上生成新程式碼後重試。</string>
     <string name="link_shows_else">顯示的是別的程式碼：取消關聯</string>
     <string name="link_confirm_title">將這部手機關聯到 %1$s？</string>
+    <string name="link_confirm_external">只有當這個程式碼是你在自己的電腦上生成的，才繼續。</string>
     <string name="link_confirm_body">它現在使用 %1$s。關聯到 %2$s 會替換該關聯。只有當這個程式碼是你在自己的電腦上生成的，才繼續。</string>
     <string name="link_link_to">關聯到 %1$s</string>
     <string name="link_keep">保留 %1$s</string>

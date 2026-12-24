@@ -87,7 +87,7 @@
     <string name="link_unlinked_retry">Desvinculado. Crea un código nuevo en tu ordenador y vuelve a intentarlo.</string>
     <string name="link_shows_else">Muestra otra cosa: desvincular</string>
     <string name="link_confirm_title">¿Vincular este móvil a %1$s?</string>
-    <string name="link_confirm_external">Continúa solo si creaste este código de vinculación en un ordenador de confianza.</string>
+    <string name="link_confirm_external">Sigue solo si creaste este código en tu propio ordenador.</string>
     <string name="link_confirm_body">Ahora usa %1$s. Vincularlo a %2$s sustituye ese enlace. Sigue solo si creaste este código en tu propio ordenador.</string>
     <string name="link_link_to">Vincular a %1$s</string>
     <string name="link_keep">Mantener %1$s</string>

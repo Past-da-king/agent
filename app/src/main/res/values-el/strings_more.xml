@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">Αποσυζεύχθηκε. Φτιάξε νέο κωδικό στον υπολογιστή σου και δοκίμασε ξανά.</string>
     <string name="link_shows_else">Δείχνει κάτι άλλο: αποσύζευξη</string>
     <string name="link_confirm_title">Σύζευξη αυτού του τηλεφώνου με το %1$s;</string>
+    <string name="link_confirm_external">Προχώρησε μόνο αν δημιούργησες αυτόν τον κωδικό στον δικό σου υπολογιστή.</string>
     <string name="link_confirm_body">Χρησιμοποιεί τώρα το %1$s. Η σύζευξη με το %2$s αντικαθιστά αυτή τη σύνδεση. Προχώρησε μόνο αν δημιούργησες αυτόν τον κωδικό στον δικό σου υπολογιστή.</string>
     <string name="link_link_to">Σύζευξη με %1$s</string>
     <string name="link_keep">Διατήρηση του %1$s</string>

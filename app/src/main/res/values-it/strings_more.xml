@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">Scollegato. Crea un nuovo codice sul tuo computer e riprova.</string>
     <string name="link_shows_else">Mostra qualcos\'altro: scollega</string>
     <string name="link_confirm_title">Collegare questo telefono a %1$s?</string>
+    <string name="link_confirm_external">Procedi solo se hai creato questo codice sul tuo computer.</string>
     <string name="link_confirm_body">Ora usa %1$s. Il collegamento a %2$s sostituisce quello. Procedi solo se hai creato questo codice sul tuo computer.</string>
     <string name="link_link_to">Collega a %1$s</string>
     <string name="link_keep">Mantieni %1$s</string>

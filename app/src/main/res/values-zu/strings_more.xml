@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">Kunqamukile. Yenza ikhodi entsha kukhompyutha yakho bese uzama futhi.</string>
     <string name="link_shows_else">Ibonisa okunye: nqamula</string>
     <string name="link_confirm_title">Xhuma le foni ne-%1$s?</string>
+    <string name="link_confirm_external">Qhubeka kuphela uma ukwenze le khodi kukhompyutha yakho.</string>
     <string name="link_confirm_body">Isebenzisa i-%1$s manje. Ukuxhuma ku-%2$s kushintsha lowo mxhumano. Qhubeka kuphela uma ukwenze le khodi kukhompyutha yakho.</string>
     <string name="link_link_to">Xhuma ne-%1$s</string>
     <string name="link_keep">Gcina i-%1$s</string>

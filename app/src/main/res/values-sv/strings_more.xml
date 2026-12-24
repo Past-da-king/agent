@@ -86,6 +86,7 @@
     <string name="link_unlinked_retry">Olänkad. Skapa en ny kod på din dator och försök igen.</string>
     <string name="link_shows_else">Den visar något annat: avlänka</string>
     <string name="link_confirm_title">Länka den här telefonen till %1$s?</string>
+    <string name="link_confirm_external">Fortsätt bara om du skapade koden på din egen dator.</string>
     <string name="link_confirm_body">Den använder %1$s nu. Att länka till %2$s ersätter den länken. Fortsätt bara om du skapade koden på din egen dator.</string>
     <string name="link_link_to">Länka till %1$s</string>
     <string name="link_keep">Behåll %1$s</string>

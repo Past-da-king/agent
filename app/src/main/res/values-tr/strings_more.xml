@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">Eşleşme kaldırıldı. Bilgisayarında yeni bir kod oluştur ve tekrar dene.</string>
     <string name="link_shows_else">Başka bir şey gösteriyor: eşleşmeyi kaldır</string>
     <string name="link_confirm_title">Bu telefon %1$s ile eşleştirilsin mi?</string>
+    <string name="link_confirm_external">Yalnızca bu kodu kendi bilgisayarında oluşturduysan devam et.</string>
     <string name="link_confirm_body">Şu an %1$s kullanıyor. %2$s ile eşleştirmek bu bağlantının yerini alır. Yalnızca bu kodu kendi bilgisayarında oluşturduysan devam et.</string>
     <string name="link_link_to">%1$s ile eşleştir</string>
     <string name="link_keep">%1$s bağlantısını koru</string>

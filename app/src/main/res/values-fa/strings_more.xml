@@ -87,6 +87,7 @@
     <string name="link_unlinked_retry">پیوند لغو شد. روی رایانه‌تان کد جدیدی بسازید و دوباره تلاش کنید.</string>
     <string name="link_shows_else">چیز دیگری نشان می‌دهد: لغو پیوند</string>
     <string name="link_confirm_title">این گوشی به %1$s پیوند شود؟</string>
+    <string name="link_confirm_external">فقط اگر این کد را روی رایانه خودتان ساخته‌اید ادامه دهید.</string>
     <string name="link_confirm_body">اکنون از %1$s استفاده می‌کند. پیوند به %2$s آن پیوند را جایگزین می‌کند. فقط اگر این کد را روی رایانه خودتان ساخته‌اید ادامه دهید.</string>
     <string name="link_link_to">پیوند به %1$s</string>
     <string name="link_keep">نگه داشتن %1$s</string>
