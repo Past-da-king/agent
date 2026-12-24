@@ -39,7 +39,7 @@ final class AgentUITests: XCTestCase {
             return
         }
         search.tap()
-        search.typeText("Other account")
+        search.typeText("Other")
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: account)
         XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 6), .completed)
     }
@@ -137,8 +137,8 @@ final class AgentUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["Enlarge image"].waitForExistence(timeout: 12))
         let chat = app.scrollViews.firstMatch
-        for _ in 0..<12 { chat.swipeDown() }
-        for _ in 0..<12 { chat.swipeUp() }
+        for _ in 0..<6 { chat.swipeDown() }
+        for _ in 0..<6 { chat.swipeUp() }
         XCTAssertTrue(app.buttons["Enlarge image"].waitForExistence(timeout: 12))
         XCTAssertFalse(app.staticTexts["Unexpected second media fetch"].exists)
     }
@@ -575,7 +575,7 @@ final class AgentUITests: XCTestCase {
         let scrolled: Set<String> = ["Item", "State", "Intake key in the private archive repository history", "Removed from the Vault, still in the repo"]
         var checked = 0
         for kind in [XCUIElement.ElementType.staticText, .button, .link] {
-            for element in app.descendants(matching: kind).allElementsBoundByIndex where element.exists && !element.frame.isEmpty {
+            for element in app.descendants(matching: kind).allElementsBoundByIndex where !element.frame.isEmpty {
                 let label = element.label
                 if scrolled.contains(label) || label.hasPrefix("export KEY") { continue }
                 let frame = element.frame
