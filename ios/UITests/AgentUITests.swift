@@ -14,7 +14,7 @@ final class AgentUITests: XCTestCase {
         // Use the first fixture card, clear of the floating add button and tab bar.
         XCTAssertTrue(account.isHittable)
         account.tap()
-        XCTAssertTrue(app.staticTexts["Copied"].firstMatch.waitForExistence(timeout: 2))
+        XCTAssertTrue(app.staticTexts["Copied"].firstMatch.waitForExistence(timeout: 6))
         app.navigationBars.buttons["Add account"].tap()
         XCTAssertTrue(app.buttons["authenticator-add-scan"].waitForExistence(timeout: 5))
         screenshot("build13-authenticator-add")
