@@ -33,7 +33,8 @@ final class ChatModel: ObservableObject {
 
     private func restoreQueue() {
         guard !fixture, let saved = UserDefaults.standard.array(forKey: Self.queueKey) as? [[String: Any]] else { return }
-        outbox = OutgoingQueue.decode(saved, clipDirectory: AudioLibrary.directory)
+        outbox = OutgoingQueue.decode(saved, clipDirectory: AudioLibrary.directory, attachmentDirectory: AttachmentStore.outboxRoot)
+        AttachmentStore.pruneOutbox(keeping: Set(outbox.map(\.id)))
     }
 
     /// Reconnect the moment the network returns (Wi-Fi to cellular, a dead spot ending) instead of waiting out the retry timer.
@@ -662,6 +663,14 @@ final class ChatModel: ObservableObject {
                 browser.urlString = "https://example.com"
                 browser.handoffReason = "Sign in to continue, then tap Done."
                 browser.presented = true
+            }
+            if args.contains("--preview-restored-attachment"),
+               let bytes = UIImage(named: "AgentMark")?.pngData(),
+               let staged = try? AttachmentStore.stage(bytes, name: "Photo.jpg"),
+               (try? AttachmentStore.keep(staged, for: "restored-1")) != nil {
+                let saved: [[String: Any]] = [["id": "restored-1", "text": "Look at this photo", "vault": "", "at": Date().timeIntervalSince1970 * 1000,
+                                               "files": [["name": "Photo.jpg", "mime": "image/jpeg", "size": bytes.count]]]]
+                outbox = OutgoingQueue.decode(saved, clipDirectory: AudioLibrary.directory, attachmentDirectory: AttachmentStore.outboxRoot)
             }
             if args.contains("--preview-optimistic-b9") {
                 if let imgBytes = UIImage(named: "AgentMark")?.pngData(),
@@ -1546,15 +1555,19 @@ final class ChatModel: ObservableObject {
         }
         error = nil
 
+        let outgoingID = UUID().uuidString.lowercased()
         let pendingAttachments: [OutgoingAttachment] = documents.map { url in
             let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-            return OutgoingAttachment(localURL: url, name: url.lastPathComponent, mime: mime, size: size)
+            // Keep a copy outside tmp before the message joins the queue, so a relaunch while it waits or uploads keeps the picture.
+            let kept = (try? AttachmentStore.keep(url, for: outgoingID)) ?? url
+            return OutgoingAttachment(localURL: kept, name: url.lastPathComponent, mime: mime, size: size)
         }
         let voiceDuration: Double? = clip == nil ? nil : max(1.0, lastRecordedDuration)
         lastRecordedDuration = 0
         let takeID = clip?.deletingPathExtension().lastPathComponent
         let outgoing = OutgoingMessage(
+            id: outgoingID,
             chat: "main",
             text: words,
             vaultRef: vault,
@@ -1593,6 +1606,7 @@ final class ChatModel: ObservableObject {
     func dismissOutgoing(_ id: String) {
         uploadTasks.removeValue(forKey: id)?.cancel()
         outbox.removeAll { $0.id == id }
+        AttachmentStore.forgetOutbox(id)
     }
 
     private func resumeFailedOutgoing() {
@@ -1613,18 +1627,20 @@ final class ChatModel: ObservableObject {
             outbox[idx].state = .sending(progress: 0.78)
         }
         try? await Task.sleep(for: .milliseconds(120))
-        outbox.removeAll { $0.id == item.id }
-
         if !item.attachments.isEmpty {
             do {
                 let descriptors = try await upload(item.attachments.map(\.localURL), to: nil)
                 let meta = try JSONSerialization.data(withJSONObject: ["attachments": descriptors, "sendId": item.id])
-                rows.append(ChatRow(id: UUID().uuidString, kind: "user", text: item.text, createdAt: item.createdAt, meta: String(decoding: meta, as: UTF8.self)))
+                rows.append(ChatRow(id: "send-" + item.id, kind: "user", text: item.text, createdAt: item.createdAt, meta: String(decoding: meta, as: UTF8.self)))
+                reconcileOutbox()
             } catch {
+                if let idx = outbox.firstIndex(where: { $0.id == item.id }) { outbox[idx].state = .failed(error.localizedDescription) }
                 self.error = error.localizedDescription
             }
             return
         }
+        outbox.removeAll { $0.id == item.id }
+        AttachmentStore.forgetOutbox(item.id)
 
         let time = item.createdAt
         if rows.isEmpty {
@@ -1782,6 +1798,7 @@ final class ChatModel: ObservableObject {
 
     private func reconcileOutbox(against row: ChatRow? = nil) {
         let keep = Set(OutgoingMessage.stillShown(outbox, rows: rows).map(\.id))
+        for id in outbox.map(\.id) where !keep.contains(id) { AttachmentStore.forgetOutbox(id) }
         outbox.removeAll { !keep.contains($0.id) }
     }
 

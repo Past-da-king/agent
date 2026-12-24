@@ -51,13 +51,54 @@ enum AttachmentStore {
         return try Data(contentsOf: url)
     }
 
+    /// Sent and received files live in Application Support, not Caches: the system may purge Caches, and an image
+    /// he sent must still be there after a relaunch.
     static func cache(pin: String, path: String, name: String) throws -> URL {
         let key = SHA256.hash(data: Data((pin + "|" + path).utf8)).map { String(format: "%02x", $0) }.joined()
-        let root = try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-        let directory = root.appending(path: "attachments").appending(path: key)
+        let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        let directory = root.appending(path: "AgentAttachments").appending(path: key)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let leaf = (name as NSString).lastPathComponent
-        return directory.appendingPathComponent(["", ".", "..", "/"].contains(leaf) ? "Attachment" : leaf)
+        let url = directory.appendingPathComponent(["", ".", "..", "/"].contains(leaf) ? "Attachment" : leaf)
+        if !FileManager.default.fileExists(atPath: url.path),
+           let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
+            let legacy = caches.appending(path: "attachments").appending(path: key).appendingPathComponent(url.lastPathComponent)
+            if FileManager.default.fileExists(atPath: legacy.path) { try? FileManager.default.copyItem(at: legacy, to: url) }
+        }
+        return url
+    }
+
+    /// Pending attachments are copied out of the temporary folder before the bubble joins the send queue,
+    /// so a relaunch, a jetsam kill or a purge of tmp cannot lose the picture he is sending.
+    static var outboxRoot: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
+        let root = base.appending(path: "PendingAttachments", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        return root
+    }
+
+    static func keep(_ url: URL, for id: String) throws -> URL {
+        let leaf = (url.lastPathComponent as NSString).lastPathComponent
+        let name = ["", ".", "..", "/"].contains(leaf) ? "Attachment" : leaf
+        let folder = outboxRoot.appending(path: id, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let target = folder.appendingPathComponent(name)
+        if url.standardizedFileURL != target.standardizedFileURL {
+            if FileManager.default.fileExists(atPath: target.path) { try FileManager.default.removeItem(at: target) }
+            try FileManager.default.copyItem(at: url, to: target)
+        }
+        return target
+    }
+
+    static func forgetOutbox(_ id: String) {
+        guard !id.isEmpty, id == (id as NSString).lastPathComponent, id != ".", id != ".." else { return }
+        try? FileManager.default.removeItem(at: outboxRoot.appending(path: id, directoryHint: .isDirectory))
+    }
+
+    static func pruneOutbox(keeping ids: Set<String>) {
+        let fm = FileManager.default
+        guard let entries = try? fm.contentsOfDirectory(at: outboxRoot, includingPropertiesForKeys: nil) else { return }
+        for entry in entries where !ids.contains(entry.lastPathComponent) { try? fm.removeItem(at: entry) }
     }
 }
 
@@ -285,6 +326,7 @@ struct AttachmentBubble: View {
         }.buttonStyle(.plain).disabled(loading)
             .frame(maxWidth: .infinity, alignment: sent ? .trailing : .leading)
             .accessibilityIdentifier("attachment-" + item.name)
+            .accessibilityValue(image != nil ? "Image" : failed ? "Unavailable" : loading ? "Loading" : "File")
             .quickLookPreview($preview)
             .task(id: model.online) { if item.image && url == nil { await load(open: false) } }
     }

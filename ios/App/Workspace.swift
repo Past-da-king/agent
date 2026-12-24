@@ -276,6 +276,7 @@ struct Hub: View {
                         }
                     }
                     .accessibilityLabel(model.nodeStatus)
+                    .accessibilityIdentifier("node-status")
                     .disabled(model.busy || model.recording || call.active)
                 }
             }
