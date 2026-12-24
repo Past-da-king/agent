@@ -321,6 +321,16 @@ fun ChatScreen(
         minOf(byWindow, byUnread)
     }
     val hideHelpers = live != null
+    // Stop ends the main turn AND every helper, so with helpers running it asks first. Read through updated state: the
+    // composer's gesture handler can hold on to an older callback. All rows count, also those off the main thread.
+    var askStopAll by remember { mutableStateOf(false) }
+    val stopActions by rememberUpdatedState(actions)
+    val stopItems by rememberUpdatedState(allItems)
+    val stopLive by rememberUpdatedState(live)
+    // With a linked computer the helper rows are hidden and the live cards are what runs.
+    val runningHelpers: () -> Int = {
+        stopLive?.cards?.count { it.working && !it.waiting } ?: com.past9.phoneaos.ui.HelperView.from(stopItems).count { it.working }
+    }
     // Rows off the main thread are not in `items` at all now, so there is no folded "N background updates" line left to draw
     // (8 Dec 2026: those lines ended up being all he saw). With the setting on they are inline and muted instead.
     val background = if (showBackground) offThread else emptySet()
@@ -443,7 +453,7 @@ fun ChatScreen(
             // Sending while a reply is open: the words go as usual, and the quote is written onto his own row once it lands,
             // so the chat shows what he answered. Nothing about the send itself changes.
             val composerBase = actions.composer()
-            val composerNow = composerBase.copy(onSend = { text ->
+            val composerNow = composerBase.copy(onStop = { if (runningHelpers() > 0) askStopAll = true else stopActions.onStop() }, onSend = { text ->
                 val target = replyTarget
                 composerBase.onSend(text)
                 if (target != null) {
@@ -455,6 +465,16 @@ fun ChatScreen(
             MessageComposer(draft, onDraft, status.working, composerNow, attachments, docs, listening, dictationOwner = "main",
                 sending = actions.sending(), waiting = actions.waiting(), failed = actions.composerFailed, onRetry = actions.onComposerRetry) } } },
     ) { pad ->
+        if (askStopAll) {
+            val n = runningHelpers()
+            // The turn ended or the helpers finished while he was being asked: the question no longer holds.
+            if (n == 0 || !status.working) askStopAll = false
+            else com.past9.phoneaos.ui.StopConfirmSheet(
+                eyebrow = stringResource(R.string.stop_guard_chat_eyebrow), title = stringResource(R.string.stop_guard_all_title),
+                line = pluralStringResource(R.plurals.stop_guard_all_line, n, n), confirm = stringResource(R.string.stop_guard_stop_all),
+                cancel = stringResource(R.string.stop_guard_keep_going),
+                onConfirm = { if (askStopAll) { askStopAll = false; stopActions.onStop() } }, onDismiss = { askStopAll = false })
+        }
         actionFor?.let { item ->
             com.past9.phoneaos.ui.MessageActionSheet(item, canSelect = item.kind == "agent" || item.kind == "report",
                 onAction = { id ->
@@ -760,7 +780,7 @@ internal fun VoiceBubble(item: ChatItem) {
     }
     val spinning = !hasAudio && (loading || wantPlay)
     val tappable = hasAudio || canGet
-    var showText by remember { mutableStateOf(false) }
+    var showText by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     // A live note sounding now (LiveNoteStream): Pause and Play here too (9 Dec 2026).
     val liveNow = com.past9.phoneaos.voice.LiveNoteStream.now.collectAsStateWithLifecycle().value
     val liveHere = remoteName.isNotBlank() && liveNow?.file == remoteName
@@ -867,7 +887,7 @@ internal fun VoiceMessageBubble(item: ChatItem) {
     var path by remember(take, name) { mutableStateOf<String?>(null) }
     var fetching by remember { mutableStateOf(false) }
     var playError by remember { mutableStateOf<String?>(null) }
-    var showText by remember { mutableStateOf(false) }
+    var showText by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(take, name) {
         path = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -1079,7 +1099,7 @@ fun iconFor(tool: String): ImageVector = when (tool) {
 /** A voice call in the chat: one line ("Voice call · 12 messages · last thing said"), tap for the whole conversation. */
 @Composable
 internal fun CallRow(items: List<ChatItem>, agentName: String, startOpen: Boolean = false) {
-    var open by remember { mutableStateOf(startOpen) }
+    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(startOpen) }
     val live = LiveCallParts.isLive(items)
     val hands = LiveCallParts.handoffs(items)
     val cs = MaterialTheme.colorScheme
@@ -1129,7 +1149,7 @@ internal fun stepLabel(text: String, max: Int = 44): String {
 
 @Composable
 private fun StepsRow(items: List<ChatItem>) {
-    var open by remember { mutableStateOf(false) }
+    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val last = items.last()
     Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { open = !open }.padding(vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {

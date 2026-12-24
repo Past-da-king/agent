@@ -31,6 +31,8 @@ import com.past9.phoneaos.ui.HelperCard
 import com.past9.phoneaos.ui.HelperSheet
 import com.past9.phoneaos.ui.HelperView
 import com.past9.phoneaos.ui.SectionHeader
+import com.past9.phoneaos.ui.StopConfirmSheet
+import kotlinx.coroutines.launch
 import com.past9.phoneaos.ui.StatusPill
 import com.past9.phoneaos.ui.theme.Eyebrow
 import com.past9.phoneaos.ui.theme.LocalExtra
@@ -111,7 +113,13 @@ fun ProfileScreen(home: HomeState, memories: List<MemoryRow>, actions: ProfileAc
             // Any card left here can be swiped away, either way: it is stopped if it still runs and it leaves every list.
             val swipeCd = stringResource(R.string.profile_helper_swipe, h.label)
             if (dismiss == null) HelperCard(h, onClick = { openHelper = h.id }, modifier = Modifier.padding(horizontal = 16.dp), now = home.now)
-            else SwipeToDismissBox(state = rememberSwipeToDismissBoxState(), onDismiss = { dismiss(h.id) },
+            else {
+                // Swiping a working helper only asks: the row snaps back until the sheet is confirmed.
+                var askStop by remember { mutableStateOf(false) }
+                val swipe = rememberSwipeToDismissBoxState()
+                val scope = rememberCoroutineScope()
+                val working by rememberUpdatedState(h.working)
+                SwipeToDismissBox(state = swipe, onDismiss = { if (working) { askStop = true; scope.launch { swipe.reset() } } else dismiss(h.id) },
                 modifier = Modifier.padding(horizontal = 16.dp).animateItem().semantics { contentDescription = swipeCd },
                 backgroundContent = {
                     Surface(shape = MaterialTheme.shapes.extraLarge, color = cs.errorContainer, modifier = Modifier.fillMaxSize()) {
@@ -121,6 +129,12 @@ fun ProfileScreen(home: HomeState, memories: List<MemoryRow>, actions: ProfileAc
                         }
                     }
                 }) { HelperCard(h, onClick = { openHelper = h.id }, now = home.now) }
+                if (askStop) StopConfirmSheet(
+                    eyebrow = stringResource(R.string.ui_helper_eyebrow), title = stringResource(R.string.stop_guard_helper_title),
+                    line = stringResource(R.string.stop_guard_helper_leave_line, h.label), confirm = stringResource(R.string.stop_guard_stop_helper),
+                    cancel = stringResource(R.string.stop_guard_keep_working),
+                    onConfirm = { if (askStop) { askStop = false; dismiss(h.id) } }, onDismiss = { askStop = false })
+            }
         }
         item { ProjectsSection(projects, actions, home.now) }
         item { SectionHeader(stringResource(R.string.profile_about), stringResource(R.string.profile_about_sub), Modifier.padding(horizontal = 20.dp)) { TextButton(onClick = actions.onMemory) { Text(stringResource(R.string.profile_all)) } } }
