@@ -16,8 +16,8 @@ android {
     applicationId = "com.past9.phoneaos"
     minSdk = 28
     targetSdk = 28
-    versionCode = 242
-    versionName = "0.15.138"
+    versionCode = 243
+    versionName = "0.15.139"
     // Android never lets an installed app rename itself or change the icon Samsung shows on
     // notifications, so a personal build bakes the owner's agent in: -PagentName=Hina -PagentIcon=ic_app_heart_red
     resValue("string", "app_name", (project.findProperty("agentName") as String?) ?: "Agent")
@@ -31,7 +31,10 @@ android {
   }
   // The runtimes (node, Claude Code, Codex, Antigravity) are not in the APK: they download on first use (runtime/RuntimePacks.kt).
   packaging {
-    resources { excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/DEPENDENCIES", "META-INF/INDEX.LIST") }
+    resources {
+      excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/DEPENDENCIES", "META-INF/INDEX.LIST")
+      merges += setOf("META-INF/LICENSE.md", "META-INF/NOTICE.md")
+    }
     // Native libraries are compressed inside the APK (and unpacked by Android at install). Stored uncompressed, the wake
     // word engine alone would add 24 MB to the download; compressed it adds 9, and the OCR library shrinks too.
     jniLibs { useLegacyPackaging = true }
@@ -141,8 +144,8 @@ dependencies {
   implementation(libs.okhttp)
   // Machines: SSH into any server or computer the user has credentials for.
   implementation("com.hierynomus:sshj:0.39.0")
-  implementation("org.bouncycastle:bcprov-jdk18on:1.80")
-  implementation("org.bouncycastle:bcpkix-jdk18on:1.80")
+  implementation("org.bouncycastle:bcprov-jdk18on:1.87")
+  implementation("org.bouncycastle:bcpkix-jdk18on:1.87")
   implementation(libs.androidx.graphics.shapes)
   implementation(libs.coil.compose)
   implementation(libs.coil.svg)

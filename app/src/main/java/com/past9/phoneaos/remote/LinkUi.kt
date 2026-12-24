@@ -74,14 +74,20 @@ object QrDecode {
 }
 
 /** What linking needs to say to the person. */
-private sealed interface LinkStep {
+internal sealed interface LinkStep {
     data object Ready : LinkStep
     data class Busy(val to: String) : LinkStep
     data class Failed(val why: String) : LinkStep
-    /** A link code came from outside while this phone is linked to another computer: ask before replacing that link. */
-    data class Confirm(val offer: PairOffer, val current: String) : LinkStep
+    /** A link code came from outside. Pairing starts only after confirmation. */
+    data class Confirm(val offer: PairOffer, val current: String?) : LinkStep
     /** Linked. [checkWords] is set on the typed-code path: the certificate was trusted on first use, so show it to compare. */
     data class Done(val name: String, val checkWords: String?) : LinkStep
+}
+
+internal fun incomingPairingStep(text: String, current: Link?, invalidCode: String): LinkStep {
+    val offer = Pairing.parseQr(text) ?: return LinkStep.Failed(invalidCode)
+    val replacing = current?.takeIf { Pairing.replacesLink(it, offer) }?.nodeName
+    return LinkStep.Confirm(offer, replacing)
 }
 
 /** Pair with a scanned offer or a typed address + code. Returns what to show next. */
@@ -124,14 +130,11 @@ private suspend fun pair(context: Context, offer: PairOffer?, typedUrl: String?,
 fun LinkScreen(onBack: () -> Unit, onLinked: () -> Unit, offerText: String? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    // A link code that came with the screen goes straight to linking: the camera is never started for it.
-    // ...unless it would replace the link to another computer: then it asks first (a link anyone sent could do that).
-    val confirmFirst = remember(offerText) {
-        offerText?.let { Pairing.parseQr(it) }?.let { o ->
-            RemoteHub.link.value?.takeIf { Pairing.replacesLink(it, o) }?.let { LinkStep.Confirm(o, it.nodeName.ifBlank { context.getString(R.string.link_your_computer) }) }
-        }
+    var step by remember(offerText) {
+        mutableStateOf(if (offerText == null) LinkStep.Ready else incomingPairingStep(
+            offerText, RemoteHub.link.value, context.getString(R.string.link_not_a_code),
+        ))
     }
-    var step by remember { mutableStateOf<LinkStep>(confirmFirst ?: if (offerText != null) LinkStep.Busy(context.getString(R.string.link_your_computer)) else LinkStep.Ready) }
     var typing by remember { mutableStateOf(false) }
     var address by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
@@ -143,7 +146,6 @@ fun LinkScreen(onBack: () -> Unit, onLinked: () -> Unit, offerText: String? = nu
         step = LinkStep.Busy(offer.name)
         scope.launch { step = pair(context, offer, null, offer.code) }
     }
-    LaunchedEffect(offerText) { if (confirmFirst == null) offerText?.let { scanned(it) } }
     // System back is the arrow, for every caller: onboarding, a link that opened the app, and the add form in Linked devices.
     androidx.activity.compose.BackHandler { onBack() }
     SubScreen(stringResource(R.string.onb_use_on_computer), stringResource(R.string.link_subtitle), onBack) { pad ->
@@ -171,15 +173,20 @@ fun LinkScreen(onBack: () -> Unit, onLinked: () -> Unit, offerText: String? = nu
                     }
                 }
                 is LinkStep.Confirm -> {
-                    AppCard {
-                        Text(stringResource(R.string.link_confirm_title, s.offer.name), style = MaterialTheme.typography.titleLarge)
-                        Spacer(Modifier.height(8.dp))
-                        Text(stringResource(R.string.link_confirm_body, s.current, s.offer.name),
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Button(onClick = { val o = s.offer; step = LinkStep.Busy(o.name); scope.launch { step = pair(context, o, null, o.code) } },
-                        modifier = Modifier.fillMaxWidth().height(56.dp)) { Text(stringResource(R.string.link_link_to, s.offer.name)) }
-                    TextButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.link_keep, s.current)) }
+                    com.past9.phoneaos.ui.ConfirmSheet(
+                        icon = Icons.Rounded.LinkOff,
+                        eyebrow = stringResource(R.string.onb_use_on_computer),
+                        title = stringResource(R.string.link_confirm_title, s.offer.name),
+                        line = if (s.current == null) stringResource(R.string.link_confirm_external)
+                            else stringResource(R.string.link_confirm_body, s.current, s.offer.name),
+                        confirm = stringResource(R.string.link_link_to, s.offer.name),
+                        onConfirm = {
+                            val offer = s.offer
+                            step = LinkStep.Busy(offer.name)
+                            scope.launch { step = pair(context, offer, null, offer.code) }
+                        },
+                        onDismiss = onBack,
+                    )
                 }
                 is LinkStep.Busy -> AppCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -195,7 +202,9 @@ fun LinkScreen(onBack: () -> Unit, onLinked: () -> Unit, offerText: String? = nu
                     if (s is LinkStep.Failed) Surface(color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.large) {
                         Text(s.why, Modifier.padding(14.dp), color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
                     }
-                    if (!typing) {
+                    if (offerText != null) {
+                        TextButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.onb_not_now)) }
+                    } else if (!typing) {
                         Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.extraLarge).background(com.past9.phoneaos.ui.theme.Media.qr), contentAlignment = Alignment.Center) {
                             if (camOk) QrScanner(Modifier.fillMaxSize()) { scanned(it) }
                             else Button(onClick = { askCam.launch(Manifest.permission.CAMERA) }) { Icon(Icons.Rounded.PhotoCamera, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.link_allow_camera)) }

@@ -53,6 +53,10 @@ class MachinesTest {
     private fun m(auth: MachineAuth = MachineAuth.PASSWORD, hostKey: String? = null, via: String? = null, id: String = "m1", trusted: Boolean = false) =
         Machine(id, "Lab box", "127.0.0.1", sshd.port, "sam", auth, via, trusted, hostKey)
 
+    @Test fun bouncyCastleIsOnThePatchedRelease() {
+        assertTrue(org.bouncycastle.jce.provider.BouncyCastleProvider().info.endsWith("v1.87"))
+    }
+
     @Test fun passwordRunAndPin() = runBlocking {
         Ssh.open(m(), Creds("s3cret", null, null)).use { s ->
             assertTrue(s.hostKey.startsWith("SHA256:"))

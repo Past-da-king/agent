@@ -184,7 +184,14 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
             }
         }
         // Web notifications: WebView has none, so give pages one that hands them to the app.
-        addJavascriptInterface(WebNotifications(context, profile), "__aosWeb")
+        if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            val notifications = WebNotifications(context)
+            androidx.webkit.WebViewCompat.addWebMessageListener(this, "__aosWeb", setOf("*")) { _, message, origin, mainFrame, _ ->
+                if (message.type == androidx.webkit.WebMessageCompat.TYPE_STRING) {
+                    notifications.receive(origin, mainFrame, message.data.orEmpty())
+                }
+            }
+        }
         if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT))
             runCatching { androidx.webkit.WebViewCompat.addDocumentStartJavaScript(this, WebNotifications.SHIM, setOf("*")); androidx.webkit.WebViewCompat.addDocumentStartJavaScript(this, com.past9.phoneaos.connections.PageJs.NET_SHIM, setOf("*")) }
         // The agent's voice in a WhatsApp Web call: only when the user switched it on, only on that site, and the hooks
@@ -690,9 +697,13 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
  * notifications (app "web:<site>"), so notification routines fire on them. Only while the page is
  * open in the agent's browser: WebView has no push service for closed sites.
  */
-class WebNotifications(private val context: Context, private val profile: String) {
-    @android.webkit.JavascriptInterface
-    fun notify(title: String, body: String, host: String) {
+internal class WebNotifications(private val context: Context) {
+    fun receive(origin: android.net.Uri, mainFrame: Boolean, payload: String) {
+        val host = sourceHost(origin, mainFrame) ?: return
+        if (payload.length > 16_384) return
+        val data = runCatching { org.json.JSONObject(payload) }.getOrNull() ?: return
+        val title = data.optString("title").take(500)
+        val body = data.optString("body").take(4000)
         val g = com.past9.phoneaos.App.graph(context)
         g.scope.launch {
             val pkg = "web:$host"
@@ -702,16 +713,27 @@ class WebNotifications(private val context: Context, private val profile: String
             g.db.triggers().list().filter { it.enabled && it.kind == "notification" }.forEach { t ->
                 val (who, word) = t.spec.split("|", limit = 2).let { it[0] to it.getOrElse(1) { "" } }
                 val site = who.removePrefix("web:").lowercase()
-                if ((who == pkg || (site.isNotBlank() && host.lowercase().contains(site))) && (word.isBlank() || title.contains(word, true) || body.contains(word, true)))
+                if ((who == pkg || site.equals(host, ignoreCase = true) || (site.isNotBlank() && host.endsWith(".$site", ignoreCase = true))) && (word.isBlank() || title.contains(word, true) || body.contains(word, true)))
                     com.past9.phoneaos.triggers.Routines.runNow(context, t.id, "A web notification just arrived from $host: \"$title: ${body.take(400)}\". ")
             }
         }
     }
 
     companion object {
+        fun sourceHost(origin: android.net.Uri, mainFrame: Boolean): String? {
+            if (!mainFrame || origin.scheme !in setOf("https", "http")) return null
+            val host = origin.host?.lowercase()?.takeIf(String::isNotBlank) ?: return null
+            return when {
+                origin.port == -1 -> host
+                origin.scheme == "https" && origin.port == 443 -> host
+                origin.scheme == "http" && origin.port == 80 -> host
+                else -> "$host:${origin.port}"
+            }
+        }
+
         val SHIM = """
-            (function(){ if (window.__aosNotif || typeof __aosWeb === 'undefined') return; window.__aosNotif = 1;
-              function send(t, o){ o = o || {}; try { __aosWeb.notify(String(t || ''), String(o.body || ''), location.host); } catch (e) {} }
+            (function(){ if (window.top !== window || window.__aosNotif || typeof __aosWeb === 'undefined') return; window.__aosNotif = 1;
+              function send(t, o){ o = o || {}; try { __aosWeb.postMessage(JSON.stringify({title: String(t || '').slice(0, 500), body: String(o.body || '').slice(0, 4000)})); } catch (e) {} }
               function N(t, o){ send(t, o); this.title = t; this.body = (o && o.body) || ''; this.close = function(){}; this.addEventListener = function(){}; this.removeEventListener = function(){}; }
               N.permission = 'granted';
               N.requestPermission = function(cb){ if (cb) cb('granted'); return Promise.resolve('granted'); };
