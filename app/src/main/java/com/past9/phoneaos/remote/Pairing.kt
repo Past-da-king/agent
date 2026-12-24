@@ -76,6 +76,10 @@ object Pairing {
 
     fun isFingerprint(s: String) = FP.matches(s)
 
+    /** A link that arrives from outside replaces the current one only after he says yes, unless it is for a computer already linked. */
+    fun replacesLink(current: Link?, offer: PairOffer): Boolean =
+        current != null && (offer.fp == null || offer.fp !in current.fingerprints)
+
     /** agent://pair?v=1&mesh=..&node=..&name=..&u=url1,url2&fp=..&c=.. -> the offer, or null when it isn't one. */
     fun parseQr(text: String): PairOffer? {
         val t = text.trim()

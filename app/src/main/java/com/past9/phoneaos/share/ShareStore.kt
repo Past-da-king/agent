@@ -56,9 +56,16 @@ object ShareStore {
         cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
     }.getOrNull() ?: uri.lastPathSegment
 
+    /** A file:// path inside this app's own storage is never something another app can rightly hand in. */
+    internal fun isOwnPrivateFile(dataDir: File, scheme: String?, path: String?): Boolean {
+        if (scheme?.lowercase() != "file" || path == null) return false
+        return runCatching { File(path).canonicalPath.startsWith(dataDir.canonicalPath + File.separator) }.getOrDefault(true)
+    }
+
     /** Copy one shared uri into app storage right now (the read grant ends with the share). Null when it cannot be read. */
     fun import(ctx: Context, uriText: String, index: Int, stamp: Long): Prepared? {
         val uri = Uri.parse(uriText)
+        if (isOwnPrivateFile(ctx.dataDir, uri.scheme, uri.path)) return null
         val cr = ctx.contentResolver
         val name = displayName(cr, uri) ?: "file"
         val mime = ShareLogic.mimeFor(runCatching { cr.getType(uri) }.getOrNull(), name)
