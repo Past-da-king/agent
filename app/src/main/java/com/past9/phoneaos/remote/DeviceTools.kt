@@ -52,7 +52,7 @@ object DeviceTools {
         "android_intent", "android_apps", "macrodroid_run", "play_media", "media_control",
         "screen_open_app", "screen_look", "screen_tap", "screen_type", "screen_swipe", "screen_key", "screen_wait", "screen_close", "screen_status",
         "screen_skill_save", "screen_skill_list", "screen_skill_run", "screen_skill_undo", "app_share",
-        "phone_logs",
+        "phone_logs", "phone_crash_log",
     )
 
     /** Tools that stay on the phone on purpose, each with why. */
@@ -82,6 +82,8 @@ object DeviceTools {
         name == "webapp_list" || name == "webapp_test" || name.startsWith("web_") -> "browser"
         name == "notifications_read" || name == "notifications_wait_code" || name == "notification_act" -> "notifications"
         name == "receive_file" || name == "transfer_serve" || name == "phone_files" || name == "photos_recent" || name == "phone_file_get" || name == "phone_files_organise" -> "files"
+        // Times, reasons and code lines only, so it goes with his files and not with the raw log lines ("logs", off).
+        name == "phone_crash_log" -> "files"
         name == "ask_user" || name == "request_approval" || name == "vault_confirm" || name == "vault_enrol" -> "approval"
         name == "notify_user" -> "phone"
         name == "phone_location" || name == "location_live_start" || name == "location_live_stop" -> "location"
@@ -112,7 +114,7 @@ object DeviceTools {
             // The computer's Vault lock: his fingerprint confirms each use of a locked item (vaultgate/).
             com.past9.phoneaos.vaultgate.VaultConfirmTool(context), com.past9.phoneaos.vaultgate.VaultEnrolTool(context),
             com.past9.phoneaos.tools.PhotosTool(context),
-            com.past9.phoneaos.tools.PhoneLogsTool(),
+            com.past9.phoneaos.tools.PhoneLogsTool(), com.past9.phoneaos.tools.PhoneCrashLogTool(context),
             com.past9.phoneaos.tools.WaitForCodeTool(g.db, g.settings, com.past9.phoneaos.tools.NotificationsAllowTool(context, g.settings)),
             // The web apps this phone's agent taught itself, run in the phone's own signed-in browser.
             com.past9.phoneaos.connections.WebAppListTool(g.runtime.learned), com.past9.phoneaos.connections.WebAppTestTool(g.runtime.learned, g.runtime.pageRunner),
@@ -131,7 +133,7 @@ object DeviceTools {
     /** DeviceTool[] for hello: { name, description, params, group, readOnly }. */
     fun catalogue(context: Context): JSONArray = JSONArray(tools(context).map { (t, group) ->
         JSONObject().put("name", t.spec.name).put("description", t.spec.description).put("params", t.spec.schema).put("group", group)
-            .put("readOnly", group == "notifications" || (group == "location" && t.spec.name == "phone_location") || t.spec.name == "android_apps" || t.spec.name == "screen_status" || t.spec.name == "screen_recordings" || t.spec.name == "screen_flow_list" || READS.any { t.spec.name.contains(it) })
+            .put("readOnly", group == "notifications" || (group == "location" && t.spec.name == "phone_location") || t.spec.name == "android_apps" || t.spec.name == "phone_crash_log" || t.spec.name == "screen_status" || t.spec.name == "screen_recordings" || t.spec.name == "screen_flow_list" || READS.any { t.spec.name.contains(it) })
     })
 
     /** Run one lent tool. Returns (ok, value or error); a value with pictures is a list of text and image parts. */

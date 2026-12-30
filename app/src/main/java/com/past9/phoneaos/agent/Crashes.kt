@@ -80,6 +80,28 @@ object Crashes {
         else -> "reason $code"
     }
 
+    private val CLOSED = Regex("""\d{4}-\d\d-\d\dT[\d:.]+ [\w.\-]+ closed(?: \(the version before this one\))?: ([\w ()]+), (?:on screen|in the background), memory \d+ MB, status -?\d+""")
+    private val CRASH = Regex("""\d{4}-\d\d-\d\dT[\d:.]+ [\w.\-]+ crash on (?:the UI|a background) thread, memory \d+ of \d+ MB""")
+    private val REASONS by lazy { (0..40).map { reason(it) }.toSet() }
+    private fun isHead(line: String) = CRASH.matches(line) || CLOSED.matchEntire(line)?.let { it.groupValues[1] in REASONS } == true
+    private val CODE = listOf(
+        Regex("""(caused by )?[\w$]+(\.[\w$\-]+)+"""),
+        Regex("""at [\w$.<>\-/@]+\([\w$.<>\-]*( [mM]ethod| Source)?(:-?\d+)?\)"""),
+        Regex("""native: #\d+ pc [0-9a-f]+ +\S+( \(.*\))?"""))
+
+    /** The log as separate closings, oldest first. Only the kinds of line this file writes come out: anything else stays. */
+    @Synchronized fun read(context: Context): List<String> {
+        val f = File(context.getExternalFilesDir(null) ?: return emptyList(), LOG)
+        if (!f.isFile) return emptyList()
+        val out = ArrayList<StringBuilder>()
+        f.forEachLine { raw ->
+            val line = raw.trim()
+            if (isHead(line)) out += StringBuilder(line)
+            else if (CODE.any { it.matches(line) }) out.lastOrNull()?.append("\n  ")?.append(line)
+        }
+        return out.map { it.toString() }
+    }
+
     @Synchronized private fun write(context: Context, what: String, at: Long = System.currentTimeMillis()) {
         runCatching {
             val f = File(context.getExternalFilesDir(null) ?: return, LOG)

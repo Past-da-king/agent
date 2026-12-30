@@ -1226,10 +1226,13 @@ private fun StepsRow(items: List<ChatItem>) {
 @Composable
 private fun ImageActivity(item: ChatItem) {
     val path = JSONObject(item.meta).optString("image")
-    val bmp = remember(path) { runCatching { android.graphics.BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull() }
+    val picture = com.past9.phoneaos.ui.rememberChatPicture(path, item.meta)
+    val bmp = picture.image
     AppCard(padding = PaddingValues(10.dp)) {
         AgentText(item.text, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp, bottom = 8.dp, top = 2.dp))
         if (bmp != null) androidx.compose.foundation.Image(bmp, item.text, Modifier.fillMaxWidth().heightIn(max = 420.dp).clip(MaterialTheme.shapes.medium), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+        // On its way: the room it will take, so the chat does not jump when it lands.
+        else if (picture.aspect > 0f) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) { Box(Modifier.fillMaxWidth().height(minOf(420.dp, maxWidth / picture.aspect))) }
         else {
             Text(stringResource(R.string.chat_screenshot_gone), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(6.dp))
             val rs = com.past9.phoneaos.remote.RemoteHub.session.value
