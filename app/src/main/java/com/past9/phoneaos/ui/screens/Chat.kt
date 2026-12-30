@@ -263,6 +263,13 @@ fun transientSteps(rows: List<Row_>, working: Boolean): List<Row_> {
     }
 }
 
+/** The chat with a fixed draft: previews and screen tests. */
+@Composable
+fun ChatScreen(items: List<ChatItem>, status: AgentStatus, agentName: String, userName: String, browserLive: Boolean, draft: String, onDraft: (String) -> Unit, actions: ChatActions,
+               openCount: Int = 0, live: com.past9.phoneaos.remote.LiveCardsUi? = null, showBackground: Boolean = false, attachments: List<String> = emptyList(), modelLabel: String = "",
+               docs: List<String> = emptyList(), morning: MorningUi? = null, listening: Boolean = false) =
+    ChatScreen(items, status, agentName, userName, browserLive, { draft }, onDraft, actions, openCount, attachments, modelLabel, docs, morning, listening = listening, live = live, showBackground = showBackground)
+
 @Composable
 fun ChatScreen(
     items: List<ChatItem>,
@@ -270,7 +277,8 @@ fun ChatScreen(
     agentName: String,
     userName: String,
     browserLive: Boolean,
-    draft: String,
+    /** Read inside the message box only: read any higher up, every letter would redraw the whole chat (30 Dec 2026). */
+    draft: () -> String,
     onDraft: (String) -> Unit,
     actions: ChatActions,
     openCount: Int = 0,
@@ -286,11 +294,17 @@ fun ChatScreen(
     live: com.past9.phoneaos.remote.LiveCardsUi? = null,
     /** Settings' "Show background agent messages": on, the agent's own helper, project and routine rows stay in the thread, muted. */
     showBackground: Boolean = false,
+    /** The rows the thread leaves out, already worked out off the UI thread (data/ChatFeed.kt); null: worked out here. */
+    offThread: Set<Long>? = null,
+    /** Older rows are on this phone but not in [items]: [onEarlier] brings the next stretch, [onReach] as far as one row. */
+    more: Boolean = false,
+    onEarlier: () -> Unit = {},
+    onReach: (Long) -> Unit = {},
 ) {
     val byId = remember(items) { items.associateBy { it.id } }
     // The main chat is him and his main agent (ui/MainThread.kt): everything else stays in the data and out of the thread.
     // Settings' "Show background agent messages" puts it back inline, muted, exactly as the chat drew it before.
-    val offThread = remember(items) { com.past9.phoneaos.ui.MainThread.hidden(items) }
+    @Suppress("NAME_SHADOWING") val offThread = offThread ?: remember(items) { com.past9.phoneaos.ui.MainThread.hidden(items) }
     val allItems = items
     @Suppress("NAME_SHADOWING") val items = remember(allItems, offThread, showBackground) { if (showBackground || offThread.isEmpty()) allItems else allItems.filter { it.id !in offThread } }
     val list = rememberLazyListState()
@@ -315,8 +329,8 @@ fun ChatScreen(
     var markerCount by remember { mutableIntStateOf(0) }
     var window by remember { mutableIntStateOf(CHAT_PAGE) }
     // A window onto the history: a very long chat is not all composed at once. The unread divider's message is always inside it.
-    val firstShown = remember(items.size, window, markerId) {
-        val byWindow = (items.size - window).coerceAtLeast(0)
+    val firstShown = remember(items, window, markerId) {
+        val byWindow = com.past9.phoneaos.data.ChatFeed.start(items, window)
         val byUnread = markerId?.let { u -> items.indexOfFirst { it.id == u }.let { i -> if (i < 0) byWindow else (i - 8).coerceAtLeast(0) } } ?: byWindow
         minOf(byWindow, byUnread)
     }
@@ -336,18 +350,21 @@ fun ChatScreen(
     val background = if (showBackground) offThread else emptySet()
     /** The runs he opened by tapping their line: the id of each run's first row (the main chat folds none now). */
     var opened by remember { mutableStateOf<Set<Long>>(emptySet()) }
-    val rows = remember(items, firstShown, markerId, markerCount, hideHelpers, opened, status.working) {
+    val rows = remember(items, firstShown, more, markerId, markerCount, hideHelpers, opened, status.working) {
         val g = withMarker(group(items.drop(firstShown), hideHelpers, emptySet(), opened, status.working), markerId, markerCount)
-        if (firstShown > 0) listOf<Row_>(Row_.Earlier) + g else g
+        if (firstShown > 0 || more) listOf<Row_>(Row_.Earlier) + g else g
     }
     /** The thread as it reads: a row off the main thread is in the data, never in a count of what is new for him. */
     val counted = remember(items, background) { if (background.isEmpty()) items else items.filter { it.id !in background } }
     /** Tap a quote: jump to the message it quotes (loading earlier history first if it is not on screen). */
+    val nowItems by rememberUpdatedState(items)
+    val nowRows by rememberUpdatedState(rows)
     val jumpTo: (Long) -> Unit = { id ->
-        val idx = items.indexOfFirst { it.id == id }
-        if (idx in 0 until firstShown) window = items.size - idx + 20
+        if (more && items.none { it.id == id }) onReach(id)
         scope.launch {
-            snapshotFlow { rows.indexOfFirst { it.key == "i$id" } }.let { f -> kotlinx.coroutines.withTimeoutOrNull(1500) { f.first { it >= 0 } } }?.let { list.animateScrollToItem(it) }
+            val idx = kotlinx.coroutines.withTimeoutOrNull(3000) { snapshotFlow { nowItems.indexOfFirst { it.id == id } }.first { it >= 0 } } ?: return@launch
+            window = maxOf(window, nowItems.size - idx + 20)
+            kotlinx.coroutines.withTimeoutOrNull(1500) { snapshotFlow { nowRows.indexOfFirst { it.key == "i$id" } }.first { it >= 0 } }?.let { list.animateScrollToItem(it) }
         }
     }
     val atBottom by remember { derivedStateOf { val li = list.layoutInfo; li.totalItemsCount == 0 || (li.visibleItemsInfo.lastOrNull()?.index ?: -1) >= li.totalItemsCount - 1 } }
@@ -462,8 +479,7 @@ fun ChatScreen(
                     scope.launch { runCatching { com.past9.phoneaos.ui.ReplyTarget.stamp(dao, target, text) } }
                 }
             })
-            MessageComposer(draft, onDraft, status.working, composerNow, attachments, docs, listening, dictationOwner = "main",
-                sending = actions.sending(), waiting = actions.waiting(), failed = actions.composerFailed, onRetry = actions.onComposerRetry) } } },
+            ChatComposer(draft, onDraft, status.working, composerNow, attachments, docs, listening, actions) } } },
     ) { pad ->
         if (askStopAll) {
             val n = runningHelpers()
@@ -493,12 +509,13 @@ fun ChatScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item(key = "answered-for-you") { AnsweredForYou(items, agentName) }
-            if (earlierMore) item(key = "remote-earlier") {
+            // The computer is asked for older messages only once this phone's own are all on screen.
+            if (earlierMore && !more && firstShown == 0) item(key = "remote-earlier") {
                 TextButton(onClick = { rs?.loadEarlier() }, enabled = !earlierLoading, modifier = Modifier.fillMaxWidth()) { Text(if (earlierLoading) stringResource(R.string.chat_loading) else stringResource(R.string.chat_load_earlier)) }
             }
             items(rows, key = { it.key }) { r ->
                 when (r) {
-                    is Row_.Earlier -> TextButton(onClick = { window += CHAT_PAGE }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.chat_earlier_messages)) }
+                    is Row_.Earlier -> TextButton(onClick = { window += CHAT_PAGE; if (more && window >= items.size) onEarlier() }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.chat_earlier_messages)) }
                     is Row_.NewMarker -> NewMarker(r.count)
                     is Row_.Steps -> StepsRow(r.items)
                     is Row_.Call -> CallRow(r.items, if (agentName == "Your agent") stringResource(R.string.chat_your_agent) else agentName)
@@ -518,6 +535,25 @@ fun ChatScreen(
         }
     }
     }
+}
+
+/** What a message box sent up and has not seen come back: tells its own older words from a change made outside it. */
+internal class OwnEchoes {
+    private val sent = ArrayDeque<String>()
+    fun sent(text: String) { if (sent.size >= 64) sent.removeFirst(); sent.addLast(text) }
+    /** True: [draft] is the box's own words from before its latest ones, which are still on their way. */
+    fun isOld(draft: String): Boolean {
+        if (sent.isNotEmpty() && sent.last() != draft && draft in sent) return true
+        sent.clear()
+        return false
+    }
+}
+
+/** The main chat's message box, in a scope of its own: the only place of the chat that reads the words he is typing. */
+@Composable
+private fun ChatComposer(draft: () -> String, onDraft: (String) -> Unit, working: Boolean, composer: com.past9.phoneaos.ui.ComposerActions, attachments: List<String>, docs: List<String>, listening: Boolean, actions: ChatActions) {
+    MessageComposer(draft(), onDraft, working, composer, attachments, docs, listening, dictationOwner = "main",
+        sending = actions.sending(), waiting = actions.waiting(), failed = actions.composerFailed, onRetry = actions.onComposerRetry)
 }
 
 /**
@@ -1190,10 +1226,13 @@ private fun StepsRow(items: List<ChatItem>) {
 @Composable
 private fun ImageActivity(item: ChatItem) {
     val path = JSONObject(item.meta).optString("image")
-    val bmp = remember(path) { runCatching { android.graphics.BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull() }
+    val picture = com.past9.phoneaos.ui.rememberChatPicture(path, item.meta)
+    val bmp = picture.image
     AppCard(padding = PaddingValues(10.dp)) {
         AgentText(item.text, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp, bottom = 8.dp, top = 2.dp))
         if (bmp != null) androidx.compose.foundation.Image(bmp, item.text, Modifier.fillMaxWidth().heightIn(max = 420.dp).clip(MaterialTheme.shapes.medium), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+        // On its way: the room it will take, so the chat does not jump when it lands.
+        else if (picture.aspect > 0f) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) { Box(Modifier.fillMaxWidth().height(minOf(420.dp, maxWidth / picture.aspect))) }
         else {
             Text(stringResource(R.string.chat_screenshot_gone), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(6.dp))
             val rs = com.past9.phoneaos.remote.RemoteHub.session.value
@@ -1605,6 +1644,10 @@ fun MessageComposer(draft: String, onDraft: (String) -> Unit, working: Boolean, 
     val fieldText = lead + words
     val field = remember { TextFieldState(fieldText, TextRange(fieldText.length)) }
     val syncedText = remember { mutableStateOf(fieldText) }
+    // What the box itself sent up and has not seen come back yet. On a busy phone a letter's own echo can arrive after the
+    // next letter was typed; taken for a change from outside, it put the older words back and swallowed the new letter.
+    val echoes = remember { OwnEchoes() }
+    fun sendUp(text: String) { echoes.sent(text); onDraft(text) }
     fun setField(value: TextFieldValue) {
         syncedText.value = value.text
         if (field.text.toString() == value.text && field.selection == value.selection) return
@@ -1613,7 +1656,8 @@ fun MessageComposer(draft: String, onDraft: (String) -> Unit, working: Boolean, 
             selection = value.selection
         }
     }
-    LaunchedEffect(fieldText) {
+    LaunchedEffect(fieldText, draft) {
+        if (echoes.isOld(draft)) return@LaunchedEffect
         if (syncedText.value != fieldText) setField(TextFieldValue(fieldText, TextRange(fieldText.length)))
     }
     val caretInWords = (field.selection.start - lead.length).coerceIn(0, words.length)
@@ -1624,12 +1668,12 @@ fun MessageComposer(draft: String, onDraft: (String) -> Unit, working: Boolean, 
     if (picks.isNotEmpty()) androidx.activity.compose.BackHandler { dismissedAt = typing?.first ?: -1 }
     val setChip: (com.past9.phoneaos.remote.Mentions.Chip) -> Unit = { c ->
         setField(TextFieldValue(CHIP_MARK + c.rest, TextRange(1 + c.caret)))
-        onDraft(M.withChip(c.project, c.rest))
+        sendUp(M.withChip(c.project, c.rest))
     }
     val onField: (androidx.compose.ui.text.input.TextFieldValue) -> Unit = { v ->
         if (chip != null && !v.text.contains(CHIP_MARK)) {
             // Backspace right after the chip: the whole chip goes in one press, the words stay.
-            onDraft(v.text)
+            sendUp(v.text)
             android.util.Log.i("Mentions", "chip removed")
         } else {
             val raw = v.text.replace(CHIP_MARK, "")
@@ -1642,7 +1686,7 @@ fun MessageComposer(draft: String, onDraft: (String) -> Unit, working: Boolean, 
                 // Nothing goes in front of the mark: the caret stays after it.
                 if (chip != null) setField(afterMark(v))
                 val next = if (chip != null) M.withChip(chip.first, raw) else raw
-                onDraft(next)
+                sendUp(next)
             }
             if (dismissedAt >= 0 && M.atCaret(raw, at)?.first != dismissedAt) dismissedAt = -1
         }
@@ -1698,14 +1742,16 @@ fun MessageComposer(draft: String, onDraft: (String) -> Unit, working: Boolean, 
                     // The chip sits on its own line above the words, so the words keep the full width of the box.
                     Column(Modifier.weight(1f).padding(vertical = if (chip != null) 8.dp else 16.dp)) {
                         if (chip != null) {
-                            MentionChip(chip.first) { onDraft(words); setField(TextFieldValue(words, TextRange(words.length))) }
+                            MentionChip(chip.first) { sendUp(words); setField(TextFieldValue(words, TextRange(words.length))) }
                             Spacer(Modifier.height(6.dp))
                         }
                         Box(Modifier.fillMaxWidth()) {
-                            if (draft.isEmpty()) Text(placeholder ?: if (session != null) stringResource(R.string.chat_ask_or_mention) else stringResource(R.string.chat_ask_for_anything), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            // Inside the field, so a tap on any line of a hint that wraps (large text) opens the keyboard.
+                            val hint: @Composable () -> Unit = { if (draft.isEmpty()) Text(placeholder ?: if (session != null) stringResource(R.string.chat_ask_or_mention) else stringResource(R.string.chat_ask_for_anything), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             // While the mic is on, what is in the box is only the live caption: faint and slanted until the whole take replaces it.
                             BasicTextField(field, textStyle = MaterialTheme.typography.bodyLarge.copy(color = if (listening) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface, fontStyle = if (listening) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal),
                                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
+                                decorator = { inner -> Box(Modifier.fillMaxWidth()) { hint(); inner() } },
                                 modifier = Modifier.fillMaxWidth().composerImagePaste(actions.onPasteImages))
                         }
                     }

@@ -36,8 +36,7 @@ object NoteRows {
     suspend fun write(db: AppDb, title: String, body: String, now: Long = System.currentTimeMillis()): Long? = runCatching {
         val words = text(title, body)
         if (words.isEmpty()) return@runCatching null
-        val rows = db.chat().all().first()
-        val newest = rows.lastOrNull { it.kind == "agent" }
+        val newest = db.chat().recentTalk(60).firstOrNull { it.kind == "agent" }
         if (newest != null && newest.text.trim() == words && now - newest.createdAt < DEDUPE_MS) return@runCatching newest.id
         db.chat().insert(ChatItem(kind = "agent", text = words, createdAt = now,
             meta = JSONObject().put("visibility", "foreground").put("notify", true).toString()))

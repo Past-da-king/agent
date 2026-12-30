@@ -53,6 +53,9 @@ class CallController(
     }
 
     companion object {
+        /** How much of the chat a call looks at: the newest rows, and every card still waiting. */
+        private const val ROWS = 200
+
         fun reason(hasGeminiKey: Boolean, linked: Boolean): String? = when {
             hasGeminiKey -> null
             // The linked computer starts the call with its own Google key (voice.liveToken); it says so if it has none.
@@ -168,7 +171,7 @@ class CallController(
     }
 
     private suspend fun pendingQuestion(): com.past9.phoneaos.data.ChatItem? =
-        if (remote != null) openQuestion(db.chat().all().first()) else runtime.pendingQuestionId()?.let { db.chat().get(it) }
+        if (remote != null) openQuestion(db.chat().latest(ROWS)) else runtime.pendingQuestionId()?.let { db.chat().get(it) }
 
     private fun statusNow() = remote?.status?.value ?: runtime.status.value
 
@@ -265,7 +268,7 @@ class CallController(
     /** Gives the voice the last stretch of the chat and the user's pinned facts, so it picks up mid-thread. */
     private suspend fun begin(g: Int, url: String, renew: (() -> String?)?, base: String, model: String?, voice: String?) {
         val s = settings.state.value
-        val recent = db.chat().all().first().filter { it.kind == "user" || it.kind == "agent" }.takeLast(10)
+        val recent = db.chat().recentTalk(10).asReversed()
             .joinToString("\n") { (if (it.kind != "user") "You: " else com.past9.phoneaos.remote.Sender.of(it.meta, it.text)?.let { s -> s.line + ": " } ?: "User: ") + it.text.take(400) }
         val pinned = db.memory().pinned().joinToString("\n") { "- ${it.title}: ${it.body.take(200)}" }
         // Something already waiting on him when the call starts: the voice brings it up.
@@ -296,11 +299,13 @@ class CallController(
         // By id seen, not "newer than the last id": a linked computer's rows are numbered by ITS clock, and a helper's
         // card can land with an older number than the newest row.
         watcher = scope.launch {
-            val seen = HashSet<Long>(); db.chat().all().first().forEach { seen += it.id }
+            val seen = HashSet<Long>(); val start = db.chat().latest(ROWS); start.forEach { seen += it.id }
+            // A row from before what the call opened with is history, however it comes into view.
+            val floor = start.takeLast(ROWS).firstOrNull()?.id ?: Long.MIN_VALUE
             val open = HashMap<Long, Boolean>() // card id -> is approval, while it waits
             waiting?.let { open[it.id] = isApproval(it) }
-            db.chat().all().collect { items ->
-                items.filter { it.id !in seen }.forEach { i ->
+            db.chat().tail(ROWS).collect { items ->
+                items.filter { it.id !in seen && it.id >= floor }.forEach { i ->
                     seen += i.id
                     if (JSONObject(i.meta).optBoolean("call")) return@forEach
                     when (i.kind) {
@@ -498,7 +503,7 @@ class CallController(
                     toolResult(e.id, e.name, res)
                 }
                 "work_status" -> scope.launch {
-                    val lastAgent = db.chat().all().first().lastOrNull { it.kind == "agent" }?.text.orEmpty()
+                    val lastAgent = db.chat().recentTalk(60).firstOrNull { it.kind == "agent" }?.text.orEmpty()
                     val stNow = statusNow()
                     val waiting = pendingQuestion()
                     val who = remote?.let { roster(fetchTargets(it)) }.orEmpty()

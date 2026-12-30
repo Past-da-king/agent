@@ -90,7 +90,7 @@ object WatchRelay {
 
     @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
     private suspend fun publish(g: Graph) {
-        val rows = RemoteHub.session.flatMapLatest { (it?.db ?: g.db).chat().all() }.map { it.takeLast(120) }
+        val rows = RemoteHub.session.flatMapLatest { (it?.db ?: g.db).chat().tail(120) }.map { it.takeLast(120) }
         val link = RemoteHub.session.flatMapLatest { s ->
             if (s == null) flowOf(if (RemoteHub.link.value?.on == true) "offline" else "local")
             else s.state.map { if (it is LinkState.Connected) "pc" else "offline" }
@@ -160,5 +160,5 @@ object WatchRelay {
     }
 
     internal suspend fun currentRows(g: Graph): List<ChatItem> =
-        (RemoteHub.session.value?.db ?: g.db).chat().all().first().takeLast(120)
+        (RemoteHub.session.value?.db ?: g.db).chat().latest(120).takeLast(120)
 }

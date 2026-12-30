@@ -302,7 +302,7 @@ class LiveAssistant(
     private fun readAwayReplies() {
         val pending = LivePending.peek(context, clock()) ?: return
         scope.launch {
-            val all = runCatching { (RemoteHub.session.value?.db ?: g.db).chat().all().first() }.getOrNull().orEmpty()
+            val all = runCatching { (RemoteHub.session.value?.db ?: g.db).chat().latest(AssistContextSource.ROWS) }.getOrNull().orEmpty()
             LivePending.clear(context)
             val away = LiveTruth.missed(all, pending.base, pending.told)
             // Background context, never read out: he wants them known, not spoken (8 Dec 2026).
