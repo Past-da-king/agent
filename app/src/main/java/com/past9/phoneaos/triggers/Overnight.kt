@@ -78,7 +78,7 @@ object Overnight {
         try {
             val s = g.settings.state.value
             val since = g.settings.extra("overnight_last")?.toLongOrNull() ?: (System.currentTimeMillis() - 86_400_000L)
-            val chat = g.db.chat().all().first()
+            val chat = g.db.chat().talkSince(since)
             val recent = chat.filter { it.createdAt > since && it.kind in setOf("user", "agent", "voice", "helper") }
                 .joinToString("\n") { when (it.kind) {
                     "user" -> "USER: " + it.text.take(800)

@@ -95,7 +95,7 @@ object LiveHost {
         assistant = a
         follow?.cancel()
         follow = scope.launch {
-            val rows = RemoteHub.session.flatMapLatest { (it?.db ?: g.db).chat().all() }
+            val rows = RemoteHub.session.flatMapLatest { (it?.db ?: g.db).chat().tail(AssistContextSource.ROWS) }
             val working = RemoteHub.session.flatMapLatest { it?.status ?: g.runtime.status }
             combine(rows, working) { r, w -> r to w.working }.collect { (r, w) -> assistant?.onRows(r, w) }
         }
@@ -115,7 +115,7 @@ object LiveHost {
         feedJob = scope.launch {
             var after: Long? = null
             var old: Set<String>? = null
-            val rows = RemoteHub.session.flatMapLatest { (it?.db ?: g.db).chat().all() }
+            val rows = RemoteHub.session.flatMapLatest { (it?.db ?: g.db).chat().tail(AssistContextSource.ROWS) }
             val working = RemoteHub.session.flatMapLatest { it?.status ?: g.runtime.status }
             // On mobile data the computer streams the helper cards only while somebody is watching them.
             val cards = RemoteHub.session.flatMapLatest { s -> s?.setHelpersOpen(true); s?.cards ?: flowOf(null) }

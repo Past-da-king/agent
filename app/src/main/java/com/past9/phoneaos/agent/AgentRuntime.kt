@@ -266,8 +266,8 @@ class AgentRuntime(
     internal suspend fun resumeCutOffHelpers(atStart: Boolean = false) = resumeLock.withLock {
         val now = System.currentTimeMillis()
         // Working or paused, and not running in this process. On the safety-net check a helper started a moment ago is left alone.
-        val cut = db.chat().all().first().filter { r ->
-            r.kind == "helper" && JSONObject(r.meta).optString("state").let { it == "working" || it == "interrupted" } && !helpers.containsKey(r.id) &&
+        val cut = db.chat().helperRows().filter { r ->
+            JSONObject(r.meta).optString("state").let { it == "working" || it == "interrupted" } && !helpers.containsKey(r.id) &&
                 (atStart || now - JSONObject(r.meta).optLong("startedAt", 0) > 45_000)
         }
         // The subscription runtime can take a moment to be ready on a fresh start.
@@ -296,7 +296,7 @@ class AgentRuntime(
             val label = meta.optString("label").ifBlank { "Helper" }
             val session = meta.optString("session").takeIf { it.isNotBlank() }
             // What it had already done, from its own activity trail, so it carries on instead of starting over.
-            val trail = db.chat().all().first().filter { it.kind == "activity" && JSONObject(it.meta).optLong("helper") == row.id }.takeLast(8).joinToString("\n") { "- ${it.text}" }
+            val trail = db.chat().helperSteps().asReversed().filter { JSONObject(it.meta).optLong("helper") == row.id }.takeLast(8).joinToString("\n") { "- ${it.text}" }
             meta.optString("profile").takeIf { it.isNotBlank() }?.let { n -> profiles.find(n)?.let { helperProfile[row.id] = it.id } }
             meta.put("state", "working").remove("result")
             db.chat().update(row.copy(meta = meta.put("resumes", tries + 1).put("totalResumes", meta.optInt("totalResumes") + 1).put("stepsAtResume", steps).put("startedAt", System.currentTimeMillis()).toString()))
@@ -1434,10 +1434,10 @@ class AgentRuntime(
 
     /** What every helper is doing (running ones first), for helpers_status. */
     private suspend fun helpersReport(): String {
-        val all = db.chat().all().first()
-        val hs = all.filter { it.kind == "helper" }.takeLast(10)
+        val hs = db.chat().helperRows().takeLast(10)
         if (hs.isEmpty()) return "No helpers have run yet."
         val nowMs = System.currentTimeMillis()
+        val all = db.chat().helperSteps().asReversed()
         return hs.sortedByDescending { JSONObject(it.meta).optString("state") == "working" }.joinToString("\n\n") { h ->
             val m = JSONObject(h.meta); val st = m.optString("state")
             val mins = ((m.optLong("endedAt").takeIf { it > 0 } ?: nowMs) - m.optLong("startedAt", h.createdAt)) / 60_000

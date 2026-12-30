@@ -213,7 +213,10 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (offerReliability) com.past9.phoneaos.ui.screens.ReliabilitySheet { offerReliability = false }
-        val items by remember(dataDb) { dataDb.chat().all() }.collectAsStateWithLifecycle(emptyList())
+        // The newest part of the chat, never the whole of it (data/ChatFeed.kt); Earlier messages takes it further back.
+        val chatLimit = remember(dataDb) { kotlinx.coroutines.flow.MutableStateFlow(com.past9.phoneaos.data.ChatFeed.TAIL) }
+        val feed by remember(dataDb) { com.past9.phoneaos.data.ChatFeed.follow(dataDb.chat(), chatLimit) }.collectAsStateWithLifecycle(com.past9.phoneaos.data.ChatFeed())
+        val items = feed.all
         val remoteStatus by (remote?.status ?: g.runtime.status).collectAsStateWithLifecycle()
         val liveCards = remote?.cards?.collectAsStateWithLifecycle()?.value
         // ONE working number for the whole app: the Home header, the agents pill and the Working list all count the same
@@ -280,6 +283,7 @@ class MainActivity : ComponentActivity() {
         // under a reply notification takes it away: it has been read.
         LaunchedEffect(route) {
             com.past9.phoneaos.system.ChatOnScreen.route = route
+            if (route == "home") chatLimit.value = com.past9.phoneaos.data.ChatFeed.TAIL
             if (route == "chat") com.past9.phoneaos.system.AndroidPhone.clearReply(this@MainActivity)
         }
         val scope = rememberCoroutineScope()
@@ -682,7 +686,10 @@ class MainActivity : ComponentActivity() {
                     // A New chat starts the screen over: no scroll place, unread divider or opened row from the old chat.
                     val chatEpoch by g.runtime.chatEpoch.collectAsStateWithLifecycle()
                     androidx.compose.runtime.key(chatEpoch) {
-                    ChatScreen(items, status, settings.agentName, settings.userName, browserLive, draft, { draft = it },
+                    // The words are handed over as a way to read them, not as a value: a letter then redraws the message box alone.
+                    ChatScreen(feed.chat, status, settings.agentName, settings.userName, browserLive, { mainBox.draft }, { mainBox.draft = it },
+                        offThread = feed.hidden, more = feed.more, onEarlier = { chatLimit.value = maxOf(chatLimit.value, feed.chat.size) + com.past9.phoneaos.data.ChatFeed.TAIL },
+                        onReach = { id -> scope.launch { chatLimit.value = maxOf(chatLimit.value, dataDb.chat().countFrom(id) + 20) } },
                         listening = composerTools.listening(mainBox), live = liveUi, showBackground = settings.showBackgroundMessages,
                         readMark = { g.settings.extra("chatRead")?.toLongOrNull() ?: Long.MAX_VALUE },
                         onRead = { id -> if (id > (g.settings.extra("chatRead")?.toLongOrNull() ?: 0L)) g.settings.setExtra("chatRead", id.toString()) },

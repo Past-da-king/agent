@@ -115,9 +115,33 @@ interface NotificationDao {
     @Query("SELECT COUNT(*) FROM notifications WHERE pkg = :pkg AND title = :title AND text = :text AND postedAt > :since") suspend fun dupes(pkg: String, title: String, text: String, since: Long): Int
 }
 
+private const val TAIL = "SELECT * FROM chat_items WHERE id >= COALESCE((SELECT MIN(id) FROM (SELECT id FROM chat_items ORDER BY id DESC LIMIT :limit)), 0) " +
+    "OR kind IN ('question', 'approval') OR (kind = 'helper' AND (meta LIKE '%\"state\":\"working\"%' OR meta LIKE '%\"state\":\"interrupted\"%')) ORDER BY id"
+
 @Dao
 interface ChatDao {
+    /**
+     * EVERY row, read again on every change. Only for tests: a linked phone's copy of the main chat grows by hundreds of
+     * rows a day, and following it whole froze the app while he typed (30 Dec 2026, ChatFeed.kt). The app reads [tail].
+     */
     @Query("SELECT * FROM chat_items ORDER BY id") fun all(): Flow<List<ChatItem>>
+    /**
+     * The newest [limit] rows, plus the few older ones a screen still needs wherever they are: the cards (Needs you and
+     * Approvals list them) and the helpers that say they are at work. In order.
+     */
+    @Query(TAIL) fun tail(limit: Int): Flow<List<ChatItem>>
+    /** [tail], once. */
+    @Query(TAIL) suspend fun latest(limit: Int): List<ChatItem>
+    /** How many rows there are from [id] on: how far back a chat has to reach to hold that row. */
+    @Query("SELECT COUNT(*) FROM chat_items WHERE id >= :id") suspend fun countFrom(id: Long): Int
+    /** The message whose turn a row before [id] belongs to: who a cut-off turn was for (ChatFeed). */
+    @Query("SELECT * FROM chat_items WHERE id < :id AND kind = 'user' ORDER BY id DESC LIMIT 1") suspend fun userBefore(id: Long): ChatItem?
+    /** One stretch of the chat after [after], for a job that has to look at every row without holding them all. */
+    @Query("SELECT * FROM chat_items WHERE id > :after ORDER BY id LIMIT :limit") suspend fun pageAfter(after: Long, limit: Int): List<ChatItem>
+    @Query("SELECT * FROM chat_items WHERE kind = 'helper' ORDER BY id") suspend fun helperRows(): List<ChatItem>
+    /** The helpers' own steps (a step of the main agent has no helper in its meta). */
+    @Query("SELECT * FROM chat_items WHERE kind = 'activity' AND meta LIKE '%\"helper\"%' ORDER BY id DESC LIMIT :limit") suspend fun helperSteps(limit: Int = 1000): List<ChatItem>
+    @Query("SELECT * FROM chat_items WHERE createdAt > :since AND kind IN ('user', 'agent', 'voice', 'helper') ORDER BY id") suspend fun talkSince(since: Long): List<ChatItem>
     @Insert suspend fun insert(item: ChatItem): Long
     @Update suspend fun update(item: ChatItem)
     @Query("SELECT * FROM chat_items WHERE id = :id") suspend fun get(id: Long): ChatItem?

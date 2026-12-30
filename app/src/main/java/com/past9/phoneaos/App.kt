@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.debounce
 
@@ -149,7 +150,11 @@ class Graph(context: Context) {
             val source = r?.db ?: db
             var primed = false
             val asked = HashSet<Long>()
-            source.chat().all().map { items -> if (!primed) { primed = true; markHeard(items.map { it.id }); emptyList() } else items }
+            // The newest rows are enough to see a note land; one older than what was there at the start is history.
+            var floor = Long.MIN_VALUE
+            source.chat().tail(300).conflate().map { items ->
+                if (!primed) { primed = true; floor = items.takeLast(300).firstOrNull()?.id ?: Long.MIN_VALUE; markHeard(items.map { it.id }); emptyList() } else items.filter { it.id >= floor }
+            }
                 .map { items -> Triple(r, items, asked) }
         }.collect { (r, items, asked) ->
             if (items.isEmpty()) return@collect
@@ -229,6 +234,7 @@ class App : Application(), coil.ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         CrashGuard.install(this)
+        kotlin.concurrent.thread(name = "aos-exits") { com.past9.phoneaos.agent.Crashes.noteExits(this) }
         // What is in the message boxes, and any dictation the last run was cut off in.
         com.past9.phoneaos.data.DraftStore.init(java.io.File(filesDir, "drafts"))
         com.past9.phoneaos.voice.DictationHub.onProcessStart(this)
@@ -260,7 +266,7 @@ object CrashGuard {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             com.past9.phoneaos.agent.Crashes.record(app, "thread ${t.name}: ${e::class.java.simpleName} ${e.message}", e)
-            if (!contain(t)) previous?.uncaughtException(t, e)
+            if (!contain(t)) { com.past9.phoneaos.agent.Crashes.closing(app, t, e); previous?.uncaughtException(t, e) }
         }
     }
 }

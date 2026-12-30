@@ -94,10 +94,12 @@ fun MemoryScreen(memories: List<MemoryRow>, actions: MemoryActions, bottomPaddin
     var busy by remember { mutableStateOf<String?>(null) }
     val kinds = remember(memories) { memories.map { it.kind }.distinct().sorted() }
     val unsorted = remember(memories) { memories.count { isUnsorted(it) } }
-    val shown = remember(memories, query, kind, unsortedOnly) {
-        val k = memories.filter { (kind == null || it.kind == kind) && (!unsortedOnly || isUnsorted(it)) }
-        if (query.isBlank()) k else Recall.rank(query, k, 200)
+    val inKind = remember(memories, kind, unsortedOnly) { memories.filter { (kind == null || it.kind == kind) && (!unsortedOnly || isUnsorted(it)) } }
+    // Every page is read for every search: off the UI thread, so the keyboard never waits for it.
+    val found by produceState<List<MemoryRow>?>(null, inKind, query) {
+        value = if (query.isBlank()) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Recall.rank(query, inKind, 200) }
     }
+    val shown = if (query.isBlank()) inKind else found ?: inKind
     // Back up or bring back memory as one zip: the system file picker chooses where it goes and what comes in.
     val savingLabel = stringResource(R.string.memory_busy_saving); val importingLabel = stringResource(R.string.memory_busy_importing)
     val exportTo = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip")) { uri -> if (uri != null) { busy = savingLabel; note = null; actions.onExport(uri) { busy = null; note = it } } }

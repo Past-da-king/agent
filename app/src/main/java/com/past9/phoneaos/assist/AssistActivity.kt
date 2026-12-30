@@ -126,7 +126,7 @@ class AssistActivity : ComponentActivity() {
         val st = g.settings.state.value
         // The same chat the app shows: this phone's own, or the linked computer's.
         follow = lifecycleScope.launch {
-            launch { RemoteHub.session.flatMapLatest { (it?.db ?: g.db).chat().all() }.collectLatest { rows = it; refresh() } }
+            launch { RemoteHub.session.flatMapLatest { (it?.db ?: g.db).chat().tail(AssistContextSource.ROWS) }.collectLatest { rows = it; refresh() } }
             launch { RemoteHub.session.flatMapLatest { it?.status ?: g.runtime.status }.collectLatest { working = it.working; helpersRunning = it.helpers; refresh() } }
             // Test builds: words put in by hand, as if spoken.
             // Live voice: the session is the host's; this sheet only shows it.

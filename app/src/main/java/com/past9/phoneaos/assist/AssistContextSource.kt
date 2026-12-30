@@ -27,6 +27,8 @@ import org.json.JSONObject
 @OptIn(ExperimentalCoroutinesApi::class)
 object AssistContextSource {
     /** A cold start: the link to the computer may still be opening. Wait for it this long rather than read this phone's empty chat. */
+    /** How much of the chat the context is made from: the newest rows, and every card still waiting. */
+    const val ROWS = 400
     const val LINK_WAIT_MS = 3_000L
     /** The computer's helper cards may still be on their way once the link is up. */
     const val CARDS_WAIT_MS = 1_200L
@@ -40,7 +42,7 @@ object AssistContextSource {
         var r: RemoteSession? = RemoteHub.session.value
         val linkOn = RemoteHub.link.value?.on == true
         if (r == null && linkOn) r = withTimeoutOrNull(LINK_WAIT_MS) { RemoteHub.session.filterNotNull().first() }
-        val rows = (r?.db ?: g.db).chat().all().first()
+        val rows = (r?.db ?: g.db).chat().latest(ROWS)
         val st = (r?.status ?: g.runtime.status).value
         var cards = r?.cards?.value
         if (r != null && cards == null) cards = withTimeoutOrNull(CARDS_WAIT_MS) { r.cards.filterNotNull().first() }
@@ -53,7 +55,7 @@ object AssistContextSource {
 
     /** The context as it changes: the chat, the cards or the status moving rebuilds it. Same inputs as [snapshot]. */
     fun updates(context: Context, g: Graph, refs: AskRefs = AskRefs()): Flow<AssistContext> {
-        val rows = RemoteHub.session.flatMapLatest { (it?.db ?: g.db).chat().all() }
+        val rows = RemoteHub.session.flatMapLatest { (it?.db ?: g.db).chat().tail(ROWS) }
         val status = RemoteHub.session.flatMapLatest { it?.status ?: g.runtime.status }
         val cards: Flow<List<LiveCard>?> = RemoteHub.session.flatMapLatest { it?.cards ?: flowOf(null) }
         return combine(rows, status, cards) { r, s, c ->

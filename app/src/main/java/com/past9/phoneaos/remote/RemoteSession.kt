@@ -191,14 +191,6 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
     }
     private fun mayPause() = mayPauseLink(foreground, turnRunning, jobsRunning.get(), metered)
     private fun readMetered(): Boolean = runCatching { cm?.isActiveNetworkMetered ?: false }.getOrDefault(false)
-    init {
-        metered = readMetered()
-        runCatching { cm?.registerDefaultNetworkCallback(netCb) }
-        runCatching {
-            val f = android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_ON).apply { addAction(android.content.Intent.ACTION_USER_PRESENT) }
-            app.registerReceiver(screenCb, f)
-        }
-    }
     @Volatile private var current: Pick? = null
     @Volatile private var turnRunning = false
     /**
@@ -238,6 +230,16 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
     private val pendingSends = java.util.concurrent.atomic.AtomicInteger()
     /** The brain the chat was last told is standing in, so it says so once. */
     @Volatile private var standIn: String? = null
+
+    // Below every field start() uses: the network callback can come before the constructor is done, and it starts the link.
+    init {
+        metered = readMetered()
+        runCatching { cm?.registerDefaultNetworkCallback(netCb) }
+        runCatching {
+            val f = android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_ON).apply { addAction(android.content.Intent.ACTION_USER_PRESENT) }
+            app.registerReceiver(screenCb, f)
+        }
+    }
 
     fun start() {
         if (loop?.isActive == true) return
@@ -1015,8 +1017,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         val rows = if (only == null) db.chat().workingHelperRows()
         else listOfNotNull(db.chat().get(only)).filter { it.kind == "helper" && JSONObject(it.meta).optString("state") == "working" }
         if (rows.isEmpty()) return
-        val all = db.chat().all().first()
-        val steps = all.filter { it.kind == "activity" && JSONObject(it.meta).has("helper") }.groupBy { JSONObject(it.meta).optLong("helper") }
+        val steps = db.chat().helperSteps().asReversed().filter { JSONObject(it.meta).has("helper") }.groupBy { JSONObject(it.meta).optLong("helper") }
         val plan = HelperLive.reapPlan(rows.map { HelperView(it, steps[it.id].orEmpty()) })
         plan.forEach { r -> runCatching { db.chat().update(r.row.copy(meta = r.meta)) } }
         if (plan.isNotEmpty()) android.util.Log.i("HelperLive", "wrote back ${plan.size} helper row(s) that had stopped working")
@@ -1037,8 +1038,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         val at = System.currentTimeMillis()
         val rows = db.chat().workingHelperRows()
         if (rows.isNotEmpty()) {
-            val all = db.chat().all().first()
-            val steps = all.filter { it.kind == "activity" && JSONObject(it.meta).has("helper") }.groupBy { JSONObject(it.meta).optLong("helper") }
+            val steps = db.chat().helperSteps().asReversed().filter { JSONObject(it.meta).has("helper") }.groupBy { JSONObject(it.meta).optLong("helper") }
             var wrote = 0
             for (row in rows.take(MAX_HELPER_CHECKS)) {
                 val rid = runCatching { JSONObject(row.meta).optString("rid") }.getOrDefault("")
@@ -1086,8 +1086,14 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
      */
     private suspend fun closeBeforeDivider(divider: Long, seenAt: Long = System.currentTimeMillis()) = runCatching {
         // A message still waiting in the outbox is never cleared: it has not reached a computer yet (Outbox.kt).
-        val gone = db.chat().all().first().filter { RemoteRows.closedByNewChat(it, divider, seenAt) && !it.meta.contains("\"outbox\"") }.map { it.id }
-        if (gone.isNotEmpty()) db.openHelper.writableDatabase.execSQL("DELETE FROM chat_items WHERE id IN (${gone.joinToString(",")})")
+        val gone = ArrayList<Long>()
+        var at = Long.MIN_VALUE
+        while (true) {
+            val page = db.chat().pageAfter(at, 500)
+            page.forEach { if (RemoteRows.closedByNewChat(it, divider, seenAt) && !it.meta.contains("\"outbox\"")) gone += it.id }
+            at = page.lastOrNull()?.id ?: break
+        }
+        gone.chunked(400).forEach { part -> db.openHelper.writableDatabase.execSQL("DELETE FROM chat_items WHERE id IN (${part.joinToString(",")})") }
     }
     private var reloadJob: Job? = null
     private fun reloadSoon() { reloadJob?.cancel(); reloadJob = scope.launch { delay(400); runCatching { reloadAll() } } }
