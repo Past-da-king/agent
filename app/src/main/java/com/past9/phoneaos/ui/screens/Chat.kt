@@ -146,7 +146,7 @@ data class ChatActions(
  * or the user said something else in between (helpers keep working while they talk).
  */
 fun quotedFor(item: ChatItem, items: List<ChatItem>, byId: Map<Long, ChatItem>): ChatItem? {
-    val meta = JSONObject(item.meta)
+    val meta = item.json
     val qid = meta.optLong("replyTo").takeIf { it > 0 } ?: return null
     // His own reply (11 Dec 2026): it quotes whatever it answers, and the quote is kept on the row, so it still shows
     // after the message it answers has scrolled out of the loaded history.
@@ -162,7 +162,7 @@ fun quotedFor(item: ChatItem, items: List<ChatItem>, byId: Map<Long, ChatItem>):
     val interrupted = meta.optBoolean("late") || meta.has("branch") || between.any { it.kind == "user" }
     // Quote once: the first message of a late answer carries it, the rest of that answer follows it.
     val alreadyQuoted = between.lastOrNull { it.kind == "agent" || it.kind == "report" || it.kind == "user" }
-        ?.let { prev -> prev.kind != "user" && JSONObject(prev.meta).optLong("replyTo") == q.id && JSONObject(prev.meta).optBoolean("late") == meta.optBoolean("late") } == true
+        ?.let { prev -> prev.kind != "user" && prev.json.optLong("replyTo") == q.id && prev.json.optBoolean("late") == meta.optBoolean("late") } == true
     return q.takeIf { interrupted && !alreadyQuoted }
 }
 
@@ -218,9 +218,9 @@ fun group(items: List<ChatItem>, hideHelpers: Boolean = false, background: Set<L
     // If that reply never came (the turn failed), the helper stays so its result isn't lost.
     val lastAgentAt = items.filter { it.kind == "agent" }.maxOfOrNull { it.createdAt } ?: 0L
     // A helper's own steps, so HelperLive sees the newest sign of life it has (its steps are what move while it works).
-    val stepsOf = items.filter { it.kind == "activity" && JSONObject(it.meta).has("helper") }.groupBy { JSONObject(it.meta).optLong("helper") }
+    val stepsOf = items.filter { it.kind == "activity" && it.json.has("helper") }.groupBy { it.json.optLong("helper") }
     items.forEach {
-        val m = JSONObject(it.meta)
+        val m = it.json
         // A background row is not drawn: it folds into one quiet line where it was, and stays in the data either way.
         if (it.id in background) { flush(); flushCall(); bg += it; return@forEach }
         flushBg()
@@ -439,7 +439,7 @@ fun ChatScreen(
     // keep the header on "Waiting for you" all afternoon (7 Dec 2026), even while the agent was working.
     val waitingOnYou = run {
         val card = items.lastOrNull { it.kind == "question" || it.kind == "approval" } ?: return@run false
-        if (JSONObject(card.meta).has("answer")) return@run false
+        if (card.json.has("answer")) return@run false
         val lastWord = items.lastOrNull { it.kind == "agent" || it.kind == "user" }
         lastWord == null || lastWord.id < card.id
     }
@@ -607,13 +607,13 @@ private fun ThreadItem(
                 "voice" -> VoiceBubble(item)
                 // A call held through the computer: one tidy row (duration, last thing said, tap for the words).
                 "call" -> CallLogRow(item, agentName)
-                "card" -> { val id = JSONObject(item.meta).optString("card"); com.past9.phoneaos.ui.CardChatRow(LocalCards.current.firstOrNull { it.id == id }, item.text) { actions.onCard(id) } }
+                "card" -> { val id = item.json.optString("card"); com.past9.phoneaos.ui.CardChatRow(LocalCards.current.firstOrNull { it.id == id }, item.text) { actions.onCard(id) } }
                 // A video, picture or sound an agent showed on the computer, playing here (0.15.27).
                 "media" -> com.past9.phoneaos.ui.MediaChatRow(item, rs)
                 // An old double-texting row (before 8 Dec 2026): it loads, and draws nothing.
                 "branch" -> {}
-                "helper" -> HelperRow(item, items.filter { a -> a.kind == "activity" && JSONObject(a.meta).optLong("helper") == item.id })
-                "activity" -> if (JSONObject(item.meta).has("file")) FileCard(item) else ImageActivity(item)
+                "helper" -> HelperRow(item, items.filter { a -> a.kind == "activity" && a.json.optLong("helper") == item.id })
+                "activity" -> if (item.json.has("file")) FileCard(item) else ImageActivity(item)
                 else -> { val sent = com.past9.phoneaos.remote.Mentions.noticeOf(item.meta)
                     val answer = if (sent == null) com.past9.phoneaos.remote.Mentions.replyOf(item.meta) else null
                     val helper = com.past9.phoneaos.remote.Give.answerOf(item.meta)
@@ -787,7 +787,7 @@ private fun Welcome(userName: String, modifier: Modifier, onSend: (String) -> Un
 internal fun VoiceBubble(item: ChatItem) {
     val cs = MaterialTheme.colorScheme
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val meta = remember(item.meta) { JSONObject(item.meta) }
+    val meta = remember(item.meta) { item.json }
     val notes = remember(ctx) { com.past9.phoneaos.App.graph(ctx).voiceNotes }
     val playback = remember(item.id) { notes.get(item.id) }
     val playing = playback.playing
@@ -880,11 +880,11 @@ internal fun UserBubble(item: ChatItem) {
     val text = item.text
     // Not his: a project, the main agent, a call or a helper wrote it (meta.via, as the computer marks it). It says who,
     // in a neutral bubble, never his own colour (22 Oct 2026: other agents' messages showed as if he sent them).
-    val sender = com.past9.phoneaos.remote.Sender.of(item.meta, item.text)
+    val sender = com.past9.phoneaos.remote.Sender.of(item)
     if (sender != null) {
         AgentSenderCard(sender, com.past9.phoneaos.remote.Sender.body(text))
     }
-    val rowMeta = runCatching { JSONObject(item.meta) }.getOrDefault(JSONObject())
+    val rowMeta = item.json
     val images = rowMeta.optJSONArray("images")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
     if (images.isNotEmpty()) Box(Modifier.fillMaxWidth().padding(start = 64.dp, bottom = 6.dp), contentAlignment = Alignment.CenterEnd) {
         com.past9.phoneaos.ui.ImageStrip(images.map { com.past9.phoneaos.ui.ChatImage(java.io.File(it).toURI().toString(), stringResource(R.string.chat_your_photo)) })
@@ -1076,7 +1076,7 @@ private fun senderIcon(s: com.past9.phoneaos.remote.Sender): ImageVector = when 
 
 @Composable
 private fun AgentMessage(item: ChatItem, quoted: ChatItem? = null, onQuote: (Long) -> Unit = {}, selecting: Boolean = false) {
-    val routine = JSONObject(item.meta).optString("routine")
+    val routine = item.json.optString("routine")
     Column(Modifier.fillMaxWidth().padding(end = 12.dp, top = 2.dp)) {
         if (quoted != null) { ReplyQuote(quoted) { onQuote(quoted.id) }; Spacer(Modifier.height(8.dp)) }
         if (routine.isNotEmpty()) {
@@ -1105,7 +1105,7 @@ fun ReplyQuote(quoted: ChatItem, onClick: () -> Unit) {
             Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.AutoMirrored.Rounded.Reply, null, Modifier.size(14.dp), tint = cs.primary); Spacer(Modifier.width(4.dp))
-                    Text(com.past9.phoneaos.remote.Sender.of(quoted.meta, quoted.text)?.let { stringResource(R.string.chat_replying_to, it.line.removePrefix("From ")) } ?: stringResource(R.string.chat_replying_to_you), style = MaterialTheme.typography.labelMedium, color = cs.primary)
+                    Text(com.past9.phoneaos.remote.Sender.of(quoted)?.let { stringResource(R.string.chat_replying_to, it.line.removePrefix("From ")) } ?: stringResource(R.string.chat_replying_to_you), style = MaterialTheme.typography.labelMedium, color = cs.primary)
                 }
                 AgentText(quoted.text.substringBefore("\n\n[Attached document:").trim().ifBlank { stringResource(R.string.chat_photo_or_document) }, style = MaterialTheme.typography.bodySmall,
                     color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -1117,7 +1117,7 @@ fun ReplyQuote(quoted: ChatItem, onClick: () -> Unit) {
 /** A long answer, kept out of the chat: what it is, the takeaway, and one way in. */
 @Composable
 fun ReportCard(item: ChatItem, onOpen: () -> Unit) {
-    val meta = JSONObject(item.meta)
+    val meta = item.json
     val cs = MaterialTheme.colorScheme
     val minutes = (meta.optInt("words") / 220).coerceAtLeast(1)
     Surface(onClick = onOpen, shape = RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.lg), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
@@ -1206,28 +1206,28 @@ private fun StepsRow(items: List<ChatItem>) {
     Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { open = !open }.padding(vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(28.dp).clip(RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.sm)).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
-                Icon(iconFor(JSONObject(last.meta).optString("tool")), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                Icon(iconFor(last.json.optString("tool")), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
             }
             Spacer(Modifier.width(10.dp))
             AgentText(stepLabel(last.text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = if (open) 3 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (items.size > 1) {
-                val routine = items.all { JSONObject(it.meta).optString("by") == "routine" }
+                val routine = items.all { it.json.optString("by") == "routine" }
                 Text(if (routine) pluralStringResource(R.plurals.chat_routine_steps_count, items.size, items.size) else pluralStringResource(R.plurals.chat_steps_count, items.size, items.size), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 8.dp))
             }
             if (items.size > 1) Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (open) stringResource(R.string.chat_hide_steps) else stringResource(R.string.chat_show_steps), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        AnimatedVisibility(open && (items.size > 1 || JSONObject(last.meta).has("result")), enter = expandVertically(spring(0.8f, 380f)) + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+        AnimatedVisibility(open && (items.size > 1 || last.json.has("result")), enter = expandVertically(spring(0.8f, 380f)) + fadeIn(), exit = shrinkVertically() + fadeOut()) {
             Column(Modifier.padding(start = 38.dp, top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items.forEach { a ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(iconFor(JSONObject(a.meta).optString("tool")), null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.outline)
+                        Icon(iconFor(a.json.optString("tool")), null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.outline)
                         Spacer(Modifier.width(8.dp))
-                        val by = JSONObject(a.meta).optString("by").takeIf { it.isNotBlank() && it != "main" }
+                        val by = a.json.optString("by").takeIf { it.isNotBlank() && it != "main" }
                         AgentText((by?.let { "$it: " } ?: "") + a.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     // A command on a machine: its last lines of output, terminal style.
-                    JSONObject(a.meta).optString("result").takeIf { it.isNotBlank() && JSONObject(a.meta).optString("tool") == "machine" }?.let { out ->
+                    a.json.optString("result").takeIf { it.isNotBlank() && a.json.optString("tool") == "machine" }?.let { out ->
                         Surface(shape = RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.sm), color = com.past9.phoneaos.ui.theme.Media.terminal, modifier = Modifier.fillMaxWidth().padding(start = 22.dp)) {
                             Text(out.trim().lines().takeLast(8).joinToString("\n"), Modifier.horizontalScroll(rememberScrollState()).padding(10.dp),
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = com.past9.phoneaos.ui.theme.Media.onTerminal)
@@ -1241,7 +1241,7 @@ private fun StepsRow(items: List<ChatItem>) {
 
 @Composable
 private fun ImageActivity(item: ChatItem) {
-    val path = JSONObject(item.meta).optString("image")
+    val path = item.json.optString("image")
     val picture = com.past9.phoneaos.ui.rememberChatPicture(path, item.meta)
     val bmp = picture.image
     AppCard(padding = PaddingValues(10.dp)) {
@@ -1278,7 +1278,7 @@ val LocalDismissHelper = androidx.compose.runtime.staticCompositionLocalOf<((Lon
 
 @Composable
 fun QuestionCard(item: ChatItem, onAnswer: (Long, String) -> Unit, onBrowser: () -> Unit) {
-    val meta = JSONObject(item.meta); val answer = meta.optString("answer")
+    val meta = item.json; val answer = meta.optString("answer")
     val opts = meta.optJSONArray("options")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
     if (answer.isEmpty()) {
         // Waiting on you: an OpenUI card with one button per answer, and always a No.
@@ -1324,7 +1324,7 @@ private fun StatusChip(text: String) {
 @Composable
 fun ConnectCard(item: ChatItem, onAnswer: (Long, String) -> Unit) {
     val req = com.past9.phoneaos.tools.ConnectRequest.parse(item.text) ?: return
-    val answer = JSONObject(item.meta).optString("answer")
+    val answer = item.json.optString("answer")
     val cs = MaterialTheme.colorScheme
     if (answer.isNotEmpty()) {
         // Settled: a quiet one-liner so the chat isn't full of old cards.
@@ -1349,7 +1349,7 @@ fun ConnectCard(item: ChatItem, onAnswer: (Long, String) -> Unit) {
                 }
             }
             Spacer(Modifier.height(14.dp))
-            WhyLine(JSONObject(item.meta), cs.onSurfaceVariant)
+            WhyLine(item.json, cs.onSurfaceVariant)
             val why = req.reason.removePrefix("so I can ").removePrefix("So I can ").trim().trimEnd('.', '?')
             Text(if (why.isNotBlank()) stringResource(R.string.chat_connect_why, why) else stringResource(R.string.chat_connect_needs, req.name), style = MaterialTheme.typography.bodyLarge, color = cs.onSurface)
             Spacer(Modifier.height(10.dp))
@@ -1401,7 +1401,7 @@ fun readableFields(o: JSONObject): List<Pair<String, String>> {
 /** A file the agent handed over (e.g. from one of your machines): what it is, and Open or Save it to Downloads. */
 @Composable
 private fun FileCard(item: ChatItem) {
-    val meta = JSONObject(item.meta)
+    val meta = item.json
     val file = java.io.File(meta.optString("file"))
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -1480,7 +1480,7 @@ fun HoldToApprove(onDone: () -> Unit) {
 
 @Composable
 private fun Notice(item: ChatItem) {
-    val err = JSONObject(item.meta).optBoolean("error")
+    val err = item.json.optBoolean("error")
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         if (err) { Icon(Icons.Rounded.ErrorOutline, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error); Spacer(Modifier.width(6.dp)) }
         AgentText(item.text, style = MaterialTheme.typography.bodySmall, color = if (err) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)

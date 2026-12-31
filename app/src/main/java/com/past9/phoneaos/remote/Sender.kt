@@ -24,14 +24,12 @@ data class Sender(val from: String, val name: String, val chat: String, val titl
         val KINDS = setOf("main", "project", "call", "helper", "routine", "worker", "system", "device", "desk")
 
         /** The sender of a row's meta (JSON text), or null when the person wrote it himself. */
-        fun of(meta: String, text: String = ""): Sender? {
-            val parsed = runCatching { JSONObject(meta.ifBlank { "{}" }) }.getOrNull()
-            if (parsed != null) {
-                of(parsed)?.let { return it }
-                if (parsed.optBoolean("own", false)) return null
-            }
-            return legacy(text)
-        }
+        fun of(meta: String, text: String = ""): Sender? = of(runCatching { JSONObject(meta.ifBlank { "{}" }) }.getOrNull() ?: JSONObject(), text)
+
+        /** A row of the chat: its meta is parsed once (ChatItem.json). */
+        fun of(item: com.past9.phoneaos.data.ChatItem): Sender? = of(item.json, item.text)
+
+        private fun of(parsed: JSONObject, text: String): Sender? = of(parsed) ?: if (parsed.optBoolean("own", false)) null else legacy(text)
 
         /** Only anchored historical app envelopes are recovered. Ordinary prose is never guessed. */
         fun legacy(text: String): Sender? {
@@ -62,6 +60,8 @@ data class Sender(val from: String, val name: String, val chat: String, val titl
 
         /** Whether a chat row is the person's own words: a "user" row nobody else is marked as having sent. */
         fun isHis(kind: String, meta: String, text: String = ""): Boolean = kind == "user" && of(meta, text) == null
+
+        fun isHis(item: com.past9.phoneaos.data.ChatItem): Boolean = item.kind == "user" && of(item) == null
 
         /** The meta a call's hand-off carries when this phone writes it itself. */
         fun callVia(device: String = ""): JSONObject = JSONObject().put("from", "call").put("name", device).put("chat", "")

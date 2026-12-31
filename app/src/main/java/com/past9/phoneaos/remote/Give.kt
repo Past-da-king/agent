@@ -96,7 +96,7 @@ object Give {
     private fun json(meta: String) = runCatching { JSONObject(meta.ifBlank { "{}" }) }.getOrNull() ?: JSONObject()
 
     /** The computer's id of his message; it has one from the moment he sends it (Outbox.echo). */
-    fun source(item: ChatItem): String = json(item.meta).optString("rid")
+    fun source(item: ChatItem): String = item.json.optString("rid")
 
     /** His own words, whole: never a row an agent, a call or the app wrote, nor one still being written down. */
     fun mayGive(item: ChatItem): Boolean = source(item).isNotBlank() && SendToChat.payload(item) != null
@@ -116,7 +116,7 @@ object Give {
     }
 
     /** A helper he started from a message of his: that message's row on the computer, or "". */
-    fun givenFrom(item: ChatItem): String = if (item.kind == "helper" && "\"given\"" in item.meta) json(item.meta).optString("given") else ""
+    fun givenFrom(item: ChatItem): String = if (item.kind == "helper" && "\"given\"" in item.meta) item.json.optString("given") else ""
 
     fun mayStart(all: List<Giving>, source: String, model: GiveModel, now: Long): Boolean = all.none {
         !it.isReply && it.source == source && (it.state == Giving.State.WAITING ||

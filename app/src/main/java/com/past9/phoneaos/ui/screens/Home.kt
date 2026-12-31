@@ -695,7 +695,7 @@ private fun CompactNeedsYouCard(q: ChatItem, actions: HomeActions) {
     val cs = MaterialTheme.colorScheme
     val approval = q.text.startsWith("APPROVAL|")
     val parts = q.text.split("|", limit = 3)
-    val opts = JSONObject(q.meta).optJSONArray("options")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
+    val opts = q.json.optJSONArray("options")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
 
     com.past9.phoneaos.tools.ConnectRequest.parse(q.text)?.let { req ->
         Surface(shape = MaterialTheme.shapes.large, color = cs.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
@@ -716,7 +716,7 @@ private fun CompactNeedsYouCard(q: ChatItem, actions: HomeActions) {
     }
 
     if (!approval) {
-        val meta = JSONObject(q.meta)
+        val meta = q.json
         val by = meta.optString("by").ifBlank { meta.optString("whyBy") }
         Surface(shape = MaterialTheme.shapes.large, color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {

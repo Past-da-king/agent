@@ -48,7 +48,7 @@ fun ReportScreen(id: Long, chat: ChatDao, onBack: () -> Unit) {
         content = withContext(Dispatchers.IO) {
             try {
                 val row = chat.get(id)?.takeIf { it.kind == "report" } ?: return@withContext null
-                readReport(JSONObject(row.meta), File(ctx.filesDir, "reports"))
+                readReport(row.json, File(ctx.filesDir, "reports"))
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { null }
         }

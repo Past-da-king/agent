@@ -21,8 +21,8 @@ private data class AnswerHistory(val item: ChatItem, val answer: JSONObject, val
 @Composable
 fun AnsweredForYou(items: List<ChatItem>, agentName: String) {
     val local = remember(items) { items.mapNotNull { item ->
-        val meta = runCatching { JSONObject(item.meta) }.getOrNull()
-        meta?.optJSONObject("autoAnswer")?.let { AnswerHistory(item, it, meta.optString("rid")) }
+        val meta = item.json
+        meta.optJSONObject("autoAnswer")?.let { AnswerHistory(item, it, meta.optString("rid")) }
     }.sortedByDescending { it.answer.optLong("at") } }
     val session by RemoteHub.session.collectAsState()
     if (local.isEmpty() && session == null) return
@@ -45,7 +45,7 @@ fun AnsweredForYou(items: List<ChatItem>, agentName: String) {
                 val row = rows.optJSONObject(index) ?: continue
                 val rid = row.optString("id")
                 if (rid.isBlank()) continue
-                val known = items.firstOrNull { runCatching { JSONObject(it.meta).optString("rid") == rid }.getOrDefault(false) }
+                val known = items.firstOrNull { it.json.optString("rid") == rid }
                 val source = if (known == null) connected.call("data.get", listOf("chat_item", rid)) as? JSONObject else null
                 val item = known ?: ChatItem(id = -index.toLong() - 1L, kind = "approval", text = row.optString("summary"), meta = source?.optString("meta").orEmpty().ifBlank { "{}" }, createdAt = row.optLong("at"))
                 loaded += AnswerHistory(item, row, rid)

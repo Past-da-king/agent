@@ -212,7 +212,7 @@ internal fun GiveFooter(item: ChatItem, ui: GiveUi, newest: Boolean) {
     opened?.let { GivenSheet(it) { opened = null } }
 }
 
-private fun modelOf(row: ChatItem): String = runCatching { JSONObject(row.meta) }.getOrNull()?.let { it.optString("modelName").ifBlank { it.optString("model") } }.orEmpty()
+private fun modelOf(row: ChatItem): String = row.json.let { it.optString("modelName").ifBlank { it.optString("model") } }
 
 @Composable
 private fun GiveChip(ui: GiveUi, item: ChatItem) {

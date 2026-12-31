@@ -72,6 +72,27 @@ class ChatFeedTest {
         assertEquals(feed.chat.map { it.id }.toSet(), feed.hidden)
     }
 
+    @Test fun aRowThatDidNotChangeIsHandedOverAgainAndNotReadAnew() = runBlocking {
+        talk(20)
+        val first = db.chat().latest(50)
+        val held = ChatFeed.keep(first, emptyMap())
+        db.chat().update(first[3].copy(meta = """{"state":"done"}"""))
+        talk(1, 20)
+        val next = ChatFeed.keep(db.chat().latest(50), held.associateBy { it.id })
+        assertEquals(21, next.size)
+        assertEquals("only the changed row and the new one are new", listOf(3, 20), next.indices.filter { i -> held.getOrNull(i) !== next[i] })
+        assertEquals("done", next[3].json.optString("state"))
+        assertTrue("parsed once", next[3].json === next[3].json)
+        assertEquals("a row whose meta is not JSON is drawn, not a crash", 0, ChatItem(kind = "agent", text = "x", meta = "not json").json.length())
+    }
+
+    @Test fun theMoreItHoldsTheLessOftenItReads() {
+        assertEquals(ChatFeed.PACE_MS, ChatFeed.pace(60))
+        assertEquals(ChatFeed.PACE_MS, ChatFeed.pace(ChatFeed.TAIL))
+        assertEquals(960L, ChatFeed.pace(ChatFeed.MOST))
+        assertEquals("never slower than a second", 1_000L, ChatFeed.pace(50_000))
+    }
+
     @Test fun theBoxKnowsItsOwnOlderWords() {
         val e = OwnEchoes()
         e.sent("a"); e.sent("ab"); e.sent("a")

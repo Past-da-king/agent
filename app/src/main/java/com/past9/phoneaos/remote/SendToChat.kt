@@ -90,26 +90,24 @@ object SendToChat {
     /** What a message carries on: null words and files means there is nothing to send. */
     data class Payload(val text: String, val files: List<JSONObject>)
 
-    private fun json(meta: String) = runCatching { JSONObject(meta.ifBlank { "{}" }) }.getOrNull() ?: JSONObject()
-
     /** The same message is `send-<id>` once the computer has it, and while it waits here (Outbox.echo). */
-    fun key(item: ChatItem): String = json(item.meta).optString("rid").removePrefix("send-").ifBlank { "local-${item.id}" }
+    fun key(item: ChatItem): String = item.json.optString("rid").removePrefix("send-").ifBlank { "local-${item.id}" }
 
     /** His own words: never a row another agent, a call or the app wrote. */
     fun isOwn(item: ChatItem): Boolean {
-        if (item.kind != "user" || !Sender.isHis(item.kind, item.meta, item.text) || Background.of(item.kind, item.text, item.meta)) return false
-        val m = json(item.meta)
-        return Background.senderOf(item.meta).isBlank() && !m.has("live") && !m.optBoolean("call")
+        if (item.kind != "user" || !Sender.isHis(item) || Background.of(item)) return false
+        val m = item.json
+        return Background.senderOf(m).isBlank() && !m.has("live") && !m.optBoolean("call")
     }
 
     /** A dictated or voice message whose words are still being written down on the computer. */
     fun isWritingDown(item: ChatItem): Boolean =
-        Outbox.entry(item.meta) == null && json(item.meta).optJSONObject("dictation")?.optBoolean("pending") == true
+        Outbox.entry(item.meta) == null && item.json.optJSONObject("dictation")?.optBoolean("pending") == true
 
     /** His exact words and every file the computer has of the message, or null when there is nothing to send. */
     fun payload(item: ChatItem): Payload? {
         if (!isOwn(item) || isWritingDown(item)) return null
-        val m = json(item.meta)
+        val m = item.json
         val files = m.optJSONArray("attachments")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
             .filter { it.optString("path").isNotBlank() }
         val unheard = VoiceMessage.isVoice(item.meta) && item.text.startsWith("[voice note, not transcribed]")
@@ -152,7 +150,7 @@ object SendToChat {
         if (working) return null
         val at = items.indexOfLast { isOwn(it) }
         if (at < 0) return null
-        val answered = items.drop(at + 1).any { it.kind in setOf("agent", "voice", "report") && !Background.of(it.kind, it.text, it.meta) }
+        val answered = items.drop(at + 1).any { it.kind in setOf("agent", "voice", "report") && !Background.of(it) }
         return if (answered) items[at].id else null
     }
 

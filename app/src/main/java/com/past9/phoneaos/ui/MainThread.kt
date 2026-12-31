@@ -34,7 +34,7 @@ object MainThread {
     /** Is this row, on its own, his? Without the rows above it a reply cannot inherit its turn's audience. */
     fun shows(item: ChatItem): Boolean = shows(item.kind, item.text, item.meta)
 
-    fun shows(kind: String, text: String, meta: String): Boolean = !off(kind, text, meta(meta), backgroundTurn = false)
+    fun shows(kind: String, text: String, meta: String): Boolean = !off(kind, text, meta, meta(meta), backgroundTurn = false)
 
     /**
      * May this agent row ring him? A reply flagged foreground, or written for him with message_user (userFacing), may; a
@@ -53,14 +53,14 @@ object MainThread {
         val out = HashSet<Long>()
         var backgroundTurn = false
         for (item in items) {
-            val m = meta(item.meta)
+            val m = item.json
             if (item.kind == "user") backgroundTurn = background(item.kind, item.text, item.meta, m)
-            if (off(item.kind, item.text, m, backgroundTurn)) out += item.id
+            if (off(item.kind, item.text, item.meta, m, backgroundTurn)) out += item.id
         }
         return out
     }
 
-    private fun off(kind: String, text: String, m: JSONObject, backgroundTurn: Boolean): Boolean = when {
+    private fun off(kind: String, text: String, raw: String, m: JSONObject, backgroundTurn: Boolean): Boolean = when {
         isFile(kind, m) -> false
         m.optBoolean("userFacing") -> false
         m.optString(VISIBILITY) == BACKGROUND -> true
@@ -71,7 +71,7 @@ object MainThread {
         kind == "helper" -> true
         kind == "activity" && m.has("helper") -> true
         kind == "agent" && text.isBlank() -> true
-        background(kind, text, m.toString(), m) -> true
+        background(kind, text, raw, m) -> true
         else -> backgroundTurn && inheritsTurnAudience(kind, m)
     }
 
@@ -82,7 +82,7 @@ object MainThread {
     private fun background(kind: String, text: String, raw: String, m: JSONObject): Boolean = when (m.optString(VISIBILITY)) {
         BACKGROUND -> true
         FOREGROUND -> false
-        else -> Background.of(kind, text, raw)
+        else -> Background.ofParsed(kind, text, raw, m)
     }
 
     /** Whether a row with no flag of its own takes its turn's audience (desktop shared/sender.ts inheritsTurnAudience). */

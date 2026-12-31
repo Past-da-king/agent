@@ -39,7 +39,7 @@ import org.json.JSONObject
 object CardLifecycle {
     const val ARCHIVE_AGE_MS = 48L * 3_600_000L
 
-    fun meta(item: ChatItem): JSONObject = runCatching { JSONObject(item.meta) }.getOrDefault(JSONObject())
+    fun meta(item: ChatItem): JSONObject = item.json
 
     fun isCard(item: ChatItem): Boolean = item.kind == "question" || item.kind == "approval"
 
@@ -140,7 +140,7 @@ data class Approval(
         fun isApproval(item: ChatItem) = item.kind == "approval" || item.text.startsWith("APPROVAL|")
 
         fun of(item: ChatItem): Approval {
-            val m = runCatching { JSONObject(item.meta) }.getOrNull() ?: JSONObject()
+            val m = item.json
             val parts = if (item.text.startsWith("APPROVAL|")) item.text.split("|", limit = 3) else listOf("", item.text, "")
             // The computer's own words win: the text form swaps a '|' in the summary so it can be split.
             val summary = m.optString("summary").ifBlank { parts.getOrElse(1) { "" } }.trim().replaceFirstChar { it.uppercase() }

@@ -68,7 +68,7 @@ class CallController(
             items.lastOrNull { com.past9.phoneaos.ui.screens.CardLifecycle.isLivePending(it) }
 
         fun isApproval(i: com.past9.phoneaos.data.ChatItem) = i.kind == "approval" || i.text.startsWith("APPROVAL|") ||
-            runCatching { JSONObject(i.meta).optString("remoteKind") }.getOrNull() == "approval"
+            runCatching { i.json.optString("remoteKind") }.getOrNull() == "approval"
 
         /** What an approval card asks, in a few words ("send the invoice to Shey"). */
         fun approvalWhat(i: com.past9.phoneaos.data.ChatItem): String =
@@ -161,8 +161,8 @@ class CallController(
 
         /** What the voice is told when the agent needs the user, so it says it out loud. */
         fun cardPrompt(i: com.past9.phoneaos.data.ChatItem): String {
-            val opts = runCatching { JSONObject(i.meta).optJSONArray("options") }.getOrNull()?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
-            val by = runCatching { JSONObject(i.meta).optString("whyBy") }.getOrDefault("")
+            val opts = runCatching { i.json.optJSONArray("options") }.getOrNull()?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+            val by = runCatching { i.json.optString("whyBy") }.getOrDefault("")
             val who = if (by.isNotBlank()) "Your helper $by needs" else "You need"
             return if (isApproval(i)) "[$who the user's OK to: ${approvalWhat(i).take(400)}. Ask them now, out loud, in one short line, e.g. 'I need your OK to ${approvalWhat(i).take(80)}. Approve?'. Yes: call answer_question with Approve and their words in user_said. No: Decline. The card is also on the call screen.]"
             else { val q = com.past9.phoneaos.tools.ConnectRequest.parse(i.text)?.summary ?: i.text
@@ -307,7 +307,7 @@ class CallController(
             db.chat().tail(ROWS).collect { items ->
                 items.filter { it.id !in seen && it.id >= floor }.forEach { i ->
                     seen += i.id
-                    if (JSONObject(i.meta).optBoolean("call")) return@forEach
+                    if (i.json.optBoolean("call")) return@forEach
                     when (i.kind) {
                         "agent" -> if (i.text.isNotBlank()) {
                             core.patch { it.copy(reply = i.text.take(400)) }
@@ -319,7 +319,7 @@ class CallController(
                 // A card answered anywhere (a tap here, the chat, the computer): the voice stops asking about it.
                 open.keys.toList().forEach { id ->
                     val now = items.firstOrNull { it.id == id }
-                    val ans = now?.let { JSONObject(it.meta).optString("answer") }.orEmpty()
+                    val ans = now?.let { it.json.optString("answer") }.orEmpty()
                     if (now == null || ans.isNotEmpty()) {
                         val approval = open.remove(id) == true
                         if (ans.isNotEmpty()) tell(if (approval) "[The user ${if (ans == "Approve") "approved" else "declined"} it (${approvalWhat(now!!).take(120)}). It is already answered: acknowledge in a few words, don't ask again and don't call answer_question for it.]"
@@ -488,7 +488,7 @@ class CallController(
                         isApproval(item) && !isNo(answer) && !saidYes(heard) ->
                             JSONObject().put("error", "Not approved: the user hasn't clearly said yes to this on the call. Ask them ('${approvalWhat(item).take(80)}. Approve?') and wait for a clear yes, or they can tap Approve on the card.")
                         else -> {
-                            val opts = JSONObject(item.meta).optJSONArray("options")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+                            val opts = item.json.optJSONArray("options")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
                             // Match a spoken answer to an option where it clearly is one; otherwise pass the words on.
                             val picked = opts.firstOrNull { it.equals(answer, true) } ?: opts.firstOrNull { answer.contains(it, true) || it.contains(answer, true) }
                             val final = when {

@@ -46,9 +46,12 @@ object Background {
     )
 
     /** What the row says about itself: "background", "foreground", or "" when it says nothing (an older node, an old row). */
-    fun stated(meta: String, row: JSONObject? = null): String {
-        val m = runCatching { JSONObject(meta.ifBlank { "{}" }) }.getOrNull()
-        val stored = m?.optString("visibility").orEmpty()
+    fun stated(meta: String, row: JSONObject? = null): String = stated(parse(meta), row)
+
+    private fun parse(meta: String): JSONObject = runCatching { JSONObject(meta.ifBlank { "{}" }) }.getOrNull() ?: JSONObject()
+
+    private fun stated(m: JSONObject, row: JSONObject?): String {
+        val stored = m.optString("visibility")
         if (stored == BACKGROUND || stored == FOREGROUND) return stored
         val top = row?.optString("visibility").orEmpty()
         return if (top == BACKGROUND || top == FOREGROUND) top else ""
@@ -58,8 +61,9 @@ object Background {
     fun legacySender(text: String): String = LEGACY.firstOrNull { (re, _) -> re.containsMatchIn(text.trimStart()) }?.second.orEmpty()
 
     /** The sender as the computer marks it: meta.via.from first, then the older flat meta.from, then "". */
-    fun senderOf(meta: String): String {
-        val m = runCatching { JSONObject(meta.ifBlank { "{}" }) }.getOrNull() ?: return ""
+    fun senderOf(meta: String): String = senderOf(parse(meta))
+
+    fun senderOf(m: JSONObject): String {
         m.optJSONObject("via")?.optString("from").orEmpty().takeIf { it.isNotBlank() }?.let { return it }
         return m.optString("from")
     }
@@ -87,18 +91,24 @@ object Background {
      * were written, marked background by a computer because a project note had arrived in the same turn, and folded
      * away: he saw tool steps and none of the answers. What folds is what the agent RECEIVES from its own machinery.
      */
-    fun of(kind: String, text: String, meta: String = "{}", row: JSONObject? = null): Boolean {
-        val said = stated(meta, row)
+    fun of(kind: String, text: String, meta: String = "{}", row: JSONObject? = null): Boolean = ofParsed(kind, text, meta, parse(meta), row)
+
+    /** A row of the chat: its meta is parsed once (ChatItem.json). */
+    fun of(item: com.past9.phoneaos.data.ChatItem): Boolean = ofParsed(item.kind, item.text, item.meta, item.json)
+
+    /** [m]: [meta] as it was already parsed. */
+    fun ofParsed(kind: String, text: String, meta: String, m: JSONObject, row: JSONObject? = null): Boolean {
+        val said = stated(m, row)
         // A reply of the agent's own - a row that names no sender at all - is always drawn (7 Dec 2026). His two
         // answers were written, marked background by a computer because a project note came in during the same turn,
         // and folded away: he saw tool steps where the answers belonged.
-        val ownReply = kind == "agent" && senderOf(meta).ifBlank { row?.optString("via").orEmpty() }.isBlank() && legacySender(text).isBlank()
+        val ownReply = kind == "agent" && senderOf(m).ifBlank { row?.optString("via").orEmpty() }.isBlank() && legacySender(text).isBlank()
         if (said == BACKGROUND) return !ownReply
         if (isCard(kind) || isStepRow(kind) || isMention(meta)) return false
         if (said == FOREGROUND) return false
         val legacy = legacySender(text)
         if (legacy.isNotBlank()) return legacy in SENDERS
-        return senderOf(meta).ifBlank { row?.optString("via").orEmpty() } in SENDERS
+        return senderOf(m).ifBlank { row?.optString("via").orEmpty() } in SENDERS
     }
 
     /** One of the computer's own rows (the project chat screens read these as they come). */

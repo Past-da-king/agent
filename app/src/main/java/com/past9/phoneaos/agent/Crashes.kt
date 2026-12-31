@@ -23,6 +23,10 @@ object Crashes {
     /** In the app's own shared folder (Android/data/<app>/files), so a linked computer can read it (phone_files). */
     const val LOG = "why-it-closed.txt"
     private const val SEEN = "why_it_closed_seen"
+    /** The last crash in native code whose place was written down ([NativeStop]). */
+    private const val NATIVE_SEEN = "why_it_closed_native_seen"
+    /** Which version ran from when, so a closing found later is put down to the version it happened in. */
+    private const val VERSIONS = "why_it_closed_versions"
 
     /**
      * What failed and where, never what was said: class names and code lines only. An exception's own message can hold
@@ -49,21 +53,35 @@ object Crashes {
         write(context, "crash on ${if (thread === android.os.Looper.getMainLooper()?.thread) "the UI thread" else "a background thread"}, memory ${(rt.totalMemory() - rt.freeMemory()) shr 20} of ${rt.maxMemory() shr 20} MB\n${frames(t)}")
     }
 
+    /** [all]: "time version" a line. The version that ran at [at]; "before-x" when this list does not reach back that far. */
+    internal fun versionAt(all: String, at: Long): String {
+        val runs = all.lines().mapNotNull { l -> l.substringBefore(' ').toLongOrNull()?.let { it to l.substringAfter(' ') } }
+        return runs.lastOrNull { it.first <= at }?.second ?: ("before-" + (runs.firstOrNull()?.second ?: com.past9.phoneaos.BuildConfig.VERSION_NAME))
+    }
+
     /** At start: what Android says about the times the app closed since last time (frozen, crashed, out of memory, killed). */
     fun noteExits(context: Context) {
         if (android.os.Build.VERSION.SDK_INT < 30) return
         runCatching {
             val prefs = context.getSharedPreferences("why_it_closed", Context.MODE_PRIVATE)
             val seen = prefs.getLong(SEEN, 0L)
-            val exits = context.getSystemService(android.app.ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 20)
-                .filter { it.timestamp > seen && it.processName == context.packageName }.sortedBy { it.timestamp }
+            val native = prefs.getLong(NATIVE_SEEN, 0L)
             val updated = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+            val was = prefs.getString(VERSIONS, "").orEmpty()
+            val now = com.past9.phoneaos.BuildConfig.VERSION_NAME
+            val versions = if (was.lines().last().substringAfter(' ') == now) was else (was.lines().filter { it.isNotBlank() } + "$updated $now").takeLast(20).joinToString("\n")
+            val exits = context.getSystemService(android.app.ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 20)
+                .filter { it.processName == context.packageName }.sortedBy { it.timestamp }
             exits.forEach { e ->
-                val lines = if (e.reason == android.app.ApplicationExitInfo.REASON_ANR) runCatching { e.traceInputStream?.bufferedReader()?.useLines { mainFrames(it) } }.getOrNull().orEmpty() else emptyList()
-                write(context, "closed${if (e.timestamp < updated) " (the version before this one)" else ""}: ${reason(e.reason)}, ${if (e.importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE) "on screen" else "in the background"}, memory ${e.pss / 1024} MB, status ${e.status}\n" +
-                    lines.joinToString("") { "  $it\n" }, e.timestamp)
+                val inNative = e.reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE
+                // Android keeps its reports a while: a native crash noted before this version could read one is written again, with its place.
+                val place = if (inNative && e.timestamp > native) runCatching { e.traceInputStream?.let { NativeStop.lines(it) } }.getOrNull().orEmpty() else emptyList()
+                if (e.timestamp <= seen && place.isEmpty()) return@forEach
+                val lines = if (e.reason == android.app.ApplicationExitInfo.REASON_ANR) runCatching { e.traceInputStream?.bufferedReader()?.useLines { mainFrames(it) } }.getOrNull().orEmpty() else place
+                write(context, "closed: ${reason(e.reason)}, ${if (e.importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE) "on screen" else "in the background"}, memory ${maxOf(e.pss, e.rss) / 1024} MB, status ${e.status}\n" +
+                    lines.joinToString("") { "  $it\n" }, e.timestamp, versionAt(versions, e.timestamp))
             }
-            exits.lastOrNull()?.let { prefs.edit().putLong(SEEN, it.timestamp).apply() }
+            prefs.edit().putString(VERSIONS, versions).apply { exits.lastOrNull()?.let { putLong(SEEN, it.timestamp).putLong(NATIVE_SEEN, it.timestamp) } }.apply()
         }
     }
 
@@ -97,16 +115,16 @@ object Crashes {
         f.forEachLine { raw ->
             val line = raw.trim()
             if (isHead(line)) out += StringBuilder(line)
-            else if (CODE.any { it.matches(line) }) out.lastOrNull()?.append("\n  ")?.append(line)
+            else if (NativeStop.isHead(line) || CODE.any { it.matches(line) }) out.lastOrNull()?.append("\n  ")?.append(line)
         }
         return out.map { it.toString() }
     }
 
-    @Synchronized private fun write(context: Context, what: String, at: Long = System.currentTimeMillis()) {
+    @Synchronized private fun write(context: Context, what: String, at: Long = System.currentTimeMillis(), version: String = com.past9.phoneaos.BuildConfig.VERSION_NAME) {
         runCatching {
             val f = File(context.getExternalFilesDir(null) ?: return, LOG)
             if (f.length() > MAX) f.writeText(f.readText().takeLast(MAX / 2))
-            f.appendText("${Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDateTime()} ${com.past9.phoneaos.BuildConfig.VERSION_NAME} $what\n")
+            f.appendText("${Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDateTime()} $version $what\n")
         }
     }
 }

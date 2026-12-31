@@ -109,7 +109,7 @@ object HelperLive {
     /** The newest sign of life a row carries: when it was written, when it started, or the last step it logged. */
     fun lastMove(h: HelperView): Long {
         var at = h.item.createdAt
-        val m = runCatching { JSONObject(h.item.meta) }.getOrDefault(JSONObject())
+        val m = h.item.json
         for (key in listOf("startedAt", "updatedAt", "beat", "lastStepAt", "lastMove", "queuedAt")) {
             val v = m.optLong(key, 0L)
             if (v > at) at = v
@@ -124,7 +124,7 @@ object HelperLive {
      * last move stays fresh while it never starts: the waiting clock runs from here, not from the last move.
      */
     fun queuedSince(h: HelperView): Long {
-        val m = runCatching { JSONObject(h.item.meta) }.getOrDefault(JSONObject())
+        val m = h.item.json
         return m.optLong("queuedAt", 0L).takeIf { it > 0 } ?: h.startedAt
     }
 
@@ -155,7 +155,7 @@ object HelperLive {
 
     /** Why a row that says working is not at work, in words he can act on. */
     fun lostBecause(h: HelperView, at: Long = now()): String {
-        val said = runCatching { JSONObject(h.item.meta).optString("endReason") }.getOrDefault("")
+        val said = h.item.json.optString("endReason")
         if (said.isNotBlank()) return said
         val beat = lastMove(h)
         val device = h.runsOn.ifBlank { h.runOn }
@@ -177,7 +177,7 @@ object HelperLive {
      * A computer that no longer has the row at all ([deviceMeta] null) means the run is lost here.
      */
     fun reconciled(h: HelperView, deviceMeta: JSONObject?, at: Long = now()): ChatItem? {
-        val mine = runCatching { JSONObject(h.item.meta) }.getOrDefault(JSONObject())
+        val mine = h.item.json
         if (deviceMeta == null) {
             if (h.state != "working") return null
             val m = JSONObject(mine.toString())

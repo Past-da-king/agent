@@ -42,6 +42,20 @@ data class ChatFeed(
         const val PACE_MS = 120L
 
         /**
+         * The least time between two reads of [limit] rows. Each read brings all of them, so with much of the history
+         * reached back to, 120 ms filled the memory faster than it was cleaned and the UI thread waited for it (31 Dec 2026,
+         * measured: over a second a minute with a 128 MB heap). A single row after a quiet moment still shows at once.
+         */
+        fun pace(limit: Int): Long = (PACE_MS * limit / TAIL).coerceIn(PACE_MS, 1_000L)
+
+        /**
+         * [rows] with the ones that did not change since [held] handed over again as they are, and every row's meta
+         * parsed, all off the UI thread: a new row then costs the screen that one row, not all of them.
+         */
+        fun keep(rows: List<ChatItem>, held: Map<Long, ChatItem>): List<ChatItem> =
+            rows.map { row -> (held[row.id]?.takeIf { it == row } ?: row).also { it.json } }
+
+        /**
          * [rows]: what [ChatDao.tail] gave for [limit] + 1. [turnOf]: the message before a row, so a turn the cut goes
          * through keeps its audience and a background turn's steps don't show up in the thread.
          */
@@ -67,11 +81,14 @@ data class ChatFeed(
         fun follow(dao: ChatDao, limit: Flow<Int>): Flow<ChatFeed> = limit.distinctUntilChanged().flatMapLatest { asked ->
             val reach = MutableStateFlow(asked)
             reach.flatMapLatest { n ->
-                dao.tail(n + 1).conflate().transform { rows ->
+                var held = emptyMap<Long, ChatItem>()
+                dao.tail(n + 1).conflate().transform { read ->
+                    val rows = keep(read, held)
+                    held = rows.associateBy { it.id }
                     val feed = of(rows, n, dao::userBefore)
                     // A busy night of helper steps, which the thread leaves out, must not leave him an empty chat.
                     if (feed.more && feed.chat.count { it.kind != "activity" && it.id !in feed.hidden } < MIN_SHOWN && n < MOST) reach.value = n * 2
-                    else { emit(feed); delay(PACE_MS) }
+                    else { emit(feed); delay(pace(n)) }
                 }
             }
         }.distinctUntilChanged().flowOn(Dispatchers.Default)

@@ -31,7 +31,7 @@ import org.json.JSONObject
 
 /** A helper as the UI sees it: the chat row plus the steps it logged. */
 data class HelperView(val item: ChatItem, val steps: List<ChatItem>) {
-    private val meta = JSONObject(item.meta)
+    private val meta = item.json
     val id get() = item.id
     val label: String get() = meta.optString("label").ifBlank { "Helper" }
     /** He started it himself from a message of his (remote/Give.kt). */
@@ -81,7 +81,7 @@ data class HelperView(val item: ChatItem, val steps: List<ChatItem>) {
     companion object {
         /** Every helper in the chat, each with its own steps. */
         fun from(items: List<ChatItem>): List<HelperView> {
-            val steps = items.filter { it.kind == "activity" && JSONObject(it.meta).has("helper") }.groupBy { JSONObject(it.meta).optLong("helper") }
+            val steps = items.filter { it.kind == "activity" && it.json.has("helper") }.groupBy { it.json.optLong("helper") }
             return items.filter { it.kind == "helper" }.map { HelperView(it, steps[it.id].orEmpty()) }
         }
     }
@@ -319,7 +319,7 @@ private fun StepRow(a: ChatItem, last: Boolean, now: Long) {
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(28.dp)) {
             Box(Modifier.size(28.dp).clip(CircleShape).background(cs.secondaryContainer), contentAlignment = Alignment.Center) {
-                Icon(iconFor(JSONObject(a.meta).optString("tool")), null, Modifier.size(15.dp), tint = cs.onSecondaryContainer)
+                Icon(iconFor(a.json.optString("tool")), null, Modifier.size(15.dp), tint = cs.onSecondaryContainer)
             }
             if (!last) Box(Modifier.width(2.dp).weight(1f).background(cs.outlineVariant))
         }
