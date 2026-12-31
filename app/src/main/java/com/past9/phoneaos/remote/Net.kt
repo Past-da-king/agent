@@ -110,6 +110,13 @@ class RemoteApi(private val http: OkHttpClient) {
         }
     }.getOrNull()
 
+    /** Whether the computer still has a file, without downloading it. */
+    fun has(url: String, path: String, pass: String): Boolean =
+        http.newBuilder().callTimeout(20, TimeUnit.SECONDS).build().newCall(Request.Builder().url("$url/v1/file?path=" + java.net.URLEncoder.encode(path, "UTF-8"))
+            .header("Authorization", "Bearer $pass").build()).execute().use { r ->
+            if (r.isSuccessful) true else if (r.code == 404) false else throw java.io.IOException("The computer answered ${r.code} for that file.")
+        }
+
     /** GET /v1/file?path= with the pass, or a path the computer already made into /v1/file?... ; [sink] reads the bytes. */
     fun download(url: String, pathOrUrl: String, pass: String, sink: (InputStream, String?) -> Unit) {
         val target = when {

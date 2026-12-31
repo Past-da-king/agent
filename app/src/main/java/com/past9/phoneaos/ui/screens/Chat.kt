@@ -300,6 +300,8 @@ fun ChatScreen(
     more: Boolean = false,
     onEarlier: () -> Unit = {},
     onReach: (Long) -> Unit = {},
+    /** Tests draw the chat without a linked computer. */
+    sendToPreview: com.past9.phoneaos.ui.SendToUi? = null,
 ) {
     val byId = remember(items) { items.associateBy { it.id } }
     // The main chat is him and his main agent (ui/MainThread.kt): everything else stays in the data and out of the thread.
@@ -315,6 +317,9 @@ fun ChatScreen(
     val replyTarget by com.past9.phoneaos.ui.ReplyTarget.current.collectAsStateWithLifecycle()
     var actionFor by remember { mutableStateOf<ChatItem?>(null) }
     var selecting by remember { mutableStateOf<Long?>(null) }
+    // His message on to another chat, by his tap (ui/SendTo.kt).
+    val sendTo = sendToPreview ?: com.past9.phoneaos.ui.rememberSendTo("main", agentName) { c, n -> actions.onOpenChat(c, n) }
+    val chipRow = remember(items, status.working) { com.past9.phoneaos.remote.SendToChat.chipRow(items, status.working) }
     val replyTo: (ChatItem, String?) -> Unit = { it, piece ->
         com.past9.phoneaos.ui.ReplyTarget.to(it.id, piece?.takeIf { p -> p.isNotBlank() } ?: it.text, selected = !piece.isNullOrBlank() && piece != it.text, whole = it.text)
         selecting = null
@@ -500,7 +505,7 @@ fun ChatScreen(
                         "reply" -> replyTo(it2, null)
                         "select" -> { selecting = it2.id; com.past9.phoneaos.ui.SelectionUi.end() }
                     }
-                }, onDismiss = { actionFor = null })
+                }, onDismiss = { actionFor = null }, sendTo = sendTo.takeIf { item.kind == "user" })
         }
         if (items.isEmpty() || morning != null) Welcome(userName, Modifier.padding(pad), actions.onSend, morning, hasChat = items.isNotEmpty())
         else LazyColumn(
@@ -520,7 +525,7 @@ fun ChatScreen(
                     is Row_.Steps -> StepsRow(r.items)
                     is Row_.Call -> CallRow(r.items, if (agentName == "Your agent") stringResource(R.string.chat_your_agent) else agentName)
                     is Row_.Single -> ThreadItem(r.item, items, byId, agentName, actions, rs, jumpTo, muted = showBackground && r.item.id in background,
-                        onLongPress = { actionFor = it }, onReplyTo = { item -> replyTo(item, null) }, selecting = selecting)
+                        onLongPress = { actionFor = it }, onReplyTo = { item -> replyTo(item, null) }, selecting = selecting, sendTo = sendTo, newest = r.item.id == chipRow)
                     is Row_.Background -> BackgroundRun(r, items, byId, agentName, actions, rs, jumpTo) { id -> opened = if (id in opened) opened - id else opened + id }
                 }
             }
@@ -576,6 +581,9 @@ private fun ThreadItem(
     onReplyTo: ((ChatItem) -> Unit)? = null,
     /** The message he is selecting text in, if any. */
     selecting: Long? = null,
+    /** Under his message: where it was sent, and the one-tap chip on his newest one. */
+    sendTo: com.past9.phoneaos.ui.SendToUi? = null,
+    newest: Boolean = false,
 ) {
     val drawn: @Composable () -> Unit = {
     when (item.kind) {
@@ -583,6 +591,7 @@ private fun ThreadItem(
                     // A reply he made: what it answers, above his words, exactly where WhatsApp puts it.
                     quotedFor(item, items, byId)?.let { ReplyQuote(it) { onJump(it.id) }; Spacer(Modifier.height(6.dp)) }
                     UserBubble(item)
+                    if (sendTo != null && com.past9.phoneaos.remote.SendToChat.isOwn(item)) com.past9.phoneaos.ui.SendToFooter(item, sendTo, newest)
                 }
                 "agent" -> AgentMessage(item, quotedFor(item, items, byId), onJump, selecting == item.id)
                 "report" -> {

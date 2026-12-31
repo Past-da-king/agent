@@ -6,9 +6,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -240,6 +242,7 @@ fun SettingsScreen(s: AgentSettings, runtime: RuntimeInfo, version: String, acti
                     trailing = { Switch(s.showBackgroundMessages, { on -> actions.setShowBackground(on) }, Modifier.testTag("show-background-switch")) }) {
                     actions.setShowBackground(!s.showBackgroundMessages)
                 }
+                SendChipLines()
             }
             SectionHeader(stringResource(R.string.settings_data), stringResource(R.string.settings_data_sub), Modifier.padding(start = 4.dp, top = 12.dp))
             AppCard(padding = PaddingValues(vertical = 4.dp)) {
@@ -284,6 +287,32 @@ fun SettingsScreen(s: AgentSettings, runtime: RuntimeInfo, version: String, acti
     if (confirmReset) com.past9.phoneaos.ui.ConfirmSheet(androidx.compose.material.icons.Icons.Rounded.DeleteForever, stringResource(R.string.settings_this_phone), stringResource(R.string.settings_reset_confirm),
         stringResource(R.string.settings_reset_confirm_body),
         confirm = stringResource(R.string.settings_reset), onConfirm = { confirmReset = false; actions.onResetAll() }, onDismiss = { confirmReset = false }, cancel = stringResource(R.string.settings_keep), destructive = true)
+}
+
+/** The one-tap "Send to ..." button under his newest message (ui/SendTo.kt): on or off, and which chat it goes to. Only with a computer linked. */
+@Composable
+private fun SendChipLines() {
+    val session = com.past9.phoneaos.remote.RemoteHub.session.collectAsStateWithLifecycle().value ?: return
+    val state = session.sendToStore.state.collectAsStateWithLifecycle().value
+    val agent = com.past9.phoneaos.App.graph(androidx.compose.ui.platform.LocalContext.current).settings.state.collectAsStateWithLifecycle().value.agentName
+    LaunchedEffect(session) { runCatching { session.refreshSendProjects() } }
+    SendChipRows(state, agent, { on -> session.sendToStore.update { it.copy(chip = on) } }, { id -> session.sendToStore.update { it.copy(pick = id) } })
+}
+
+@Composable
+internal fun SendChipRows(state: com.past9.phoneaos.remote.SendToState, agent: String, onChip: (Boolean) -> Unit, onPick: (String) -> Unit) {
+    var picking by remember { mutableStateOf(false) }
+    val last = stringResource(R.string.settings_send_chip_last)
+    val projects = state.projects.filter { !it.hidden && it.id != com.past9.phoneaos.remote.RunningList.ARCHIVE }
+    Line(Icons.AutoMirrored.Rounded.Send, stringResource(R.string.settings_send_chip), stringResource(R.string.settings_send_chip_sub), tag = "send-chip-row",
+        trailing = { Switch(state.chip, onChip, Modifier.testTag("send-chip-switch")) }) { onChip(!state.chip) }
+    if (state.chip) Line(Icons.Rounded.ChatBubbleOutline, stringResource(R.string.settings_send_chip_to),
+        if (state.pick == "main") agent else projects.firstOrNull { it.id == state.pick }?.name ?: last, tag = "send-chip-to") { picking = true }
+    if (picking) com.past9.phoneaos.ui.ChoiceSheet(Icons.AutoMirrored.Rounded.Send, stringResource(R.string.settings_chat), stringResource(R.string.settings_send_chip_to),
+        listOf(com.past9.phoneaos.ui.SheetChoice("", last, icon = Icons.Rounded.History, selected = state.pick.isEmpty()),
+            com.past9.phoneaos.ui.SheetChoice("main", agent, icon = Icons.Rounded.ChatBubbleOutline, selected = state.pick == "main")) +
+            projects.map { com.past9.phoneaos.ui.SheetChoice(it.id, it.name, icon = Icons.Rounded.Folder, selected = state.pick == it.id) },
+        onPick = { picking = false; onPick(it.id) }, onDismiss = { picking = false })
 }
 
 @Composable

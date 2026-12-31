@@ -186,6 +186,31 @@
     <string name="openui_sent">Sent</string>
     <string name="openui_rated">Rated %1$s out of 5</string>
     <string name="openui_rated_reviews">Rated %1$s out of 5, %2$s reviews</string>
+    <!-- Send to another chat (31 Dec 2026) -->
+    <string name="send_to_other">Send to another chat</string>
+    <string name="send_to_other_sub">The same words and files</string>
+    <string name="send_to_name">Send to %1$s</string>
+    <string name="send_to_name_sub">The last chat you used</string>
+    <string name="send_to_name_picked">Your choice in Settings</string>
+    <string name="send_to_writing">Still being written down</string>
+    <string name="send_to_eyebrow">Your message</string>
+    <string name="send_to_offline">You are offline. It goes out when you reconnect.</string>
+    <string name="send_to_empty">No other chats yet. Make a project first.</string>
+    <string name="send_to_search">Search chats</string>
+    <string name="send_to_no_match">No chat with that name.</string>
+    <string name="send_to_new_chat">New chat</string>
+    <string name="send_to_earlier_chat">Earlier chat</string>
+    <string name="send_to_others_cd">Other chats in %1$s</string>
+    <string name="send_to_sent">Sent to %1$s</string>
+    <string name="send_to_sending">Sending to %1$s</string>
+    <string name="send_to_waiting">Waiting to send to %1$s</string>
+    <string name="send_to_failed">Not sent to %1$s. %2$s</string>
+    <string name="send_to_failed_retry">Tap to try again.</string>
+    <string name="send_to_failed_choose">Tap to choose a chat.</string>
+    <string name="settings_send_chip">Send button under my last message</string>
+    <string name="settings_send_chip_sub">One tap sends it to another chat. Nothing goes until you tap.</string>
+    <string name="settings_send_chip_to">Sends to</string>
+    <string name="settings_send_chip_last">The last chat I used</string>
     <!-- Message actions, exact text and code blocks (11 Dec 2026) -->
     <string name="chat_copy">Copy</string>
     <string name="chat_copied">Copied</string>

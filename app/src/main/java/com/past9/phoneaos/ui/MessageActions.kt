@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.Reply
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -177,14 +179,16 @@ fun SwipeToReply(enabled: Boolean, onReply: () -> Unit, modifier: Modifier = Mod
 }
 
 /** One row of the message action sheet: an icon, what it does, and a line of why. */
-data class MessageAction(val id: String, val title: String, val line: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
+data class MessageAction(val id: String, val title: String, val line: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val enabled: Boolean = true)
 
 /**
  * The slide-up action menu for one message (never a pop-up dialog): Copy text, Reply, Select text. In this app's own
  * look, with the message quoted at the top so he knows which one he is acting on.
  */
 @Composable
-fun MessageActionSheet(item: ChatItem, canSelect: Boolean, onAction: (String) -> Unit, onDismiss: () -> Unit) {
+fun MessageActionSheet(item: ChatItem, canSelect: Boolean, onAction: (String) -> Unit, onDismiss: () -> Unit, canReply: Boolean = true,
+                       /** Set where his message can go on to another chat (ui/SendTo.kt). */
+                       sendTo: SendToUi? = null) {
     val cs = MaterialTheme.colorScheme
     val ctx = LocalContext.current
     val text = remember(item.text, item.kind) {
@@ -198,7 +202,18 @@ fun MessageActionSheet(item: ChatItem, canSelect: Boolean, onAction: (String) ->
             "copy", ctx.getString(if (copied == null) R.string.chat_copy else R.string.chat_copied),
             ctx.getString(R.string.chat_copy_whole), if (copied == null) Icons.Rounded.ContentCopy else Icons.Rounded.Check,
         ))
-        add(MessageAction("reply", ctx.getString(R.string.chat_reply_action), ctx.getString(R.string.chat_swipe_to_reply), Icons.AutoMirrored.Rounded.Reply))
+        if (canReply) add(MessageAction("reply", ctx.getString(R.string.chat_reply_action), ctx.getString(R.string.chat_swipe_to_reply), Icons.AutoMirrored.Rounded.Reply))
+        // His own message, on to another chat: the last one he used in one tap, or the whole list.
+        if (sendTo != null) {
+            if (com.past9.phoneaos.remote.SendToChat.payload(item) != null) {
+                sendTo.direct?.let { t ->
+                    add(MessageAction("send-direct", ctx.getString(R.string.send_to_name, t.name), ctx.getString(if (sendTo.state.pick.isEmpty()) R.string.send_to_name_sub else R.string.send_to_name_picked), Icons.AutoMirrored.Rounded.Send))
+                }
+                add(MessageAction("send-to", ctx.getString(R.string.send_to_other), ctx.getString(R.string.send_to_other_sub), Icons.AutoMirrored.Rounded.Chat))
+            } else if (com.past9.phoneaos.remote.SendToChat.isWritingDown(item)) {
+                add(MessageAction("send-to", ctx.getString(R.string.send_to_other), ctx.getString(R.string.send_to_writing), Icons.AutoMirrored.Rounded.Chat, enabled = false))
+            }
+        }
         if (canSelect) add(MessageAction("select", ctx.getString(R.string.chat_select_text), ctx.getString(R.string.chat_select_sub), Icons.Rounded.TextFields))
     }
     AgentSheet(onDismiss) {
@@ -212,12 +227,19 @@ fun MessageActionSheet(item: ChatItem, canSelect: Boolean, onAction: (String) ->
                     if (a.id == "copy") {
                         copy(text)
                         copied = Any()
+                    } else if (a.id == "send-direct") {
+                        val t = sendTo?.direct
+                        onDismiss()
+                        if (t != null) sendTo.send(item, t)
+                    } else if (a.id == "send-to") {
+                        onDismiss()
+                        sendTo?.choose?.invoke(item)
                     } else onAction(a.id)
-                }, color = Color.Transparent, shape = RoundedCornerShape(Radius.sm),
+                }, enabled = a.enabled, color = Color.Transparent, shape = RoundedCornerShape(Radius.sm),
                     modifier = Modifier.fillMaxWidth().testTag("action-" + a.id).then(
                         if (a.id == "copy") Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier
                     )) {
-                    Row(Modifier.heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.heightIn(min = 56.dp).padding(horizontal = 4.dp, vertical = 6.dp).alpha(if (a.enabled) 1f else 0.5f), verticalAlignment = Alignment.CenterVertically) {
                         Icon(a.icon, null, Modifier.size(22.dp), tint = cs.primary)
                         Spacer(Modifier.width(16.dp))
                         Column(Modifier.weight(1f)) {
