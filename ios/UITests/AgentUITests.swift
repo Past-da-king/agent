@@ -452,6 +452,8 @@ final class AgentUITests: XCTestCase {
         screenshot("43-send-result")
         sent.tap()
         XCTAssertTrue(app.navigationBars["Studio launch"].waitToExist(timeout: 6))
+        // The light pass is close to its time limit: the second launch runs in the dark one.
+        guard XCUIDevice.shared.appearance == .dark else { return }
         app.terminate()
 
         // Offline it waits, at the largest ordinary reading size.
