@@ -338,7 +338,7 @@ final class ChatModel: ObservableObject {
     }
 
     func retryGive(_ id: String) {
-        givings = Give.settled(givings, id, .waiting)
+        givings = Give.retrying(givings, id, now: Int64(Date().timeIntervalSince1970 * 1000))
         Task { await goGiving(id) }
     }
 

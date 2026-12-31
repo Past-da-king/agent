@@ -493,6 +493,22 @@ final class AgentUITests: XCTestCase {
         XCTAssertTrue(waiting.matching(NSPredicate(format: "label == %@", "Waiting to give it to Work account · Alpha 2")).firstMatch.waitToExist(timeout: 6))
         XCTAssertEqual(waiting.count, 1)
         screenshot("48-give-offline")
+        app.terminate()
+
+        // Settings: the default is picked in a sheet that slides up, and kept.
+        app.launchArguments = ["--ui-fixture", "--build6", "--preview-chat-b6", "--preview-send-chat", "--area-settings"]
+        app.launch()
+        let setting = app.buttons["settings-give-default"]
+        for _ in 0..<6 where !(setting.exists && setting.isHittable) { app.swipeUp() }
+        XCTAssertTrue(setting.waitToExist(timeout: 6))
+        setting.tap()
+        let pick = app.buttons["settle-Alpha 2"]
+        XCTAssertTrue(pick.waitToExist(timeout: 6))
+        XCTAssertFalse(app.buttons["settle-Gamma"].isEnabled)
+        screenshot("49-give-default-sheet")
+        pick.tap()
+        XCTAssertTrue(setting.waitToExist(timeout: 6))
+        XCTAssertTrue(setting.label.contains("Alpha 2"))
     }
 
     @MainActor

@@ -108,7 +108,7 @@ struct AgentSettings: View {
                 }
                 if let status { Text(status).font(.footnote).foregroundStyle(.secondary) }
             }
-            GiveSettings(model: model)
+            GiveSettings(model: model, palette: palette)
             NavigationLink {
                 let info = Bundle.main.infoDictionary
                 List {

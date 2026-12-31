@@ -58,7 +58,7 @@ public struct Giving: Codable, Equatable, Identifiable, Sendable {
     public let source: String
     /// What the line says: the model's name, or the helper's.
     public let name: String
-    public let at: Int64
+    public private(set) var at: Int64
     public let account, model: String
     /// His words, for a reply only. A given message's words stay in its own row.
     public var text: String
@@ -69,6 +69,12 @@ public struct Giving: Codable, Equatable, Identifiable, Sendable {
     public init(id: String, source: String, name: String, at: Int64, account: String = "", model: String = "", text: String = "", state: State = .waiting, why: String = "") {
         self.id = id; self.source = source; self.name = name; self.at = at; self.account = account; self.model = model
         self.text = text; self.state = state; self.why = why
+    }
+
+    fileprivate func again(_ now: Int64) -> Giving {
+        var one = self
+        one.at = now
+        return one
     }
 }
 
@@ -145,6 +151,11 @@ public enum Give {
         }
     }
 
+    /// He tapped it again: the day it goes by itself starts at this tap, else an old one would expire before it is tried.
+    public static func retrying(_ all: [Giving], _ id: String, now: Int64) -> [Giving] {
+        settled(all, id, .waiting).map { $0.id == id ? $0.again(now) : $0 }
+    }
+
     /// Everything still to go is kept; the oldest finished ones make room.
     public static func trim(_ all: [Giving]) -> [Giving] {
         var over = all.count - kept
@@ -164,10 +175,13 @@ public enum Give {
         return why.localizedCaseInsensitiveContains("not available on this device")
     }
 
+    /// About ten minutes with the link up: his message may still be uploading, or being written down.
+    public static let tries = 44
+
     /// Asks the computer until it has it or says no. `.waiting`: no computer answered, and it goes again with the same id
     /// when one is back, so it lands once. `call` throws `.rejected` for a no and anything else for a lost link.
     @MainActor
-    public static func deliver(_ one: Giving, tries: Int = 8, now: () -> Int64, open: () -> Bool,
+    public static func deliver(_ one: Giving, tries: Int = Give.tries, now: () -> Int64, open: () -> Bool,
                                call: (String, [String: Any]) async throws -> Any,
                                pause: (Int) async -> Void) async -> (state: Giving.State, why: String, tooOld: Bool) {
         var fresh = false

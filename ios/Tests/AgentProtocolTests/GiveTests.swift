@@ -59,6 +59,18 @@ final class GiveTests: XCTestCase {
         XCTAssertEqual(Give.load(Data("junk".utf8)), [])
     }
 
+    func testAnOldOneHeTapsAgainStartsItsDayAtTheTap() throws {
+        let day = Give.goesByItself
+        let old = Giving(id: "give-1", source: "send-a", name: "A", at: 1, state: .failed, why: "It waited more than a day for a computer.")
+        let other = Giving(id: "give-2", source: "send-b", name: "B", at: 1, state: .failed)
+        let next = Give.retrying([old, other], "give-1", now: day * 3)
+        XCTAssertEqual(next[0].state, .waiting)
+        XCTAssertEqual(next[0].why, "")
+        XCTAssertLessThan(day * 3 + 5 - next[0].at, day)
+        XCTAssertEqual(next[0].id, "give-1")
+        XCTAssertEqual(next[1], other)
+    }
+
     func testAMessageOnThePhoneIsNamedAsTheComputerWillNameIt() {
         XCTAssertEqual(Give.source(waiting: "abc"), "send-abc")
         XCTAssertEqual(Give.source(waiting: "send-abc"), "send-abc")
@@ -155,6 +167,17 @@ final class GiveTests: XCTestCase {
         node.script = Array(repeating: { ["accepted": false, "wait": true] }, count: 99)
         out = await node.deliver(one)
         XCTAssertEqual(out.state, .waiting)
+    }
+
+    /// A long recording or a big file takes minutes to land; the link never drops, so nothing else would start it again.
+    @MainActor func testAMessageThatTakesMinutesToLandIsStillGivenOnce() async {
+        let node = Computer()
+        node.script = Array(repeating: { ["accepted": false, "wait": true] }, count: 30)
+        var waited = 0
+        let out = await Give.deliver(one, now: { 7 }, open: { true }, call: { try node.call($0, $1) }, pause: { waited += $0 })
+        XCTAssertEqual(out.state, .done)
+        XCTAssertGreaterThan(waited, 5 * 60)
+        XCTAssertEqual(node.helpers.count, 1)
     }
 
     @MainActor func testHisReplyGoesToThatHelperWithHisWords() async {

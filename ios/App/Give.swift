@@ -389,24 +389,26 @@ struct ToHelperRow: View {
 /// Settings: the chip under his newest message, and the model a tap uses straight away (the same on all his devices).
 struct GiveSettings: View {
     @ObservedObject var model: ChatModel
+    let palette: Palette
     @AppStorage("sendChip") private var chip = true
-    @State private var problem = false
+    @State private var picking = false
 
     var body: some View {
         if let choices = model.giveList {
             Section {
                 Toggle("Button under my last message", isOn: $chip)
                     .accessibilityIdentifier("settings-give-chip")
-                Picker("Default model", selection: Binding(get: { choices.standard?.id ?? "" }, set: { id in
-                    Task { problem = await !model.setGiveDefault(choices.models.first { $0.id == id }) }
-                })) {
-                    Text("Ask each time").tag("")
-                    ForEach(choices.models.filter { $0.ready }) { Text($0.name).tag($0.id) }
+                Button { picking = true } label: {
+                    HStack {
+                        Text("Default model")
+                        Spacer()
+                        Text(choices.standard?.name ?? "Ask each time").foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+                    }.frame(minHeight: 44).contentShape(Rectangle())
                 }
-                .pickerStyle(.navigationLink)
-                .disabled(!model.online)
+                .buttonStyle(.plain)
                 .accessibilityIdentifier("settings-give-default")
-                if problem { Text("That did not save. Try again when your computer is online.").font(.footnote).foregroundStyle(.red) }
+                .sheet(isPresented: $picking) { GiveDefaultSheet(model: model, palette: palette) }
             } header: {
                 Text("Give to a helper")
             } footer: {
@@ -415,5 +417,77 @@ struct GiveSettings: View {
             }
             .task { await model.refreshGive() }
         }
+    }
+}
+
+/// The default on its own: one of his helper models, or none.
+private struct GiveDefaultSheet: View {
+    @ObservedObject var model: ChatModel
+    let palette: Palette
+    @Environment(\.dismiss) private var dismiss
+    @State private var problem = false
+    @State private var saving = false
+
+    private var note: String? {
+        if problem || !model.online { return "That needs your computer online. Try again when it is." }
+        if let lost = model.giveList?.lost, !lost.isEmpty { return "Your default, \(lost), cannot run now. Pick another." }
+        return nil
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Default model")
+                    .font(.title3.bold()).foregroundStyle(palette.ink)
+                    .accessibilityAddTraits(.isHeader)
+                Text("The same on all your devices.").font(.subheadline).foregroundStyle(palette.muted)
+                if let note { Label(note, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(palette.muted) }
+                LazyVStack(spacing: 8) {
+                    row(nil)
+                    ForEach(model.giveList?.models ?? []) { row($0) }
+                }
+            }
+            .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 12)
+            .frame(maxWidth: 640, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(32)
+        .presentationBackground(palette.surface)
+    }
+
+    private func row(_ one: GiveModel?) -> some View {
+        let chosen = model.giveList?.standard?.id == one?.id
+        let line = one.map { $0.ready ? $0.under : $0.why } ?? "A tap opens the list"
+        let ready = one?.ready ?? true
+        return Button {
+            saving = true
+            Task {
+                problem = await !model.setGiveDefault(one)
+                saving = false
+                if !problem { dismiss() }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(one?.title ?? "Ask each time").font(.body.weight(.medium)).foregroundStyle(palette.ink)
+                    if !line.isEmpty { Text(line).font(.subheadline).foregroundStyle(palette.muted) }
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 8)
+                if chosen { Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(palette.accent) }
+            }
+            .opacity(ready ? 1 : 0.6)
+            .padding(.horizontal, 16).padding(.vertical, 4)
+            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+            .background(chosen ? palette.accentSurface : palette.quiet, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!ready || saving || !model.online)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+        .accessibilityIdentifier("settle-" + (one?.title ?? "ask"))
     }
 }
