@@ -23,11 +23,17 @@ fi
 run_tests() {
   local appearance="$1"
   shift
-  xcodebuild -project Agent.xcodeproj -scheme Agent \
+  # The tests are built once. Running them from their own run file skips opening the project and resolving its packages
+  # again, which took nearly two minutes of each pass.
+  local from=(-project Agent.xcodeproj -scheme Agent CODE_SIGNING_ALLOWED=NO)
+  if [[ "$1" == test-without-building ]]; then
+    from=(-xctestrun "$(ls DerivedData/Build/Products/*.xctestrun)")
+  fi
+  xcodebuild "${from[@]}" \
     -destination "platform=iOS Simulator,id=$simulator" \
     -derivedDataPath DerivedData -resultBundlePath "artifacts/$appearance.xcresult" \
     -parallel-testing-enabled NO -maximum-concurrent-test-simulator-destinations 1 \
-    CODE_SIGNING_ALLOWED=NO "$@"
+    "$@"
 }
 if [[ "$stage" == build || "$stage" == all ]]; then
   # On a standard runner the first boot migrates system apps. Do not compete with the compiler.
