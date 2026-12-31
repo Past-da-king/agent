@@ -45,12 +45,14 @@ class GiveSessionTest {
                         val said = given().size
                         calls += method to frame.getJSONArray("args")
                         val out = JSONObject().put("type", "result").put("id", frame.getString("id"))
+                        val project = method == "helpers.choices" && frame.getJSONArray("args").optString(0) != "main"
                         val answer = when (method) {
                             "helpers.give", "helpers.reply" -> answers[minOf(said, answers.size - 1)]
-                            "helpers.choices", "helpers.setDefault" -> """{"models":[{"account":"a1","model":"alpha","name":"First account · alpha","ready":true}],"default":null,"lost":""}"""
+                            "helpers.choices", "helpers.setDefault" -> """{"models":[{"account":"a1","model":"alpha","name":"First account · alpha","ready":true}${if (project) ",{\"account\":\"p9\",\"model\":\"omega\",\"name\":\"Project account · omega\",\"ready\":true}" else ""}],"default":null,"lost":""}"""
                             else -> "{}"
                         }
                         if (old && method.startsWith("helpers.")) out.put("ok", false).put("error", "not available on this device")
+                        else if (method == "helpers.setDefault" && frame.getJSONArray("args").optJSONObject(0)?.optString("model") == "omega") out.put("ok", false).put("error", "That is not one of your helper models.")
                         else if (answer.startsWith("!")) out.put("ok", false).put("error", answer.drop(1))
                         else out.put("ok", true).put("value", JSONObject(answer))
                         webSocket.send(out.toString())
@@ -144,11 +146,22 @@ class GiveSessionTest {
         session.refreshGive("main"); assertNull(session.giveStore.state.value.choices)
     }
 
+    @Test fun aProjectsOwnModelIsListedButCannotBeTheDefault() = runBlocking {
+        fun models() = session.giveStore.state.value.choices!!.models
+        session.refreshGive("pc1"); assertEquals(listOf("alpha" to true, "omega" to false), models().map { it.model to it.general })
+        session.setGiveDefault(one)
+        assertEquals("his open list keeps the project's own models", listOf("alpha", "omega"), models().map { it.model })
+        val no = runCatching { session.setGiveDefault(models()[1]) }.exceptionOrNull()
+        assertEquals("the computer's own words", "That is not one of your helper models.", com.past9.phoneaos.ui.refusedBy(no))
+        session.refreshGive("main"); assertEquals(listOf("alpha" to true), models().map { it.model to it.general })
+    }
+
     @Test fun theDefaultIsKeptOnTheComputerAndAFailureIsSaid() = runBlocking {
         session.setGiveDefault(one)
         assertEquals("alpha", calls.last().second.getJSONObject(0).getString("model"))
         session.setGiveDefault(null); assertTrue(calls.last().second.isNull(0))
         old = true
-        assertTrue(runCatching { session.setGiveDefault(one) }.isFailure)
+        val no = runCatching { session.setGiveDefault(one) }.exceptionOrNull()
+        assertTrue(no is java.io.IOException); assertEquals("", com.past9.phoneaos.ui.refusedBy(no))
     }
 }

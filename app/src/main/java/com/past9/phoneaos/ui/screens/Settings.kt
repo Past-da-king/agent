@@ -297,24 +297,25 @@ private fun GiveLines() {
     val chip = session.sendToStore.state.collectAsStateWithLifecycle().value.chip
     val choices = session.giveStore.state.collectAsStateWithLifecycle().value.choices
     val scope = rememberCoroutineScope()
-    var problem by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<Throwable?>(null) }
     LaunchedEffect(session) { session.refreshGive("main") }
     if (choices == null) return
-    GiveRows(chip, choices, problem, { on -> session.sendToStore.update { it.copy(chip = on) } }) { m -> scope.launch { problem = runCatching { session.setGiveDefault(m) }.isFailure } }
+    GiveRows(chip, choices, problem != null, { on -> session.sendToStore.update { it.copy(chip = on) } }, com.past9.phoneaos.ui.refusedBy(problem)) { m -> scope.launch { problem = runCatching { session.setGiveDefault(m) }.exceptionOrNull() } }
 }
 
 @Composable
-internal fun GiveRows(chip: Boolean, choices: com.past9.phoneaos.remote.GiveChoices, problem: Boolean, onChip: (Boolean) -> Unit, onDefault: (com.past9.phoneaos.remote.GiveModel?) -> Unit) {
+internal fun GiveRows(chip: Boolean, choices: com.past9.phoneaos.remote.GiveChoices, problem: Boolean, onChip: (Boolean) -> Unit, refused: String = "", onDefault: (com.past9.phoneaos.remote.GiveModel?) -> Unit) {
     var picking by remember { mutableStateOf(false) }
     val ask = stringResource(R.string.settings_give_ask)
+    val models = choices.models.filter { it.general }
     Line(Icons.Rounded.Bolt, stringResource(R.string.settings_give_chip), stringResource(R.string.settings_give_chip_sub), tag = "give-chip-row",
         trailing = { Switch(chip, onChip, Modifier.testTag("give-chip-switch")) }) { onChip(!chip) }
     Line(Icons.Rounded.AutoAwesome, stringResource(R.string.settings_give_default),
-        if (problem) stringResource(R.string.give_default_failed) else choices.default?.name ?: if (choices.lost.isNotBlank()) stringResource(R.string.give_lost, choices.lost) else ask, tag = "give-default-row") { picking = true }
+        if (refused.isNotBlank()) refused else if (problem) stringResource(R.string.give_default_failed) else choices.default?.name ?: if (choices.lost.isNotBlank()) stringResource(R.string.give_lost, choices.lost) else ask, tag = "give-default-row") { picking = true }
     if (picking) com.past9.phoneaos.ui.ChoiceSheet(Icons.Rounded.Bolt, stringResource(R.string.give_title), stringResource(R.string.settings_give_default),
         listOf(com.past9.phoneaos.ui.SheetChoice("", ask, stringResource(R.string.settings_give_ask_sub), icon = Icons.Rounded.TouchApp, selected = choices.default == null)) +
-            choices.models.mapIndexed { i, m -> com.past9.phoneaos.ui.SheetChoice("$i", m.title, if (m.ready) m.under else m.why, icon = Icons.Rounded.AutoAwesome, selected = choices.default?.same(m) == true) },
-        onPick = { c -> picking = false; val m = c.id.toIntOrNull()?.let(choices.models::getOrNull); if (m == null || m.ready) onDefault(m) }, onDismiss = { picking = false }, line = stringResource(R.string.settings_give_default_sub))
+            models.mapIndexed { i, m -> com.past9.phoneaos.ui.SheetChoice("$i", m.title, if (m.ready) m.under else m.why, icon = Icons.Rounded.AutoAwesome, selected = choices.default?.same(m) == true) },
+        onPick = { c -> picking = false; val m = c.id.toIntOrNull()?.let(models::getOrNull); if (m == null || m.ready) onDefault(m) }, onDismiss = { picking = false }, line = stringResource(R.string.settings_give_default_sub))
 }
 
 @Composable

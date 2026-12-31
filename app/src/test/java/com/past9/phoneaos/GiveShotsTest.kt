@@ -105,6 +105,14 @@ class GiveShotsTest(private val dark: Boolean, private val scale: Float) {
         assertEquals(listOf("Beta mini", null), kept)
         rule.onNodeWithTag("give-Gamma").assertIsNotEnabled()
     }
+    @Test fun aProjectsOwnModelGivesButHasNoDefaultButtonAndARefusalIsSaid() {
+        val picked = ArrayList<String>(); val own = GiveModel("p9", "Omega", "Project account · Omega", general = false)
+        show { GiveSheet(chat[2], GiveChoices(listOf(own, a)), false, true, { picked += it.model }, {}, {}, refused = "That is not one of your helper models.") }
+        cap("list-project")
+        rule.onNodeWithTag("default-Omega", useUnmergedTree = true).assertDoesNotExist(); rule.onNodeWithTag("default-Alpha 2", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("That is not one of your helper models.").assertExists()
+        rule.onNodeWithTag("give-Omega").performClick(); assertEquals(listOf("Omega"), picked)
+    }
     @Test fun aLostDefaultIsSaidInTheList() {
         show { GiveSheet(chat[2], none.copy(lost = "Work account · Alpha 2"), false, false, {}, {}, {}) }
         cap("list-lost"); rule.onNodeWithText("Your default, Work account · Alpha 2, cannot run now. Pick another.").assertExists()

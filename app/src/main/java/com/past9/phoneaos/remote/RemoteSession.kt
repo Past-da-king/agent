@@ -1530,18 +1530,34 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
     private val giveBusy: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /** The helper models he can give a message to, and his default. A computer too old for this has none: nothing shows. */
-    suspend fun refreshGive(chat: String) = keepChoices { call("helpers.choices", listOf(chat), 15_000) }
+    suspend fun refreshGive(chat: String = giveChat) {
+        giveChat = chat
+        keepChoices {
+            val list = GiveChoices.of(call("helpers.choices", listOf(chat), 15_000) as? JSONObject)
+            // The computer takes a default only from the general list.
+            if (chat == SendToChat.MAIN) list else GiveChoices.of(call("helpers.choices", listOf(SendToChat.MAIN), 15_000) as? JSONObject)?.let { list?.beside(it) } ?: list
+        }
+    }
 
-    /** The model a tap uses straight away, on every device of his; null asks each time. Throws when no computer took it. */
-    suspend fun setGiveDefault(model: GiveModel?) =
-        keepChoices(quiet = false) { call("helpers.setDefault", listOf(model?.let { JSONObject().put("account", it.account).put("model", it.model) }), 15_000) }
+    /** The chat whose list is kept: a project's own models are in it too. */
+    @Volatile private var giveChat = SendToChat.MAIN
 
-    private suspend fun keepChoices(quiet: Boolean = true, ask: suspend () -> Any?) {
-        try { GiveChoices.of(ask() as? JSONObject)?.let { c -> giveStore.update { it.copy(choices = c) } } }
+    /** The model a tap uses straight away, on every device of his; null asks each time. Throws the computer's own words when it said no, an IOException when none took it. */
+    suspend fun setGiveDefault(model: GiveModel?) {
+        keepChoices(quiet = false) {
+            val general = GiveChoices.of(call("helpers.setDefault", listOf(model?.let { JSONObject().put("account", it.account).put("model", it.model) }), 15_000) as? JSONObject)
+            // It answers with the general list: the rows of a project's list he has open stay.
+            general?.takeIf { giveChat == SendToChat.MAIN }
+        }
+        if (giveChat != SendToChat.MAIN) refreshGive()
+    }
+
+    private suspend fun keepChoices(quiet: Boolean = true, ask: suspend () -> GiveChoices?) {
+        try { ask()?.let { c -> giveStore.update { it.copy(choices = c) } } }
         catch (e: Exception) {
             if (tooOld(e)) giveStore.update { it.copy(choices = null) }
             else if (e is kotlinx.coroutines.CancellationException && e !is kotlinx.coroutines.TimeoutCancellationException) throw e
-            if (!quiet) throw java.io.IOException(e.message.orEmpty())
+            if (!quiet) throw if (e is RpcException && rpc?.isOpen == true && !tooOld(e)) e else java.io.IOException(e.message.orEmpty())
         }
     }
 
@@ -1605,11 +1621,11 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
                     out?.optBoolean("accepted") == true -> {
                         giveStore.settle(id, Giving.State.DONE)
                         // The list shows the last used first, and that has just changed.
-                        if (!one.isReply) scope.launch { refreshGive(SendToChat.MAIN) }
+                        if (!one.isReply) scope.launch { refreshGive() }
                         return
                     }
                     out?.optBoolean("stale") == true -> { fresh = true; continue }
-                    out?.optBoolean("choose") == true -> { giveStore.settle(id, Giving.State.CHOOSE, out.optString("message")); refreshGive(SendToChat.MAIN); return }
+                    out?.optBoolean("choose") == true -> { giveStore.settle(id, Giving.State.CHOOSE, out.optString("message")); refreshGive(); return }
                     // The message itself is still on its way there, or being written down.
                     out == null || out.optBoolean("wait") -> { kotlinx.coroutines.delay(pause); pause = (pause * 2).coerceAtMost(15_000) }
                     else -> { giveStore.settle(id, Giving.State.FAILED, out.optString("message")); return }

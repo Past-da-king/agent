@@ -15,18 +15,20 @@ import java.io.File
  */
 
 /** One of the helper models in his settings, as the computer lists them (the last one he used first). */
-data class GiveModel(val account: String, val model: String, val name: String, val ready: Boolean = true, val why: String = "") {
+data class GiveModel(val account: String, val model: String, val name: String, val ready: Boolean = true, val why: String = "",
+                     /** One of his general helper models, so it can be the default; a project's own model cannot. */
+                     val general: Boolean = true) {
     /** "Account · model": the model is what he picks by, the account goes under it. */
     val title: String get() = name.substringAfterLast(" · ")
     val under: String get() = if (" · " in name) name.substringBeforeLast(" · ") else ""
     fun same(other: GiveModel) = account == other.account && model == other.model
 
-    fun toJson(): JSONObject = JSONObject().put("account", account).put("model", model).put("name", name).put("ready", ready).put("why", why)
+    fun toJson(): JSONObject = JSONObject().put("account", account).put("model", model).put("name", name).put("ready", ready).put("why", why).put("general", general)
 
     companion object {
         fun of(o: JSONObject): GiveModel? {
             val account = o.optString("account").ifBlank { return null }
-            return GiveModel(account, o.optString("model"), o.optString("name").ifBlank { o.optString("model").ifBlank { account } }, o.optBoolean("ready", true), o.optString("why"))
+            return GiveModel(account, o.optString("model"), o.optString("name").ifBlank { o.optString("model").ifBlank { account } }, o.optBoolean("ready", true), o.optString("why"), o.optBoolean("general", true))
         }
     }
 }
@@ -34,6 +36,9 @@ data class GiveModel(val account: String, val model: String, val name: String, v
 /** [default] is null when he set none, or when the one he set cannot run any more; [lost] is then its name. */
 data class GiveChoices(val models: List<GiveModel>, val default: GiveModel? = null, val lost: String = "") {
     fun toJson(): JSONObject = JSONObject().put("models", JSONArray(models.map { it.toJson() })).put("default", default?.toJson() ?: JSONObject.NULL).put("lost", lost)
+
+    /** A project's list beside the general one: only what is in both can be the default. */
+    fun beside(main: GiveChoices): GiveChoices = copy(models = models.map { m -> m.copy(general = main.models.any(m::same)) })
 
     companion object {
         fun of(o: JSONObject?): GiveChoices? {

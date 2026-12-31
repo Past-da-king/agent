@@ -73,6 +73,7 @@ import com.past9.phoneaos.remote.HelperAnswer
 import com.past9.phoneaos.remote.LinkState
 import com.past9.phoneaos.remote.RemoteHub
 import com.past9.phoneaos.remote.RemoteSession
+import com.past9.phoneaos.remote.RpcException
 import com.past9.phoneaos.ui.theme.Radius
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -117,17 +118,20 @@ fun rememberGive(session: RemoteSession, chat: String): GiveUi? {
         }, session::retryGive) { picking = it }
     }
     picking?.let { item ->
-        var problem by remember(item.id) { mutableStateOf(false) }
+        var problem by remember(item.id) { mutableStateOf<Throwable?>(null) }
         LaunchedEffect(item.id) { session.refreshGive(chat) }
-        GiveSheet(item, choices, offline, problem, onPick = { picking = null; ui.give(item, it) },
-            onDefault = { m -> scope.launch { problem = runCatching { session.setGiveDefault(m) }.isFailure } }, onDismiss = { picking = null })
+        GiveSheet(item, choices, offline, problem != null, onPick = { picking = null; ui.give(item, it) },
+            onDefault = { m -> scope.launch { problem = runCatching { session.setGiveDefault(m) }.exceptionOrNull() } }, onDismiss = { picking = null }, refused = refusedBy(problem))
     }
     return ui
 }
 
+/** The computer's own words when it said no; "" when none could be asked. */
+internal fun refusedBy(problem: Throwable?): String = (problem as? RpcException)?.message.orEmpty()
+
 /** Every helper model in his settings, the last one he used first. One tap sends; the button at the end keeps one as his default. */
 @Composable
-fun GiveSheet(item: ChatItem, choices: GiveChoices, offline: Boolean, problem: Boolean, onPick: (GiveModel) -> Unit, onDefault: (GiveModel?) -> Unit, onDismiss: () -> Unit) {
+fun GiveSheet(item: ChatItem, choices: GiveChoices, offline: Boolean, problem: Boolean, onPick: (GiveModel) -> Unit, onDefault: (GiveModel?) -> Unit, onDismiss: () -> Unit, refused: String = "") {
     val cs = MaterialTheme.colorScheme
     // The list keeps the order it opened with: a row must not move under his thumb.
     val order = remember { choices.models.map { it.account to it.model } }
@@ -141,6 +145,7 @@ fun GiveSheet(item: ChatItem, choices: GiveChoices, offline: Boolean, problem: B
                     AgentText(said, Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 val note = when {
+                    refused.isNotBlank() -> refused
                     problem -> stringResource(R.string.give_default_failed)
                     choices.lost.isNotBlank() -> stringResource(R.string.give_lost, choices.lost)
                     offline -> stringResource(R.string.send_to_offline)
@@ -171,6 +176,8 @@ private fun ModelRow(m: GiveModel, chosen: Boolean, offline: Boolean, onPick: ()
                 Text(m.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (line.isNotBlank()) Text(line, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             }
+            // A project's own model runs his message, but the computer keeps only a general one as the default.
+            if (!m.general && !chosen) return@Row
             Spacer(Modifier.width(8.dp))
             val cd = stringResource(if (chosen) R.string.give_default_cd else R.string.give_set_default_cd, m.name)
             val button = Modifier.heightIn(min = 48.dp).testTag("default-" + m.model).semantics { contentDescription = cd }
