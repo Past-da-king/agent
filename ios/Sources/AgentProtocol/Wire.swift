@@ -131,6 +131,8 @@ public struct ChatRow: Decodable, Identifiable {
             // A step that carries a picture or a file is the media he was handed, so it stays.
             return !ChatExtras.isPlainStep(m) && m["helper"] == nil && m["branch"] == nil && m["by"] as? String != "routine"
         case "notice":
+            // A helper he started from his own message answers him here, and he can answer it back.
+            if m["helperAnswer"] != nil || m["toHelper"] != nil { return true }
             // His own "new chat" style notices stay; anything a worker, routine, helper or desk wrote does not.
             return !["workers", "routine", "helper", "worker", "desk", "project"].contains { m[$0] != nil }
                 && !(text.hasPrefix("Worker ") || text.hasPrefix("Routine "))

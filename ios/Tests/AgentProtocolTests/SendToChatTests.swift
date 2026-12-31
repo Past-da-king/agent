@@ -7,7 +7,7 @@ final class SendToChatTests: XCTestCase {
     }
     private let projects: [[String: Any]] = [
         ["id": "p", "name": "Studio", "chats": ["pcstudio1", "pcstudio2"], "railAt": 5],
-        ["id": "r", "name": "RANDOM", "chats": ["pcrandom1"], "ai": ["main": ["account": "a", "model": "deepseek-v4.1-flash"]]],
+        ["id": "r", "name": "Ideas", "chats": ["pcrandom1"], "ai": ["main": ["account": "a", "model": "sample-v2.1-small"]]],
         ["id": "h", "name": "Hidden one", "chats": ["pchidden1"], "hidden": true],
         ["id": "earlier-chats", "name": "Earlier chats", "chats": ["pcold1"]],
         ["id": "n", "name": "Brand new", "chats": [String]()]
@@ -79,15 +79,6 @@ final class SendToChatTests: XCTestCase {
         XCTAssertEqual(fromMain?.others, ["pcstudio1"])
     }
 
-    func testDirectItemFollowsTheLastUseOrHisPick() {
-        XCTAssertEqual(SendToChat.direct(projects, main: "Hina", source: "main", recent: ["r"], pick: "")?.name, "RANDOM")
-        XCTAssertEqual(SendToChat.direct(projects, main: "Hina", source: "main", recent: ["r"], pick: "p")?.name, "Studio")
-        XCTAssertNil(SendToChat.direct(projects, main: "Hina", source: "main", recent: [], pick: ""))
-        // Hidden, deleted, or the chat he is in: the next one he used, never a dead button.
-        XCTAssertEqual(SendToChat.direct(projects, main: "Hina", source: "main", recent: ["h", "gone", "r"], pick: "gone")?.name, "RANDOM")
-        XCTAssertEqual(SendToChat.direct(projects, main: "Hina", source: "pcrandom1", recent: ["r", "p"], pick: "")?.name, "Studio")
-    }
-
     func testChipSitsUnderTheNewestMessageOnceTheReplyIsIn() {
         let asked = row("u1", at: 1)
         XCTAssertNil(SendToChat.chipRow([asked], working: false))
@@ -101,7 +92,7 @@ final class SendToChatTests: XCTestCase {
     }
 
     func testDoubleTapSendsOnce() {
-        let one = SentCopy(id: "s1", source: "u1", chat: "pcrandom1", project: "r", name: "RANDOM", at: 1_000, state: .waiting)
+        let one = SentCopy(id: "s1", source: "u1", chat: "pcrandom1", project: "r", name: "Ideas", at: 1_000, state: .waiting)
         XCTAssertFalse(SendToChat.maySend([one], source: "u1", chat: "pcrandom1", now: 900_000))
         var sent = one; sent.state = .sent
         XCTAssertFalse(SendToChat.maySend([sent], source: "u1", chat: "pcrandom1", now: 2_000))
@@ -149,7 +140,7 @@ final class SendToChatTests: XCTestCase {
     }
 
     func testModelNameReadsPlainly() {
-        XCTAssertEqual(SendToChat.modelName("deepseek-v4.1-flash"), "DeepSeek V4.1 Flash")
+        XCTAssertEqual(SendToChat.modelName("sample-v2.1-small"), "Sample V2.1 Small")
         XCTAssertEqual(SendToChat.modelName("claude-opus-5-6"), "Claude Opus 5.6")
         XCTAssertEqual(SendToChat.modelName("gpt-6.1-terra"), "GPT 6.1 Terra")
         XCTAssertEqual(SendToChat.modelName("vendor/some-model:free"), "Some Model")

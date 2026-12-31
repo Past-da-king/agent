@@ -619,7 +619,7 @@ struct ChatView: View {
             }
         }
         .sheet(isPresented: $importing) { AttachmentMenu(model: model) }
-        .sheet(item: $sending) { SendToChatSheet(model: model, source: $0, palette: palette) }
+        .sheet(item: $sending) { SendSheet(model: model, source: $0, palette: palette) { sending = $0 } }
         .sheet(isPresented: $showHelpers) {
             NavigationStack {
                 Hub(area: .helpers, chat: Binding(get: { false }, set: { if $0 { showHelpers = false } }))
@@ -757,6 +757,10 @@ struct ChatView: View {
             CardChatRowView(model: model, row: row, palette: palette)
         } else if row.kind == "notice", MentionSentRow.notice(row) != nil {
             MentionSentRow(model: model, row: row, palette: palette)
+        } else if Give.answer(row) != nil {
+            HelperAnswerRow(model: model, row: row, palette: palette)
+        } else if Give.reply(row) != nil {
+            ToHelperRow(model: model, row: row, palette: palette)
         } else if row.kind == "notice", MentionReplyRow.answer(row) != nil {
             MentionReplyRow(model: model, row: row, palette: palette)
         } else if row.kind == "notice" {

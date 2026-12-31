@@ -263,6 +263,10 @@ struct ProjectChatSheet: View {
                                 Text(row.text).padding(.vertical, 10).padding(.horizontal, 15).foregroundStyle(palette.onAccent)
                                     .background(palette.accent, in: UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 20, bottomTrailingRadius: 6, topTrailingRadius: 20))
                                     .padding(.leading, 40).frame(maxWidth: .infinity, alignment: .trailing)
+                            } else if Give.answer(row) != nil {
+                                HelperAnswerRow(model: model, row: row, palette: palette)
+                            } else if Give.reply(row) != nil {
+                                ToHelperRow(model: model, row: row, palette: palette)
                             } else if row.kind == "notice" {
                                 Text(row.text).font(.caption).foregroundStyle(palette.muted).frame(maxWidth: .infinity)
                             } else {

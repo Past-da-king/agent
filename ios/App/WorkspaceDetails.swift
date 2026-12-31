@@ -243,9 +243,15 @@ struct ProjectThread:View {
                 if rows.isEmpty && pending.isEmpty && errorText == nil {ContentUnavailableView("Start the conversation",systemImage:"bubble.left")}
                 ForEach(rows){row in
                     VStack(alignment:.leading,spacing:6){
-                        Text(row.kind=="user" ? "You" : model.agentName).font(.caption.bold()).foregroundStyle(.secondary)
+                        Text(row.kind=="user" || Give.reply(row) != nil ? "You" : Give.answer(row)?.name ?? model.agentName).font(.caption.bold()).foregroundStyle(.secondary)
                         ForEach(row.attachments) { item in AttachmentBubble(item:item, sent:row.kind == "user") }
-                        if row.kind == "approval" || row.kind == "question" {
+                        if Give.answer(row) != nil {
+                            HelperAnswerRow(model:model, row:row, palette:palette)
+                        } else if Give.reply(row) != nil {
+                            ToHelperRow(model:model, row:row, palette:palette)
+                        } else if row.kind == "media" {
+                            MediaCard(model:model, row:row)
+                        } else if row.kind == "approval" || row.kind == "question" {
                             RequestCard(model:model, row:row)
                         } else if row.voiceSource != nil || row.kind == "voice_note" {
                             VoiceBubble(model:model, audio:model.library, row:row, palette:palette)
@@ -292,7 +298,7 @@ struct ProjectThread:View {
             .onChange(of:rows.last?.id){_,id in if let id {reader.scrollTo(id,anchor:.bottom)}}
             .onChange(of:pending.count){_,_ in if let last = pending.last {reader.scrollTo(last.id,anchor:.bottom)}}
         }.navigationTitle(name).navigationBarTitleDisplayMode(.inline)
-        .sheet(item: $sending) { SendToChatSheet(model: model, source: $0, palette: palette) }
+        .sheet(item: $sending) { SendSheet(model: model, source: $0, palette: palette) { sending = $0 } }
         .safeAreaInset(edge:.bottom){
             HStack {
                 TextField("Message project",text:$draft,axis:.vertical).lineLimit(1...5)
@@ -305,7 +311,7 @@ struct ProjectThread:View {
     }
     func load() async {
         do {
-            let args:Fields=["chat":id,"limit":100,"newestFirst":true,"kinds":["user","agent","notice","voice_note","approval","question"]]
+            let args:Fields=["chat":id,"limit":100,"newestFirst":true,"kinds":["user","agent","notice","media","voice_note","approval","question"]]
             let value=try await model.request("data.where",["chat_item",args])
             let bytes=try JSONSerialization.data(withJSONObject:value)
             rows=try JSONDecoder().decode([ChatRow].self,from:bytes).sorted{$0.createdAt<$1.createdAt}

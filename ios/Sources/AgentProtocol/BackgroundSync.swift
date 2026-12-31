@@ -54,6 +54,14 @@ public enum BackgroundDelta {
                     body: preview,
                     createdAt: row.createdAt
                 ))
+            } else if let answer = Give.answer(row), row.belongsToMain {
+                items.append(BackgroundNotificationItem(
+                    id: row.id,
+                    kind: "reply",
+                    title: answer.name,
+                    body: cleanPreview(row.text, fallback: "Sent a new message."),
+                    createdAt: row.createdAt
+                ))
             } else if (row.kind == "agent" || row.kind == "voice_note") && row.belongsToMain {
                 let fallback = row.kind == "voice_note" ? "Sent a voice note." : "Sent a new message."
                 let preview = cleanPreview(row.text, fallback: fallback)

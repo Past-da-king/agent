@@ -420,50 +420,79 @@ final class AgentUITests: XCTestCase {
     }
 
     @MainActor
-    func testSendToAnotherChat() {
+    func testGiveToAHelperAndSendToAnotherChat() {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-fixture", "--build6", "--preview-chat-b6", "--preview-send-chat"]
         app.launch()
-        let chip = app.buttons["send-to-chip"]
+        let chip = app.buttons["give-chip"]
         XCTAssertTrue(chip.waitToExist(timeout: 12))
-        XCTAssertEqual(chip.label, "Send to RANDOM")
-        screenshot("40-send-chip")
-        // Two quick taps send once: the line replaces the chip.
-        chip.doubleTap()
-        let line = app.buttons.matching(identifier: "sent-to-line")
-        XCTAssertTrue(line.matching(NSPredicate(format: "label == %@", "Sent to RANDOM")).firstMatch.waitToExist(timeout: 6))
-        XCTAssertEqual(line.count, 1)
+        XCTAssertEqual(chip.label, "Give to a helper")
+        screenshot("40-give-chip")
+        // No default: the list of his models, and one tap on one of them gives it.
+        chip.tap()
+        let alpha = app.buttons["give-Alpha 2"]
+        XCTAssertTrue(alpha.waitToExist(timeout: 6))
+        XCTAssertFalse(app.buttons["give-Gamma"].isEnabled)
+        XCTAssertLessThan(app.buttons["give-Beta mini"].frame.minY, alpha.frame.minY)
+        screenshot("41-give-list")
+        alpha.tap()
+        let answer = app.descendants(matching: .any)["helper-answer"].firstMatch
+        XCTAssertTrue(answer.waitToExist(timeout: 6))
+        XCTAssertEqual(app.buttons.matching(identifier: "give-line").count, 1)
         XCTAssertFalse(chip.exists)
-        // Any earlier message of his, from its long-press menu: the last chat first, then the whole list.
+        screenshot("42-give-answer")
+        // Any earlier message of his, from its long-press menu: a helper first, another chat under it.
         let quote = app.staticTexts["Check the totals in this quote."]
         XCTAssertTrue(quote.waitToExist(timeout: 5))
         quote.press(forDuration: 1.1)
-        XCTAssertTrue(app.buttons["Send to RANDOM"].waitToExist(timeout: 6))
-        screenshot("41-send-menu")
-        app.buttons["Send to another chat"].tap()
+        let other = app.buttons["Send to another chat"]
+        XCTAssertTrue(other.waitToExist(timeout: 6))
+        XCTAssertLessThan(app.buttons["Give to a helper"].firstMatch.frame.minY, other.frame.minY)
+        screenshot("43-give-menu")
+        other.tap()
         let studio = app.buttons["send-to-Studio launch"]
         XCTAssertTrue(studio.waitToExist(timeout: 6))
-        XCTAssertTrue(app.buttons["send-to-RANDOM"].label.contains("DeepSeek V4.1 Flash"))
-        XCTAssertLessThan(app.buttons["send-to-RANDOM"].frame.minY, studio.frame.minY)
-        screenshot("42-send-sheet")
+        XCTAssertTrue(app.buttons["send-to-Ideas"].label.contains("Beta Mini"))
+        XCTAssertLessThan(app.buttons["send-to-Ideas"].frame.minY, studio.frame.minY)
+        screenshot("44-send-sheet")
         studio.tap()
-        let sent = line.matching(NSPredicate(format: "label == %@", "Sent to Studio launch")).firstMatch
+        let sent = app.buttons.matching(identifier: "sent-to-line").matching(NSPredicate(format: "label == %@", "Sent to Studio launch")).firstMatch
         XCTAssertTrue(sent.waitToExist(timeout: 6))
-        screenshot("43-send-result")
+        // The light pass is close to its time limit: the rest runs in the dark one.
+        guard XCUIDevice.shared.appearance == .dark else { return }
         sent.tap()
         XCTAssertTrue(app.navigationBars["Studio launch"].waitToExist(timeout: 6))
-        // The light pass is close to its time limit: the second launch runs in the dark one.
-        guard XCUIDevice.shared.appearance == .dark else { return }
+        app.navigationBars["Studio launch"].buttons["Done"].tap()
+        // His words back to that helper.
+        let reply = app.buttons["helper-reply"].firstMatch
+        XCTAssertTrue(reply.waitToExist(timeout: 6))
+        reply.tap()
+        let box = app.descendants(matching: .any)["helper-reply-box"].firstMatch
+        XCTAssertTrue(box.waitToExist(timeout: 6))
+        box.tap()
+        box.typeText("And over two years")
+        app.buttons["helper-reply-send"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["And over two years"].waitToExist(timeout: 6))
+        screenshot("45-give-reply")
         app.terminate()
 
-        // Offline it waits, at the largest ordinary reading size.
-        app.launchArguments += ["--send-offline", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        // With a default, offline, at the largest ordinary reading size: two quick taps give it once, and it waits.
+        app.launchArguments += ["--give-default", "--send-offline", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
         app.launch()
         XCTAssertTrue(chip.waitToExist(timeout: 12))
-        screenshot("44-send-large-text")
-        chip.tap()
-        XCTAssertTrue(line.matching(NSPredicate(format: "label == %@", "Waiting to send to RANDOM")).firstMatch.waitToExist(timeout: 6))
-        screenshot("45-send-offline")
+        XCTAssertEqual(chip.label, "Give to a helper · Alpha 2")
+        screenshot("46-give-default-large-text")
+        app.buttons["give-change"].tap()
+        XCTAssertTrue(alpha.waitToExist(timeout: 6))
+        XCTAssertTrue(app.buttons["default-Alpha 2"].label.contains("is the default"))
+        screenshot("47-give-default-list")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        XCTAssertTrue(chip.waitToExist(timeout: 6))
+        chip.doubleTap()
+        let waiting = app.buttons.matching(identifier: "give-line")
+        XCTAssertTrue(waiting.matching(NSPredicate(format: "label == %@", "Waiting to give it to Work account · Alpha 2")).firstMatch.waitToExist(timeout: 6))
+        XCTAssertEqual(waiting.count, 1)
+        screenshot("48-give-offline")
     }
 
     @MainActor

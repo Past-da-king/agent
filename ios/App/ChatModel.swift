@@ -194,11 +194,6 @@ final class ChatModel: ObservableObject {
         SendToChat.targets(sendProjects, main: agentName, source: chat, recent: recentChats)
     }
 
-    func directTarget(from chat: String) -> SendTarget? {
-        SendToChat.direct(sendProjects, main: agentName, source: chat, recent: recentChats,
-                          pick: UserDefaults.standard.string(forKey: "sendChipPick") ?? "")
-    }
-
     /// His message, word for word with its files, into another chat. A second tap does nothing.
     func sendCopy(of row: ChatRow, to picked: SendTarget) {
         let target = SendToChat.settled(picked, copies: copies, now: Int64(Date().timeIntervalSince1970 * 1000))
@@ -284,17 +279,141 @@ final class ChatModel: ObservableObject {
         AttachmentStore.forgetOutbox(id)
     }
 
+    // MARK: Give to a helper (his tap only: nothing an agent can call reaches these)
+
+    /// Written down before anything goes out, so a tap survives the app being stopped.
+    @Published private(set) var givings: [Giving] = Give.load(UserDefaults.standard.data(forKey: "give.all")) {
+        didSet { if !fixture { UserDefaults.standard.set(Give.save(givings), forKey: "give.all") } }
+    }
+    /// His helper models as last heard, so the list opens offline too. Nil: the computer that answers cannot do this.
+    @Published private(set) var giveChoices: GiveChoices? = ChatModel.keptChoices() {
+        didSet { if !fixture { UserDefaults.standard.set(giveChoices.flatMap { try? JSONEncoder().encode($0) }, forKey: "give.choices") } }
+    }
+    private static func keptChoices() -> GiveChoices? {
+        guard let data = UserDefaults.standard.data(forKey: "give.choices") else { return nil }
+        return try? JSONDecoder().decode(GiveChoices.self, from: data)
+    }
+    private var giveBusy: Set<String> = []
+    private var giveRefresh: Task<Void, Never>?
+
+    var giveList: GiveChoices? { giveChoices?.models.isEmpty == false ? giveChoices : nil }
+
+    func refreshGive(chat: String = "main") async {
+        guard !fixture, online, let node = client else { return }
+        do {
+            let value = try await node.call("helpers.choices", [chat], timeoutSeconds: 15)
+            if client === node, let choices = GiveChoices(wire: value) { giveChoices = choices }
+        } catch { if client === node, Give.tooOld(error) { giveChoices = nil } }
+    }
+
+    /// The model a tap uses straight away, on every device of his; nil asks each time. False when no computer took it.
+    func setGiveDefault(_ picked: GiveModel?) async -> Bool {
+        if fixture {
+            giveChoices = giveChoices.map { GiveChoices(models: $0.models, standard: picked) }
+            return true
+        }
+        var ask: Any = NSNull()
+        if let picked { ask = ["account": picked.account, "model": picked.model] as Fields }
+        guard let value = try? await request("helpers.setDefault", [ask]), let choices = GiveChoices(wire: value) else { return false }
+        giveChoices = choices
+        return true
+    }
+
+    /// His message to a helper on the model he picked. How it ended; nil for a double tap.
+    func give(_ source: String, to picked: GiveModel) async -> Giving.State? {
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        guard Give.mayStart(givings, source: source, model: picked, now: now) else { return nil }
+        let one = Giving(id: Give.newGiveID(), source: source, name: picked.name, at: now, account: picked.account, model: picked.model)
+        givings = Give.adding(one, to: givings)
+        await goGiving(one.id)
+        return givings.first { $0.id == one.id }?.state
+    }
+
+    /// His words to a helper he started, from its answer: kept here until a computer has them.
+    func replyToHelper(_ helper: String, name: String, text: String) {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let one = Giving(id: Give.newReplyID(), source: helper, name: name, at: Int64(Date().timeIntervalSince1970 * 1000), text: text)
+        givings = Give.adding(one, to: givings)
+        Task { await goGiving(one.id) }
+    }
+
+    func retryGive(_ id: String) {
+        givings = Give.settled(givings, id, .waiting)
+        Task { await goGiving(id) }
+    }
+
+    private func goGiving(_ id: String) async {
+        guard let one = givings.first(where: { $0.id == id && $0.state == .waiting }), giveBusy.insert(id).inserted else { return }
+        defer { giveBusy.remove(id) }
+        if fixture { await fixtureGiving(one); return }
+        let end = await Give.deliver(one, now: { Int64(Date().timeIntervalSince1970 * 1000) }, open: { self.online && self.client != nil }) { method, body in
+            guard let node = self.client else { throw WireError.disconnected }
+            return try await node.call(method, [body], timeoutSeconds: 20)
+        } pause: { try? await Task.sleep(for: .seconds($0)) }
+        if end.tooOld { giveChoices = nil }
+        givings = Give.settled(givings, id, end.state, why: end.why)
+        // The list shows the last used first, and a model that cannot run is marked so.
+        if end.state == .done || end.state == .choose { await refreshGive() }
+    }
+
+    /// What is still waiting goes again, with the id it had; a day old, it waits for his tap.
+    private func resumeGivings() {
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        for one in givings where one.state == .waiting && !giveBusy.contains(one.id) {
+            if now - one.at < Give.goesByItself { Task { await goGiving(one.id) } }
+            else { givings = Give.settled(givings, one.id, .failed, why: "It waited more than a day for a computer.") }
+        }
+    }
+
+    /// Helpers he started from this message on another device.
+    func givenElsewhere(_ source: String) -> [(id: String, model: String)] { Give.given(backgroundRows, source: source) }
+
+    /// A helper's card and its steps as the computer has them.
+    func helperCard(_ id: String) async -> Fields? {
+        if fixture { return ["id": id, "label": "Compare phone plans", "brief": "Compare three phone plans under R400 and put them in a table.", "state": "done", "endedAt": 2] }
+        guard let row = try? await request("data.get", ["chat_item", id]) as? Fields else { return nil }
+        func meta(_ row: Fields) -> Fields {
+            (row["meta"] as? String).flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? Fields } ?? [:]
+        }
+        var card = meta(row)
+        card["id"] = id
+        if card["label"] as? String == nil { card["label"] = row["text"] }
+        let ask: Fields = ["kind": "activity", "contains": id, "limit": 60, "newestFirst": true]
+        let steps = (try? await request("data.where", ["chat_item", ask]) as? [Fields]) ?? []
+        card["steps"] = steps.filter { "\(meta($0)["helper"] ?? "")" == id }
+            .sorted { (($0["createdAt"] as? NSNumber)?.int64Value ?? 0) < (($1["createdAt"] as? NSNumber)?.int64Value ?? 0) }
+            .map { ["text": $0["text"] as? String ?? ""] as Fields }
+        return card
+    }
+
+    private func fixtureGiving(_ one: Giving) async {
+        try? await Task.sleep(for: .milliseconds(250))
+        guard online else { return }
+        givings = Give.settled(givings, one.id, .done)
+        let when = Int64(Date().timeIntervalSince1970 * 1000)
+        let who = #"{"id":"\#(one.isReply ? one.source : one.id)","name":"\#(one.isReply ? one.name : "Compare phone plans")","model":"\#(one.isReply ? "" : one.name)","state":"done"}"#
+        rows.append(one.isReply
+            ? ChatRow(id: one.id, kind: "notice", text: one.text, createdAt: when, meta: #"{"visibility":"foreground","toHelper":\#(who)}"#)
+            : ChatRow(id: "answer-" + one.id, kind: "notice", text: "Three plans fit. **Plan B** gives the most data for R349.", createdAt: when,
+                      meta: #"{"visibility":"foreground","helperAnswer":\#(who)}"#))
+    }
+
     #if DEBUG
     /// A chat with one message of each kind, for the screens and the UI test.
     func previewSendChat(_ args: [String]) {
         updateProjects([
             ["id": "p", "name": "Studio launch", "icon": ["glyph": "palette", "color": "violet"], "chats": ["pc123", "pc124"]],
             ["id": "s", "name": "Summer trip", "icon": ["glyph": "globe", "color": "ocean"], "chats": ["pc456"]],
-            ["id": "r", "name": "RANDOM", "icon": ["glyph": "bolt", "color": "ember"], "chats": ["pcrandom1"]]
+            ["id": "r", "name": "Ideas", "icon": ["glyph": "bolt", "color": "ember"], "chats": ["pcrandom1"]]
         ])
-        chatModels = ["main": "claude-opus-5-6", "pc124": "gpt-6.1-terra", "pc123": "gpt-6.1-terra", "pc456": "gemini-3-neon", "pcrandom1": "deepseek-v4.1-flash"]
+        chatModels = ["pc124": "alpha-2", "pc123": "alpha-2", "pc456": "gamma", "pcrandom1": "beta-mini"]
         copies = []
-        recentChats = args.contains("--send-first") ? [] : ["r:pcrandom1"]
+        recentChats = ["r:pcrandom1"]
+        givings = []
+        let models = [GiveModel(account: "b", model: "beta-mini", name: "Home account · Beta mini"),
+                      GiveModel(account: "a", model: "alpha-2", name: "Work account · Alpha 2"),
+                      GiveModel(account: "c", model: "gamma", name: "Old account · Gamma", ready: false, why: "Signed out on your computer")]
+        giveChoices = GiveChoices(models: models, standard: args.contains("--give-default") ? models[1] : nil)
         let when = Int64(Date().timeIntervalSince1970 * 1000)
         rows = [
             ChatRow(id: "send-voice-1", kind: "user", text: "Book the hall for the fourteenth.", createdAt: when - 9000,
@@ -1395,6 +1514,7 @@ final class ChatModel: ObservableObject {
     }
 
     private func syncLiveState(_ node: NodeClient) async {
+        await refreshGive()
         if let snap = try? await node.call("helpers.cards", []) as? Fields, client === node {
             updateHelpers(snap, fromPush: false)
         }
@@ -1623,6 +1743,14 @@ final class ChatModel: ObservableObject {
             }
             revision += 1
         }
+        // The default he set and the order he used them in are kept there, for every device of his.
+        if name.hasSuffix("data.changed"), payload["entity"] as? String == "pref" {
+            giveRefresh?.cancel()
+            giveRefresh = Task {
+                try? await Task.sleep(for: .milliseconds(400))
+                if !Task.isCancelled { await refreshGive() }
+            }
+        }
         if name == "wakeups.changed" { applyWakes(payload) }
         if name == "device.command", payload["kind"] as? String == "tool",
            let tool = payload["tool"] as? String,
@@ -1810,10 +1938,12 @@ final class ChatModel: ObservableObject {
         outbox.removeAll { $0.id == id }
         AttachmentStore.forgetOutbox(id)
         copies.removeAll { $0.id == id && $0.state != .sent }
+        givings.removeAll { $0.source == Give.source(waiting: id) && $0.state != .done }
     }
 
     private func resumeFailedOutgoing() {
         guard online, !fixture else { return }
+        resumeGivings()
         let ids = outbox.filter { $0.state.isFailed }.map(\.id)
         for id in ids {
             retryOutgoing(id)

@@ -1,6 +1,6 @@
 import Foundation
 
-/// One of his messages sent on to another chat: what the quiet "Sent to RANDOM" line under the original reads from.
+/// One of his messages sent on to another chat: what the quiet "Sent to ..." line under the original reads from.
 /// Kept on this phone only, so nothing about it ever reaches the chat it was sent from or that chat's agent.
 public struct SentCopy: Codable, Equatable, Identifiable, Sendable {
     public enum State: String, Codable, Sendable { case waiting, sent, failed }
@@ -119,16 +119,6 @@ public enum SendToChat {
         return first + list.filter { item in !first.contains { $0.project == item.project } }
     }
 
-    /// The one-tap choice: the chat he picked in Settings, else the one he used last. Never one he can no longer see.
-    public static func direct(_ projects: [[String: Any]], main: String, source: String, recent: [String], pick: String) -> SendTarget? {
-        let wanted = (pick.isEmpty ? [] : [pick == "main" ? "" : pick]) + recent
-        let list = targets(projects, main: main, source: source, recent: recent)
-        for each in wanted.map(entry) {
-            if let hit = list.first(where: { $0.project == each.project }) { return hit }
-        }
-        return nil
-    }
-
     /// The message the one-tap chip sits under: his newest one, once an answer is under it and the turn has ended.
     /// What the answer says plays no part.
     public static func chipRow(_ rows: [ChatRow], working: Bool) -> String? {
@@ -185,7 +175,7 @@ public enum SendToChat {
         data.flatMap { try? JSONDecoder().decode([SentCopy].self, from: $0) } ?? []
     }
 
-    /// A model id as a person reads it: "deepseek-v4.1-flash" is "DeepSeek V4.1 Flash".
+    /// A model id as a person reads it: "sample-v2.1-small" is "Sample V2.1 Small".
     public static func modelName(_ id: String) -> String {
         let bare = (id.split(separator: "/").last ?? "").split(separator: ":").first.map(String.init) ?? ""
         var words: [String] = []
@@ -196,7 +186,6 @@ public enum SendToChat {
             }
             switch part.lowercased() {
             case "gpt": words.append("GPT")
-            case "deepseek": words.append("DeepSeek")
             default: words.append(part.prefix(1).uppercased() + part.dropFirst())
             }
         }

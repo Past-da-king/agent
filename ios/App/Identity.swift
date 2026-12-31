@@ -108,7 +108,7 @@ struct AgentSettings: View {
                 }
                 if let status { Text(status).font(.footnote).foregroundStyle(.secondary) }
             }
-            SendChipSettings(model: model)
+            GiveSettings(model: model)
             NavigationLink {
                 let info = Bundle.main.infoDictionary
                 List {

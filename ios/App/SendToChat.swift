@@ -6,6 +6,8 @@ struct SendSource: Identifiable {
     enum Kind { case row(ChatRow), waiting(OutgoingMessage) }
     let kind: Kind
     let chat: String
+    /// It goes to a helper (App/Give.swift), not to another chat.
+    var giving = false
 
     var id: String {
         switch kind {
@@ -35,7 +37,7 @@ struct SendSource: Identifiable {
     }
 }
 
-/// The two long-press items: the last chat he used, then the whole list.
+/// The long-press items: a helper first, then his other chats.
 struct SendToMenuItems: View {
     let model: ChatModel
     let source: SendSource
@@ -54,17 +56,15 @@ struct SendToMenuItems: View {
 
     var body: some View {
         if writingDown {
-            Button("Send to another chat", systemImage: "arrow.turn.up.right") {}.disabled(true)
+            Button("Give to a helper", systemImage: "bolt") {}.disabled(true)
         } else if allowed {
-            if let target = model.directTarget(from: source.chat) {
-                Button("Send to \(target.name)", systemImage: "arrow.turn.up.right") { source.send(model, to: target) }
-            }
+            GiveMenuItems(model: model, source: source, choose: choose)
             Button("Send to another chat", systemImage: "text.bubble") { choose(source) }
         }
     }
 }
 
-/// Under one of his messages: where it was sent, and on his newest one the one-tap chip.
+/// Under one of his messages: the helpers it went to, where else it was sent, and on his newest one the chip.
 struct SendToFooter: View {
     @ObservedObject var model: ChatModel
     let source: SendSource
@@ -72,43 +72,18 @@ struct SendToFooter: View {
     let newest: Bool
     let choose: (SendSource) -> Void
     @AppStorage("sendChip") private var chip = true
-    @AppStorage("sendChipPick") private var pick = ""
     @State private var opened: SentCopy?
 
     var body: some View {
         let copies = model.sentCopies(of: source.id)
-        let target = newest && chip ? model.directTarget(from: source.chat) : nil
-        let showChip = newest && chip && allowed && !copies.contains { $0.chat == target?.chat }
-        if !copies.isEmpty || showChip {
-            VStack(alignment: .trailing, spacing: 2) {
-                ForEach(copies) { line($0) }
-                if showChip {
-                    Button {
-                        if let target { source.send(model, to: target) } else { choose(source) }
-                    } label: {
-                        Label("Send to \(target?.name ?? "another chat")", systemImage: "arrow.turn.up.right")
-                            .font(.footnote.weight(.medium))
-                            .lineLimit(1)
-                            .foregroundStyle(palette.muted)
-                            .padding(.horizontal, 12).padding(.vertical, 6)
-                            .overlay(Capsule().strokeBorder(palette.line, lineWidth: 1))
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("send-to-chip")
+        GiveFooter(model: model, source: source, palette: palette, newest: newest && chip, choose: choose)
+        if !copies.isEmpty {
+            VStack(alignment: .trailing, spacing: 2) { ForEach(copies) { line($0) } }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .sheet(item: $opened) { copy in
+                    ProjectChatSheet(model: model, chat: copy.chat, name: copy.name, project: project(copy.project), palette: palette)
                 }
-            }
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .sheet(item: $opened) { copy in
-                ProjectChatSheet(model: model, chat: copy.chat, name: copy.name, project: project(copy.project), palette: palette)
-            }
         }
-    }
-
-    private var allowed: Bool {
-        if case .row(let row) = source.kind { return SendToChat.payload(row) != nil }
-        return false
     }
 
     private func project(_ id: String) -> Fields? { model.sendProjects.first { $0["id"] as? String == id } }
@@ -272,40 +247,5 @@ struct SendToChatSheet: View {
             guard titles[chat] == nil, let title = await model.chatTitle(chat) else { return }
             titles[chat] = title
         }
-    }
-}
-
-/// Settings: the chip under his newest message, and which chat it goes to.
-struct SendChipSettings: View {
-    @ObservedObject var model: ChatModel
-    @AppStorage("sendChip") private var chip = true
-    @AppStorage("sendChipPick") private var pick = ""
-
-    private var choices: [(id: String, name: String)] {
-        var list: [(id: String, name: String)] = [(id: "", name: "The last one I used"), (id: "main", name: model.agentName)]
-        for row in model.sendProjects {
-            guard let id = row["id"] as? String, id != "earlier-chats", let name = row["name"] as? String else { continue }
-            list.append((id: id, name: name))
-        }
-        return list
-    }
-
-    var body: some View {
-        Section {
-            Toggle("Send button under my last message", isOn: $chip)
-                .accessibilityIdentifier("settings-send-chip")
-            if chip {
-                Picker("Sends to", selection: $pick) {
-                    ForEach(choices, id: \.id) { Text($0.name).tag($0.id) }
-                    if !choices.contains(where: { $0.id == pick }) { Text("The last one I used").tag(pick) }
-                }
-                .pickerStyle(.navigationLink)
-            }
-        } header: {
-            Text("Send to another chat")
-        } footer: {
-            Text("Nothing is sent until you tap.")
-        }
-        .task { await model.refreshSendProjects() }
     }
 }
