@@ -330,7 +330,10 @@ private fun ProjectRowView(row: JSONObject, session: RemoteSession?, muted: Bool
                 }
             }
             "agent" -> Markdown(row.optString("text"), Modifier.fillMaxWidth().padding(end = 12.dp))
-            else -> AgentText(row.optString("text"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
+            else -> { val helper = com.past9.phoneaos.remote.Give.answerOf(row.optString("meta")); val toHelper = com.past9.phoneaos.remote.Give.replyTo(row.optString("meta"))
+            if (helper != null) com.past9.phoneaos.ui.HelperAnswerCard(row.optString("text"), helper)
+            else if (toHelper != null) com.past9.phoneaos.ui.ToHelperBubble(row.optString("text"), toHelper.first, toHelper.second)
+            else AgentText(row.optString("text"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth()) }
         }
     }
     if (muted) Box(Modifier.alpha(0.62f)) { drawn() } else drawn()

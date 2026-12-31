@@ -793,6 +793,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
                 else if (e.failed.isBlank()) outboxMark(id, e.sendId) { Outbox.failed(it, "It waited more than a day for a computer.") }
             }
             resendCopies()
+            resendGives()
             // Woken only to send the queue (networkChanged): off screen with no turn running, let go again.
             if (!foreground && !turnRunning && holdingWork) { delay(5_000); if (!foreground && !turnRunning) { if (mayPause()) pause() else hold(false) } }
         }
@@ -802,7 +803,8 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
     private fun hasQueued(): Boolean {
         val now = System.currentTimeMillis()
         return outboxRows().any { (_, meta) -> Outbox.entry(meta)?.let { Outbox.resendsByItself(it, now) } == true } ||
-            sendToStore.state.value.copies.any { it.state == SentCopy.State.WAITING && now - it.at < Outbox.AUTO_RESEND_MS }
+            sendToStore.state.value.copies.any { it.state == SentCopy.State.WAITING && now - it.at < Outbox.AUTO_RESEND_MS } ||
+            giveStore.state.value.all.any { it.state == Giving.State.WAITING && now - it.at < Outbox.AUTO_RESEND_MS }
     }
 
     /** The rows that are outbox entries, oldest first: (row id, meta). */
@@ -1520,6 +1522,117 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
             runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { api.download(url, p, pass) { input, _ -> f.outputStream().use { input.copyTo(it) } } }; out[p] = f.absolutePath }
         }
         return out
+    }
+
+    // ---- give to a helper (Give.kt): his tap only ----------------------------------------------------------------------
+
+    val giveStore: GiveStore get() = GiveStore.of(app)
+    private val giveBusy: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** The helper models he can give a message to, and his default. A computer too old for this has none: nothing shows. */
+    suspend fun refreshGive(chat: String) = keepChoices { call("helpers.choices", listOf(chat), 15_000) }
+
+    /** The model a tap uses straight away, on every device of his; null asks each time. Throws when no computer took it. */
+    suspend fun setGiveDefault(model: GiveModel?) =
+        keepChoices(quiet = false) { call("helpers.setDefault", listOf(model?.let { JSONObject().put("account", it.account).put("model", it.model) }), 15_000) }
+
+    private suspend fun keepChoices(quiet: Boolean = true, ask: suspend () -> Any?) {
+        try { GiveChoices.of(ask() as? JSONObject)?.let { c -> giveStore.update { it.copy(choices = c) } } }
+        catch (e: Exception) {
+            if (tooOld(e)) giveStore.update { it.copy(choices = null) }
+            else if (e is kotlinx.coroutines.CancellationException && e !is kotlinx.coroutines.TimeoutCancellationException) throw e
+            if (!quiet) throw java.io.IOException(e.message.orEmpty())
+        }
+    }
+
+    private fun tooOld(e: Exception) = e.message.orEmpty().contains("not available on this device", ignoreCase = true)
+
+    /** His message to a helper on [model]. On disk first; then how it ended, WAITING while no computer has it. Null: nothing to give, or a double tap. */
+    suspend fun give(item: ChatItem, model: GiveModel): Giving.State? {
+        if (!Give.mayGive(item)) return null
+        val source = Give.source(item); val now = System.currentTimeMillis()
+        val one = Giving(Giving.GIVE + java.util.UUID.randomUUID(), source, model.name, now, model.account, model.model)
+        var mine = false
+        giveStore.update { s ->
+            mine = Give.mayStart(s.all, source, model, now)
+            // One that did not go was refused by the computer: the new one takes its place.
+            if (!mine) s else s.copy(all = s.all.filterNot { !it.isReply && it.source == source && it.state != Giving.State.DONE } + one)
+        }
+        if (!mine) return null
+        giveNow(one.id)
+        return giveStore.state.value.all.firstOrNull { it.id == one.id }?.state
+    }
+
+    /** His words to a helper he started, from its answer: kept here until a computer has them. */
+    fun replyToHelper(helper: String, name: String, text: String) {
+        if (text.isBlank()) return
+        val one = Giving(Giving.REPLY + java.util.UUID.randomUUID(), helper, name, System.currentTimeMillis(), text = text)
+        giveStore.update { it.copy(all = it.all + one) }
+        scope.launch { giveNow(one.id) }
+    }
+
+    fun retryGive(id: String) {
+        giveStore.settle(id, Giving.State.WAITING)
+        scope.launch { giveNow(id) }
+    }
+
+    private suspend fun giveNow(id: String) {
+        val one = giveStore.state.value.all.firstOrNull { it.id == id && it.state == Giving.State.WAITING } ?: return
+        if (!giveBusy.add(id)) return
+        try {
+            val until = System.currentTimeMillis() + SendFlow.GIVE_UP_MS
+            var fresh = false; var pause = 1_000L
+            while (System.currentTimeMillis() < until) {
+                awaitLink(SendFlow.LINK_WAIT_MS)
+                // No computer: it stays waiting, and goes by itself when one is back (resendGives).
+                if (rpc?.isOpen != true) return
+                val body = JSONObject().put("sentAt", System.currentTimeMillis()).put("fresh", fresh)
+                if (one.isReply) body.put("replyId", id).put("helper", one.source).put("text", one.text)
+                else body.put("giveId", id).put("source", one.source).put("account", one.account).put("model", one.model)
+                val out = try { call(if (one.isReply) "helpers.reply" else "helpers.give", listOf(body), 15_000) as? JSONObject
+                } catch (e: kotlinx.coroutines.TimeoutCancellationException) { null
+                } catch (e: RpcException) {
+                    // The computer said no: that is an answer. The link going is not.
+                    if (rpc?.isOpen == true) {
+                        if (tooOld(e)) giveStore.update { it.copy(choices = null) }
+                        giveStore.settle(id, Giving.State.FAILED, if (tooOld(e)) "Your computer needs an update first." else e.message.orEmpty())
+                        return
+                    }
+                    null
+                }
+                when {
+                    out?.optBoolean("accepted") == true -> {
+                        giveStore.settle(id, Giving.State.DONE)
+                        // The list shows the last used first, and that has just changed.
+                        if (!one.isReply) scope.launch { refreshGive(SendToChat.MAIN) }
+                        return
+                    }
+                    out?.optBoolean("stale") == true -> { fresh = true; continue }
+                    out?.optBoolean("choose") == true -> { giveStore.settle(id, Giving.State.CHOOSE, out.optString("message")); refreshGive(SendToChat.MAIN); return }
+                    // The message itself is still on its way there, or being written down.
+                    out == null || out.optBoolean("wait") -> { kotlinx.coroutines.delay(pause); pause = (pause * 2).coerceAtMost(15_000) }
+                    else -> { giveStore.settle(id, Giving.State.FAILED, out.optString("message")); return }
+                }
+            }
+        } finally { giveBusy -= id }
+    }
+
+    /** What is still waiting goes again (the app started, a link came up), with the id it had; a day old, it waits for his tap. */
+    private fun resendGives() {
+        val now = System.currentTimeMillis()
+        for (g in giveStore.state.value.all.filter { it.state == Giving.State.WAITING && it.id !in giveBusy }) {
+            if (now - g.at < Outbox.AUTO_RESEND_MS) scope.launch { giveNow(g.id) }
+            else giveStore.settle(g.id, Giving.State.FAILED, "It waited more than a day for a computer.")
+        }
+    }
+
+    /** A helper's card and its steps as the computer has them, for the sheet. Null when it is gone. */
+    suspend fun helperView(id: String): com.past9.phoneaos.ui.HelperView? {
+        fun item(o: JSONObject, n: Long) = ChatItem(n, o.optString("kind"), o.optString("text"), RemoteRows.withRid(o.optString("meta").ifBlank { "{}" }, o.optString("id")), o.optLong("createdAt"))
+        val row = call("data.get", listOf("chat_item", id), 15_000) as? JSONObject ?: return null
+        val steps = call("data.where", listOf("chat_item", JSONObject().put("kind", "activity").put("contains", id).put("limit", 60).put("newestFirst", true)), 15_000) as? JSONArray
+        return com.past9.phoneaos.ui.HelperView(item(row, 1), (0 until (steps?.length() ?: 0)).mapNotNull { steps?.optJSONObject(it) }
+            .filter { JSONObject(it.optString("meta").ifBlank { "{}" }).optString("helper") == id }.sortedBy { it.optLong("createdAt") }.mapIndexed { i, o -> item(o, -(i + 1L)) })
     }
 
     // ---- send to another chat (SendToChat.kt): his tap only, the ordinary send ------------------------------------------

@@ -189,9 +189,6 @@
     <!-- Send to another chat (31 Dec 2026) -->
     <string name="send_to_other">Send to another chat</string>
     <string name="send_to_other_sub">The same words and files</string>
-    <string name="send_to_name">Send to %1$s</string>
-    <string name="send_to_name_sub">The last chat you used</string>
-    <string name="send_to_name_picked">Your choice in Settings</string>
     <string name="send_to_writing">Still being written down</string>
     <string name="send_to_eyebrow">Your message</string>
     <string name="send_to_offline">You are offline. It goes out when you reconnect.</string>
@@ -207,10 +204,6 @@
     <string name="send_to_failed">Not sent to %1$s. %2$s</string>
     <string name="send_to_failed_retry">Tap to try again.</string>
     <string name="send_to_failed_choose">Tap to choose a chat.</string>
-    <string name="settings_send_chip">Send button under my last message</string>
-    <string name="settings_send_chip_sub">One tap sends it to another chat. Nothing goes until you tap.</string>
-    <string name="settings_send_chip_to">Sends to</string>
-    <string name="settings_send_chip_last">The last chat I used</string>
     <!-- Message actions, exact text and code blocks (11 Dec 2026) -->
     <string name="chat_copy">Copy</string>
     <string name="chat_copied">Copied</string>
@@ -230,4 +223,36 @@
     <string name="chat_replying_selected">the selected text</string>
     <string name="voice_speak_always">Speak even when earphones are not connected</string>
     <string name="voice_speak_always_sub">Off: the reader only speaks into earphones or a headset</string>
+    <string name="give_title">Give to a helper</string>
+    <string name="give_sub">Your exact words and files. It answers here.</string>
+    <string name="give_change">Change</string>
+    <string name="give_change_cd">Choose another model for this message</string>
+    <string name="give_default">Default</string>
+    <string name="give_set_default">Set default</string>
+    <string name="give_default_cd">%1$s is the default. Clear it</string>
+    <string name="give_set_default_cd">Make %1$s the default</string>
+    <string name="give_default_failed">That did not save. Try again when your computer is online.</string>
+    <string name="give_foot">A default sends with one tap, on all your devices.</string>
+    <string name="give_lost">Your default, %1$s, cannot run now. Pick another.</string>
+    <string name="give_done">Given to %1$s</string>
+    <string name="give_sending">Giving it to %1$s</string>
+    <string name="give_waiting">Waiting to give it to %1$s</string>
+    <string name="give_failed">Not given to %1$s. %2$s Tap to try again.</string>
+    <string name="give_choose">%1$s cannot run now. Tap to pick another.</string>
+    <string name="give_said_done">answered</string>
+    <string name="give_said_failed">could not finish</string>
+    <string name="give_said_stopped">was stopped</string>
+    <string name="give_said_working">is still working</string>
+    <string name="give_see_work">See its work</string>
+    <string name="give_gone">This helper cannot be read right now.</string>
+    <string name="give_reply_to">Reply to %1$s</string>
+    <string name="give_reply_waiting">Waiting to send: %1$s</string>
+    <string name="give_reply_failed">Not sent: %1$s. Tap to try again.</string>
+    <string name="give_to">To %1$s</string>
+    <string name="settings_give_chip">Give to a helper button</string>
+    <string name="settings_give_chip_sub">Under your last message. Nothing goes until you tap.</string>
+    <string name="settings_give_default">Default model for Give to a helper</string>
+    <string name="settings_give_default_sub">The same on all your devices.</string>
+    <string name="settings_give_ask">Ask each time</string>
+    <string name="settings_give_ask_sub">A tap opens the list</string>
 </resources>

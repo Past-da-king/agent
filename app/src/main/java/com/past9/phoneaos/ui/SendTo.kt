@@ -1,7 +1,6 @@
 package com.past9.phoneaos.ui
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,7 +60,6 @@ import com.past9.phoneaos.App
 import com.past9.phoneaos.R
 import com.past9.phoneaos.data.ChatItem
 import com.past9.phoneaos.remote.LinkState
-import com.past9.phoneaos.remote.Outbox
 import com.past9.phoneaos.remote.RemoteHub
 import com.past9.phoneaos.remote.RemoteSession
 import com.past9.phoneaos.remote.RunningFeed
@@ -77,13 +75,13 @@ import kotlinx.coroutines.launch
 
 /**
  * "Send to another chat" on one chat screen (remote/SendToChat.kt has the rules, remote/RemoteSession.kt sends): what
- * the long-press sheet, the chip under his newest message and the quiet line under a sent one all read and do. Null on a
+ * the long-press sheet and the quiet line under a sent one read and do. Null on a
  * phone that is not linked, which has no other chats.
  */
 class SendToUi(val chat: String, val main: String, val state: SendToState, val offline: Boolean, val send: (ChatItem, SendTarget) -> Unit,
-               val retry: (String) -> Unit, val openChat: (chat: String, name: String) -> Unit, val choose: (ChatItem) -> Unit) {
-    val direct: SendTarget? = state.direct(main, chat)
-}
+               val retry: (String) -> Unit, val openChat: (chat: String, name: String) -> Unit, val choose: (ChatItem) -> Unit,
+               /** "Give to a helper", the main thing under his message (ui/Give.kt). Null: his computer cannot do it. */
+               val give: GiveUi? = null)
 
 /** The live [SendToUi] of a chat screen, and the picker it opens. */
 @Composable
@@ -94,17 +92,18 @@ fun rememberSendTo(chat: String, main: String, openChat: (chat: String, name: St
     val link by session.state.collectAsState()
     val scope = App.graph(LocalContext.current).scope
     val haptic = LocalHapticFeedback.current
+    val give = rememberGive(session, chat)
     var picking by remember(chat) { mutableStateOf<ChatItem?>(null) }
-    // The chip names a chat, so what it knows of his projects is read when the screen opens and when one changes.
+    // His projects are read when the screen opens and when one changes, so the list is right offline too.
     LaunchedEffect(session) {
         runCatching { session.refreshSendProjects() }
         session.events.filter { (e, p) -> RunningFeed.touches(e, p) == 1 }.collectLatest { delay(900); runCatching { session.refreshSendProjects() } }
     }
-    val ui = remember(session, state, link, chat, main) {
+    val ui = remember(session, state, link, chat, main, give) {
         SendToUi(chat, main, state, link !is LinkState.Connected, { item, to ->
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             scope.launch { session.sendCopy(item, to) }
-        }, { session.retryCopy(it) }, openChat, { picking = it })
+        }, { session.retryCopy(it) }, openChat, { picking = it }, give)
     }
     picking?.let { item -> SendToPicker(session, ui, item) { picking = null } }
     return ui
@@ -209,15 +208,12 @@ private fun OtherChat(title: String, model: String, onPick: () -> Unit) {
     }
 }
 
-/** Under one of his messages: where it was sent, and on his newest one the one-tap chip. */
+/** Under one of his messages: the helpers it went to and where else it was sent, and on his newest one the chip. */
 @Composable
 fun SendToFooter(item: ChatItem, ui: SendToUi, newest: Boolean) {
     val copies = ui.state.of(SendToChat.key(item))
-    val target = ui.direct
-    val chip = newest && ui.state.chip && copies.none { it.chat == target?.chat } && SendToChat.payload(item) != null && Outbox.entry(item.meta) == null
-    if (copies.isEmpty() && !chip) return
-    val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        ui.give?.let { GiveFooter(item, it, newest && ui.state.chip) }
         copies.forEach { c -> CopyLine(c, ui.offline) {
             when {
                 c.state == SentCopy.State.SENT -> ui.openChat(c.chat, c.name)
@@ -226,15 +222,6 @@ fun SendToFooter(item: ChatItem, ui: SendToUi, newest: Boolean) {
                 else -> ui.retry(c.id)
             }
         } }
-        if (chip) Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
-            Surface(onClick = { if (target != null) ui.send(item, target) else ui.choose(item) }, shape = RoundedCornerShape(50), color = Color.Transparent,
-                contentColor = cs.onSurfaceVariant, border = BorderStroke(1.dp, cs.outlineVariant), modifier = Modifier.testTag("send-to-chip")) {
-                Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.AutoMirrored.Rounded.Send, null, Modifier.size(14.dp)); Spacer(Modifier.width(6.dp))
-                    Text(if (target != null) stringResource(R.string.send_to_name, target.name) else stringResource(R.string.send_to_other), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
     }
 }
 

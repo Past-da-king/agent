@@ -32,6 +32,8 @@ object NewBelow {
 
     /** Is this row a message a person would count? */
     fun isMessageRow(kind: String, text: String, meta: String): Boolean {
+        // A helper he started writes to him itself (remote/Give.kt): a message like any other.
+        if (kind == "notice") return com.past9.phoneaos.remote.Give.answerOf(meta) != null
         if (kind !in MESSAGE_KINDS) return false
         val m = runCatching { JSONObject(meta.ifBlank { "{}" }) }.getOrNull() ?: JSONObject()
         // A helper's own chatter lives inside its card.

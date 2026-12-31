@@ -319,6 +319,7 @@ fun ChatScreen(
     var selecting by remember { mutableStateOf<Long?>(null) }
     // His message on to another chat, by his tap (ui/SendTo.kt).
     val sendTo = sendToPreview ?: com.past9.phoneaos.ui.rememberSendTo("main", agentName) { c, n -> actions.onOpenChat(c, n) }
+    val given = remember(allItems) { allItems.filter { com.past9.phoneaos.remote.Give.givenFrom(it).isNotEmpty() }.groupBy { com.past9.phoneaos.remote.Give.givenFrom(it) } }
     val chipRow = remember(items, status.working) { com.past9.phoneaos.remote.SendToChat.chipRow(items, status.working) }
     val replyTo: (ChatItem, String?) -> Unit = { it, piece ->
         com.past9.phoneaos.ui.ReplyTarget.to(it.id, piece?.takeIf { p -> p.isNotBlank() } ?: it.text, selected = !piece.isNullOrBlank() && piece != it.text, whole = it.text)
@@ -524,8 +525,10 @@ fun ChatScreen(
                     is Row_.NewMarker -> NewMarker(r.count)
                     is Row_.Steps -> StepsRow(r.items)
                     is Row_.Call -> CallRow(r.items, if (agentName == "Your agent") stringResource(R.string.chat_your_agent) else agentName)
-                    is Row_.Single -> ThreadItem(r.item, items, byId, agentName, actions, rs, jumpTo, muted = showBackground && r.item.id in background,
-                        onLongPress = { actionFor = it }, onReplyTo = { item -> replyTo(item, null) }, selecting = selecting, sendTo = sendTo, newest = r.item.id == chipRow)
+                    is Row_.Single -> androidx.compose.runtime.CompositionLocalProvider(com.past9.phoneaos.ui.LocalGiven provides given) {
+                        ThreadItem(r.item, items, byId, agentName, actions, rs, jumpTo, muted = showBackground && r.item.id in background,
+                            onLongPress = { actionFor = it }, onReplyTo = { item -> replyTo(item, null) }, selecting = selecting, sendTo = sendTo, newest = r.item.id == chipRow)
+                    }
                     is Row_.Background -> BackgroundRun(r, items, byId, agentName, actions, rs, jumpTo) { id -> opened = if (id in opened) opened - id else opened + id }
                 }
             }
@@ -613,7 +616,11 @@ private fun ThreadItem(
                 "activity" -> if (JSONObject(item.meta).has("file")) FileCard(item) else ImageActivity(item)
                 else -> { val sent = com.past9.phoneaos.remote.Mentions.noticeOf(item.meta)
                     val answer = if (sent == null) com.past9.phoneaos.remote.Mentions.replyOf(item.meta) else null
+                    val helper = com.past9.phoneaos.remote.Give.answerOf(item.meta)
+                    val toHelper = if (helper == null) com.past9.phoneaos.remote.Give.replyTo(item.meta) else null
                     when {
+                        helper != null -> com.past9.phoneaos.ui.HelperAnswerCard(item.text, helper)
+                        toHelper != null -> com.past9.phoneaos.ui.ToHelperBubble(item.text, toHelper.first, toHelper.second)
                         sent != null -> MentionSent(sent) { actions.onOpenChat(sent.chat, sent.name) }
                         answer != null -> MentionReplyCard(item, answer) { actions.onOpenChat(answer.chat, answer.name) }
                         else -> Notice(item)

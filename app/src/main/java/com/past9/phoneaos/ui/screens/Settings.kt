@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import com.past9.phoneaos.data.AgentSettings
 import com.past9.phoneaos.data.PowerMode
 import com.past9.phoneaos.R
+import kotlinx.coroutines.launch
 import com.past9.phoneaos.data.Provider
 import com.past9.phoneaos.ui.AppCard
 import com.past9.phoneaos.ui.SectionHeader
@@ -242,7 +243,7 @@ fun SettingsScreen(s: AgentSettings, runtime: RuntimeInfo, version: String, acti
                     trailing = { Switch(s.showBackgroundMessages, { on -> actions.setShowBackground(on) }, Modifier.testTag("show-background-switch")) }) {
                     actions.setShowBackground(!s.showBackgroundMessages)
                 }
-                SendChipLines()
+                GiveLines()
             }
             SectionHeader(stringResource(R.string.settings_data), stringResource(R.string.settings_data_sub), Modifier.padding(start = 4.dp, top = 12.dp))
             AppCard(padding = PaddingValues(vertical = 4.dp)) {
@@ -289,30 +290,31 @@ fun SettingsScreen(s: AgentSettings, runtime: RuntimeInfo, version: String, acti
         confirm = stringResource(R.string.settings_reset), onConfirm = { confirmReset = false; actions.onResetAll() }, onDismiss = { confirmReset = false }, cancel = stringResource(R.string.settings_keep), destructive = true)
 }
 
-/** The one-tap "Send to ..." button under his newest message (ui/SendTo.kt): on or off, and which chat it goes to. Only with a computer linked. */
+/** "Give to a helper" (ui/Give.kt): the button under his newest message, and the model a tap uses. Only with a computer that can do it. */
 @Composable
-private fun SendChipLines() {
+private fun GiveLines() {
     val session = com.past9.phoneaos.remote.RemoteHub.session.collectAsStateWithLifecycle().value ?: return
-    val state = session.sendToStore.state.collectAsStateWithLifecycle().value
-    val agent = com.past9.phoneaos.App.graph(androidx.compose.ui.platform.LocalContext.current).settings.state.collectAsStateWithLifecycle().value.agentName
-    LaunchedEffect(session) { runCatching { session.refreshSendProjects() } }
-    SendChipRows(state, agent, { on -> session.sendToStore.update { it.copy(chip = on) } }, { id -> session.sendToStore.update { it.copy(pick = id) } })
+    val chip = session.sendToStore.state.collectAsStateWithLifecycle().value.chip
+    val choices = session.giveStore.state.collectAsStateWithLifecycle().value.choices
+    val scope = rememberCoroutineScope()
+    var problem by remember { mutableStateOf(false) }
+    LaunchedEffect(session) { session.refreshGive("main") }
+    if (choices == null) return
+    GiveRows(chip, choices, problem, { on -> session.sendToStore.update { it.copy(chip = on) } }) { m -> scope.launch { problem = runCatching { session.setGiveDefault(m) }.isFailure } }
 }
 
 @Composable
-internal fun SendChipRows(state: com.past9.phoneaos.remote.SendToState, agent: String, onChip: (Boolean) -> Unit, onPick: (String) -> Unit) {
+internal fun GiveRows(chip: Boolean, choices: com.past9.phoneaos.remote.GiveChoices, problem: Boolean, onChip: (Boolean) -> Unit, onDefault: (com.past9.phoneaos.remote.GiveModel?) -> Unit) {
     var picking by remember { mutableStateOf(false) }
-    val last = stringResource(R.string.settings_send_chip_last)
-    val projects = state.projects.filter { !it.hidden && it.id != com.past9.phoneaos.remote.RunningList.ARCHIVE }
-    Line(Icons.AutoMirrored.Rounded.Send, stringResource(R.string.settings_send_chip), stringResource(R.string.settings_send_chip_sub), tag = "send-chip-row",
-        trailing = { Switch(state.chip, onChip, Modifier.testTag("send-chip-switch")) }) { onChip(!state.chip) }
-    if (state.chip) Line(Icons.Rounded.ChatBubbleOutline, stringResource(R.string.settings_send_chip_to),
-        if (state.pick == "main") agent else projects.firstOrNull { it.id == state.pick }?.name ?: last, tag = "send-chip-to") { picking = true }
-    if (picking) com.past9.phoneaos.ui.ChoiceSheet(Icons.AutoMirrored.Rounded.Send, stringResource(R.string.settings_chat), stringResource(R.string.settings_send_chip_to),
-        listOf(com.past9.phoneaos.ui.SheetChoice("", last, icon = Icons.Rounded.History, selected = state.pick.isEmpty()),
-            com.past9.phoneaos.ui.SheetChoice("main", agent, icon = Icons.Rounded.ChatBubbleOutline, selected = state.pick == "main")) +
-            projects.map { com.past9.phoneaos.ui.SheetChoice(it.id, it.name, icon = Icons.Rounded.Folder, selected = state.pick == it.id) },
-        onPick = { picking = false; onPick(it.id) }, onDismiss = { picking = false })
+    val ask = stringResource(R.string.settings_give_ask)
+    Line(Icons.Rounded.Bolt, stringResource(R.string.settings_give_chip), stringResource(R.string.settings_give_chip_sub), tag = "give-chip-row",
+        trailing = { Switch(chip, onChip, Modifier.testTag("give-chip-switch")) }) { onChip(!chip) }
+    Line(Icons.Rounded.AutoAwesome, stringResource(R.string.settings_give_default),
+        if (problem) stringResource(R.string.give_default_failed) else choices.default?.name ?: if (choices.lost.isNotBlank()) stringResource(R.string.give_lost, choices.lost) else ask, tag = "give-default-row") { picking = true }
+    if (picking) com.past9.phoneaos.ui.ChoiceSheet(Icons.Rounded.Bolt, stringResource(R.string.give_title), stringResource(R.string.settings_give_default),
+        listOf(com.past9.phoneaos.ui.SheetChoice("", ask, stringResource(R.string.settings_give_ask_sub), icon = Icons.Rounded.TouchApp, selected = choices.default == null)) +
+            choices.models.mapIndexed { i, m -> com.past9.phoneaos.ui.SheetChoice("$i", m.title, if (m.ready) m.under else m.why, icon = Icons.Rounded.AutoAwesome, selected = choices.default?.same(m) == true) },
+        onPick = { c -> picking = false; val m = c.id.toIntOrNull()?.let(choices.models::getOrNull); if (m == null || m.ready) onDefault(m) }, onDismiss = { picking = false }, line = stringResource(R.string.settings_give_default_sub))
 }
 
 @Composable

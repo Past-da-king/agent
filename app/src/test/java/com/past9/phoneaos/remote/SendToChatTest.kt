@@ -16,7 +16,7 @@ import java.io.File
 class SendToChatTest {
     private fun row(id: Long, kind: String, text: String, meta: String = "{}") = ChatItem(id, kind, text, RemoteRows.withRid(meta, "send-m$id"), id * 1000)
     private val projects = listOf(
-        ProjectInfo("p", "Studio launch", chats = listOf("pc1", "pc2")), ProjectInfo("r", "RANDOM", chats = listOf("pcr")),
+        ProjectInfo("p", "Studio launch", chats = listOf("pc1", "pc2")), ProjectInfo("r", "Ideas", chats = listOf("pcr")),
         ProjectInfo("h", "Hidden one", hidden = true, chats = listOf("pch")), ProjectInfo("n", "Empty one"),
         ProjectInfo("earlier-chats", "Earlier chats", chats = listOf("pcold")))
 
@@ -67,14 +67,6 @@ class SendToChatTest {
         assertEquals("pc1", t.chat); assertEquals(listOf("pc2"), t.others)
     }
 
-    @Test fun theDirectItemFollowsTheLastUseOrHisPick() {
-        assertNull(SendToChat.direct(projects, "Nova", "main", emptyList(), ""))
-        assertEquals("RANDOM", SendToChat.direct(projects, "Nova", "main", listOf("h:pch", "r:pcr"), "")!!.name)
-        assertEquals("Studio launch", SendToChat.direct(projects, "Nova", "main", listOf("r:pcr"), "p")!!.name)
-        assertEquals("RANDOM", SendToChat.direct(projects, "Nova", "main", listOf("r:pcr"), "main")!!.name)
-        assertEquals("Nova", SendToChat.direct(projects, "Nova", "pcr", listOf("p:pc1"), "main")!!.name)
-    }
-
     @Test fun theChipSitsUnderHisNewestMessageOnceTheReplyIsIn() {
         val rows = listOf(row(1, "user", "a"), row(2, "agent", "b"), row(3, "user", "c"))
         assertNull(SendToChat.chipRow(rows, false))
@@ -84,7 +76,7 @@ class SendToChatTest {
     }
 
     @Test fun aDoubleTapSendsOnce() {
-        val c = SentCopy("1", "m", "pcr", "r", "RANDOM", 1000)
+        val c = SentCopy("1", "m", "pcr", "r", "Ideas", 1000)
         assertFalse(SendToChat.maySend(listOf(c), "m", "pcr", 900_000))
         assertFalse(SendToChat.maySend(listOf(c.copy(state = SentCopy.State.SENT)), "m", "pcr", 2_000))
         assertTrue(SendToChat.maySend(listOf(c.copy(state = SentCopy.State.SENT)), "m", "pcr", 9_000))
@@ -101,20 +93,20 @@ class SendToChatTest {
     }
 
     @Test fun modelNamesReadPlainly() {
-        assertEquals("DeepSeek V4.1 Flash", SendToChat.modelName("opencode/deepseek-v4.1-flash"))
+        assertEquals("Sample V2.1 Small", SendToChat.modelName("somewhere/sample-v2.1-small"))
         assertEquals("Claude Opus 5.6", SendToChat.modelName("claude-opus-5-6"))
         assertEquals("GPT 6.1 Terra", SendToChat.modelName("gpt-6.1-terra"))
     }
 
     @Test fun whatIsKeptSurvivesARestartAndASentCopyKeepsNoWords() {
         val file = File.createTempFile("send", ".json").apply { delete() }
-        val c = SentCopy("1", "m", "pcr", "r", "RANDOM", 5, text = "secret words", files = listOf(CopyFile(JSONObject().put("path", "/a"), "/here")), takeId = "t", voice = true, ready = true)
-        SendToStore(file).update { it.copy(copies = listOf(c), recent = listOf("r:pcr"), models = mapOf("pcr" to "deepseek"), projects = projects, chip = false, pick = "r") }
+        val c = SentCopy("1", "m", "pcr", "r", "Ideas", 5, text = "secret words", files = listOf(CopyFile(JSONObject().put("path", "/a"), "/here")), takeId = "t", voice = true, ready = true)
+        SendToStore(file).update { it.copy(copies = listOf(c), recent = listOf("r:pcr"), models = mapOf("pcr" to "sample"), projects = projects, chip = false) }
         val back = SendToStore(file)
-        assertEquals(SendToState(listOf(c), listOf("r:pcr"), mapOf("pcr" to "deepseek"), projects, false, "r"), back.state.value)
+        assertEquals(SendToState(listOf(c), listOf("r:pcr"), mapOf("pcr" to "sample"), projects, false), back.state.value)
         back.settle("1", SentCopy.State.SENT)
         assertFalse(file.readText().contains("secret words"))
-        assertEquals("RANDOM", SendToStore(file).state.value.of("m").single().name)
+        assertEquals("Ideas", SendToStore(file).state.value.of("m").single().name)
     }
 
     @Test fun twoMessagesToAProjectWithoutChatsShareItsFirstOne() {

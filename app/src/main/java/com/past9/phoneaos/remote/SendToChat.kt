@@ -7,7 +7,7 @@ import org.json.JSONObject
 import java.util.Locale
 
 /**
- * One of his messages sent on to another chat (31 Dec 2026): what the quiet "Sent to RANDOM" line under the original
+ * One of his messages sent on to another chat (31 Dec 2026): what the quiet "Sent to ..." line under the original
  * reads from, and, until a computer has it, everything needed to send it again. Kept on this phone only, so nothing
  * about it ever reaches the chat it was sent from or that chat's agent.
  */
@@ -144,15 +144,8 @@ object SendToChat {
         return first + list.filter { t -> first.none { it.project == t.project } }
     }
 
-    /** The one-tap choice: the chat he picked in Settings, else the one he used last. Never one he can no longer see. */
-    fun direct(projects: List<ProjectInfo>, main: String, source: String, recent: List<String>, pick: String): SendTarget? {
-        val list = targets(projects, main, source, recent)
-        val wanted = (if (pick.isEmpty()) emptyList() else listOf(if (pick == MAIN) "" else pick)) + recent
-        return wanted.map(::entry).firstNotNullOfOrNull { w -> list.firstOrNull { it.project == w.first } }
-    }
-
     /**
-     * The message the one-tap chip sits under: his newest one, once an answer is under it and the turn has ended. What
+     * The message the "Give to a helper" chip sits under: his newest one, once an answer is under it and the turn has ended. What
      * the answer says plays no part.
      */
     fun chipRow(items: List<ChatItem>, working: Boolean): Long? {
@@ -189,13 +182,13 @@ object SendToChat {
         return if (chat in p.chats) Place.READY else if (p.chats.isEmpty()) Place.CREATE else Place.GONE
     }
 
-    /** A model id as a person reads it: "deepseek-v4.1-flash" is "DeepSeek V4.1 Flash". */
+    /** A model id as a person reads it. */
     fun modelName(id: String): String {
         val words = ArrayList<String>()
         for (part in id.substringAfterLast('/').substringBefore(':').split('-', '_', ' ').filter { it.isNotEmpty() }) {
             val last = words.lastOrNull()
             if (last != null && part.length <= 2 && part.all(Char::isDigit) && last.length <= 2 && last.all(Char::isDigit)) { words[words.size - 1] = "$last.$part"; continue }
-            words += when (part.lowercase(Locale.ROOT)) { "gpt" -> "GPT"; "deepseek" -> "DeepSeek"; else -> part.replaceFirstChar { it.uppercase(Locale.ROOT) } }
+            words += when (part.lowercase(Locale.ROOT)) { "gpt" -> "GPT"; else -> part.replaceFirstChar { it.uppercase(Locale.ROOT) } }
         }
         return words.joinToString(" ")
     }

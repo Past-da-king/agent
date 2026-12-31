@@ -21,7 +21,6 @@ import com.past9.phoneaos.ui.SendToSheet
 import com.past9.phoneaos.ui.SendToUi
 import com.past9.phoneaos.ui.screens.ChatActions
 import com.past9.phoneaos.ui.screens.ChatScreen
-import com.past9.phoneaos.ui.screens.SendChipRows
 import com.past9.phoneaos.ui.theme.AppTheme
 import org.junit.Assert.*
 import org.junit.Rule
@@ -46,10 +45,10 @@ class SendToShotsTest(private val dark: Boolean, private val scale: Float) {
     private val projects = listOf(
         ProjectInfo("p", "Studio launch", "palette", "violet", chats = listOf("pc123", "pc124")),
         ProjectInfo("s", "Summer trip", "globe", "ocean", chats = listOf("pc456")),
-        ProjectInfo("r", "RANDOM", "bolt", "ember", chats = listOf("pcr")), ProjectInfo("n", "Tax return", "doc", "teal"))
-    private val models = mapOf("pc124" to "gpt-6.1-terra", "pc456" to "gemini-3-neon", "pcr" to "deepseek-v4.1-flash")
+        ProjectInfo("r", "Ideas", "bolt", "ember", chats = listOf("pcr")), ProjectInfo("n", "Tax return", "doc", "teal"))
+    private val models = mapOf("pc124" to "gpt-6.1-terra", "pc456" to "gemini-3-neon", "pcr" to "sample-v2.1-small")
     private val base = SendToState(recent = listOf("r:pcr"), models = models, projects = projects)
-    private fun copy(source: String, state: SentCopy.State, why: String = "", name: String = "RANDOM") = SentCopy("c-$source-$name", source, "pc-$name", "r", name, 1, state, why, ready = true)
+    private fun copy(source: String, state: SentCopy.State, why: String = "", name: String = "Ideas") = SentCopy("c-$source-$name", source, "pc-$name", "r", name, 1, state, why, ready = true)
     private fun his(id: Long, text: String, meta: String = "{}") = ChatItem(id, "user", text, RemoteRows.withRid(meta, "send-m$id"), 1_700_000_000_000L + id)
     private fun reply(id: Long, text: String) = ChatItem(id, "agent", text, "{}", 1_700_000_000_000L + id)
     private val chat = listOf(
@@ -78,62 +77,37 @@ class SendToShotsTest(private val dark: Boolean, private val scale: Float) {
         }
     }
 
-    @Test fun theChipUnderHisNewestMessageIsOneTap() {
-        screen(base); down()
-        cap("chip")
-        rule.onAllNodesWithTag("send-to-chip").assertCountEquals(1)
-        rule.onNodeWithTag("send-to-chip").performClick()
-        assertEquals(listOf("Compare three phone plans under R400 and put them in a table." to "RANDOM"), sent)
-    }
-    @Test fun noChipWhileTheTurnRunsOrWhenHeTurnedItOff() {
-        screen(base.copy(chip = false))
-        rule.onAllNodesWithTag("send-to-chip").assertCountEquals(0)
-    }
-    @Test fun withNoChatUsedYetTheChipOpensTheList() {
-        screen(base.copy(recent = emptyList())); down()
-        rule.onNodeWithText("Send to another chat").performClick()
-        assertEquals(1, chose.size); assertTrue(sent.isEmpty())
-    }
     @Test fun theLineUnderASentMessageOpensThatChat() {
         screen(base.copy(copies = listOf(copy("m1", SentCopy.State.SENT, name = "Studio launch"), copy("m3", SentCopy.State.FAILED, "That chat was deleted."), copy("m5", SentCopy.State.SENT).copy(chat = "pcr"))))
         cap("result")
-        rule.onNodeWithText("Not sent to RANDOM. That chat was deleted. Tap to choose a chat.").performClick()
+        rule.onNodeWithText("Not sent to Ideas. That chat was deleted. Tap to choose a chat.").performClick()
         assertEquals(1, chose.size)
         down()
-        rule.onAllNodesWithTag("send-to-chip").assertCountEquals(0)
-        rule.onNodeWithText("Sent to RANDOM").performClick()
-        assertEquals(listOf("RANDOM"), opened)
+        rule.onNodeWithText("Sent to Ideas").performClick()
+        assertEquals(listOf("Ideas"), opened)
     }
     @Test fun offlineItSaysItIsWaiting() {
         screen(base.copy(copies = listOf(copy("m5", SentCopy.State.WAITING).copy(chat = "pcr"))), offline = true); down()
         cap("offline")
-        rule.onNodeWithText("Waiting to send to RANDOM").assertExists()
+        rule.onNodeWithText("Waiting to send to Ideas").assertExists()
     }
-    @Test fun theLongPressSheetHasBoth() {
+    @Test fun theLongPressSheetOpensTheList() {
         show { MessageActionSheet(chat[4], canSelect = false, onAction = {}, onDismiss = {}, sendTo = ui(base)) }
-        cap("menu")
-        rule.onNodeWithTag("action-send-direct").performClick()
-        assertEquals("RANDOM", sent.single().second)
+        rule.onNodeWithTag("action-send-to").performClick()
+        assertEquals(1, chose.size); assertTrue(sent.isEmpty())
+        rule.onNodeWithTag("action-give").assertDoesNotExist()
     }
     @Test fun whileItIsBeingWrittenDownItCannotGo() {
         show { MessageActionSheet(his(9, "live words", """{"voice":{"file":"take-9.wav"},"dictation":{"id":"9","pending":true}}"""), canSelect = false, onAction = {}, onDismiss = {}, sendTo = ui(base)) }
         rule.onNodeWithTag("action-send-to").assertIsNotEnabled()
-        rule.onNodeWithTag("action-send-direct").assertDoesNotExist()
     }
     @Test fun thePickerListsTheLastOneFirstWithItsModel() {
         val picked = ArrayList<String>()
         show { SendToSheet(chat[4], base.targets("Nova", "main"), models, false, emptyMap(), {}, { picked += it.chat }, {}) }
         cap("sheet")
-        rule.onNodeWithText("DeepSeek V4.1 Flash", useUnmergedTree = true).assertExists()
-        assertTrue(rule.onNodeWithTag("send-to-RANDOM").getBoundsInRoot().top < rule.onNodeWithTag("send-to-Studio launch").getBoundsInRoot().top)
-        rule.onNodeWithTag("send-to-RANDOM").performClick()
+        rule.onNodeWithText("Sample V2.1 Small", useUnmergedTree = true).assertExists()
+        assertTrue(rule.onNodeWithTag("send-to-Ideas").getBoundsInRoot().top < rule.onNodeWithTag("send-to-Studio launch").getBoundsInRoot().top)
+        rule.onNodeWithTag("send-to-Ideas").performClick()
         assertEquals(listOf("pcr"), picked)
-    }
-    @Test fun settingsTurnTheChipOffOrPickTheChat() {
-        var state = base
-        show { Column { SendChipRows(state, "Nova", { state = state.copy(chip = it) }, { state = state.copy(pick = it) }) } }
-        cap("settings")
-        rule.onNodeWithTag("send-chip-switch").performClick()
-        assertFalse(state.chip)
     }
 }
