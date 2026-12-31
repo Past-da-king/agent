@@ -200,7 +200,8 @@ final class ChatModel: ObservableObject {
     }
 
     /// His message, word for word with its files, into another chat. A second tap does nothing.
-    func sendCopy(of row: ChatRow, to target: SendTarget) {
+    func sendCopy(of row: ChatRow, to picked: SendTarget) {
+        let target = SendToChat.settled(picked, copies: copies, now: Int64(Date().timeIntervalSince1970 * 1000))
         guard let words = SendToChat.payload(row), let pin = link?.fingerprint else { return }
         queueCopy(source: SendToChat.key(row.id), to: target) { id in
             var used: Set<String> = []
@@ -219,7 +220,8 @@ final class ChatModel: ObservableObject {
     }
 
     /// The same for a message still waiting on this phone: its files and its recording are copied, so either can go first.
-    func sendCopy(of item: OutgoingMessage, to target: SendTarget) {
+    func sendCopy(of item: OutgoingMessage, to picked: SendTarget) {
+        let target = SendToChat.settled(picked, copies: copies, now: Int64(Date().timeIntervalSince1970 * 1000))
         queueCopy(source: item.id, to: target) { id in
             var clip: URL?
             if let recording = item.voiceClipURL {

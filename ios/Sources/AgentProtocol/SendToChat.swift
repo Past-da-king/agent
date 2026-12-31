@@ -137,6 +137,15 @@ public enum SendToChat {
         return answered ? rows[newest].id : nil
     }
 
+    /// The chat to send to as he picks it. A project without chats gets its first one from the first message sent there:
+    /// a second message sent before the list shows it (offline, or at once) goes to that same chat, not to another new one.
+    public static func settled(_ target: SendTarget, copies: [SentCopy], now: Int64) -> SendTarget {
+        guard target.isNew, let first = copies.last(where: {
+            $0.project == target.project && ($0.state == .waiting || ($0.state == .sent && now - $0.at < 60_000))
+        }) else { return target }
+        return SendTarget(project: target.project, chat: first.chat, name: target.name, others: target.others, isNew: true)
+    }
+
     public static func maySend(_ copies: [SentCopy], source: String, chat: String, now: Int64) -> Bool {
         !copies.contains {
             $0.source == source && $0.chat == chat && ($0.state == .waiting || ($0.state == .sent && now - $0.at < doubleTap))

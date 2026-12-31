@@ -134,6 +134,20 @@ final class SendToChatTests: XCTestCase {
         XCTAssertEqual(SendToChat.place("pcfresh", project: "n", in: projects), .create)
     }
 
+    func testTwoMessagesToAProjectWithoutChatsShareItsFirstOne() {
+        let picked = SendTarget(project: "n", chat: "pcsecond", name: "New", isNew: true)
+        let first = SentCopy(id: "s1", source: "u1", chat: "pcfirst", project: "n", name: "New", at: 1000, state: .waiting)
+        XCTAssertEqual(SendToChat.settled(picked, copies: [first], now: 9_000_000).chat, "pcfirst")
+        var done = first
+        done.state = .sent
+        XCTAssertEqual(SendToChat.settled(picked, copies: [done], now: 2000).chat, "pcfirst")
+        // Long after it went, a project shown without chats has lost that one: it starts a new one.
+        XCTAssertEqual(SendToChat.settled(picked, copies: [done], now: 9_000_000).chat, "pcsecond")
+        XCTAssertEqual(SendToChat.settled(picked, copies: [], now: 0).chat, "pcsecond")
+        let known = SendTarget(project: "n", chat: "pcthird", name: "New")
+        XCTAssertEqual(SendToChat.settled(known, copies: [first], now: 0).chat, "pcthird")
+    }
+
     func testModelNameReadsPlainly() {
         XCTAssertEqual(SendToChat.modelName("deepseek-v4.1-flash"), "DeepSeek V4.1 Flash")
         XCTAssertEqual(SendToChat.modelName("claude-opus-5-6"), "Claude Opus 5.6")
