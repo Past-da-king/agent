@@ -100,7 +100,7 @@ class ScreenSession(
     private val secrets = ArrayList<String>()
 
     companion object {
-        const val OWN_APP = "This is the user's own agent app. Agents may look at it, but only the user presses or types in it. Do not try another way; use your own tools, or tell the user what to press."
+        const val OWN_APP = "This is the user's own agent app. Agents may look at it, but only the user presses, types or swipes in it. Do not try another way; use your own tools, or tell the user what to press."
         const val STOPPED = "The user pressed Stop on the background screen. Nothing more may be done there until they allow it again. Do not try another way; tell them it is stopped, and that they clear it in Settings > Background screen (tap the row, or switch it off and on); it also clears by itself two minutes after the screen closed."
         const val TAKEN = "The user has taken over the background screen and is using it themselves. Wait for them (screen_wait), or carry on with other work. Nothing was done."
         const val CLOSED = "Nothing is open on the background screen. Start with screen_open_app."
@@ -270,7 +270,7 @@ class ScreenSession(
     /** Banking and money apps: refused here before the helper is even asked, and again by the helper itself. */
     private fun money(pkg: String, label: String = apps.label(pkg)): String? = if (config().blocklist.blocked(pkg, label) != null) ScreenBlocklist.reason(label.ifBlank { pkg }) else null
 
-    /** Nothing an agent does presses or types inside this app: a message of his goes to a helper, and a card is answered, by his own tap only. */
+    /** Nothing an agent does presses, types or swipes inside this app: a message of his goes to a helper, and a card is answered, by his own tap only. */
     private fun own(pkg: String): String? = if (pkg == self) OWN_APP else null
 
     private suspend fun approve(ctx: ToolContext, gate: ScreenRules.Gate): String? = when (gate) {
@@ -452,7 +452,8 @@ class ScreenSession(
             else -> if (x1 != null && y1 != null && x2 != null && y2 != null) listOf(x1, y1, x2, y2) else return "Give a direction (up, down, left, right) or from and to points."
         }
         val pkg = front()?.pkg ?: s.pkg
-        money(pkg)?.let { return it }
+        // A swipe that ends where it began is a press.
+        (money(pkg) ?: own(pkg))?.let { return it }
         if (rule(pkg) == ScreenRules.Rule.NEVER) return ScreenRules.NEVER_REASON
         val sel = selOf(box)
         if (!ask(op("swipe").put("x1", p[0]).put("y1", p[1]).put("x2", p[2]).put("y2", p[3]).put("ms", 320)).optBoolean("ok")) return "The swipe did not go through."

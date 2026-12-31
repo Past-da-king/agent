@@ -114,6 +114,14 @@ class GiveShotsTest(private val dark: Boolean, private val scale: Float) {
         rule.onNodeWithTag("helper-answer").assertExists(); rule.onNodeWithText("To Add up the February invoices").assertExists()
         rule.onAllNodesWithTag("give-chip").assertCountEquals(0)
     }
+    @Test fun aHelperHeStartedShowsHisWordsAsHis() {
+        show { HelperSheet(HelperView(answered[4], emptyList()), onStop = {}, onDismiss = {}) }
+        cap("work"); rule.onNodeWithText("Your message").assertExists(); rule.onNodeWithText("What your agent asked it to do").assertDoesNotExist()
+    }
+    @Test fun oneItsAgentStartedStillSaysSo() {
+        show { HelperSheet(HelperView(answered[4].copy(meta = """{"label":"Add up","state":"done"}"""), emptyList()), onStop = {}, onDismiss = {}) }
+        rule.onNodeWithText("What your agent asked it to do").assertExists(); rule.onNodeWithText("Your message").assertDoesNotExist()
+    }
     @Test fun whatDidNotGoIsSaid() {
         screen(ui(all = listOf(Giving("give-1", "send-m1", "Alpha 2", 1, state = Giving.State.CHOOSE), Giving("give-3", "send-m3", "Beta mini", 1))
             , offline = true)); cap("offline")

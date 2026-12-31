@@ -34,6 +34,8 @@ data class HelperView(val item: ChatItem, val steps: List<ChatItem>) {
     private val meta = JSONObject(item.meta)
     val id get() = item.id
     val label: String get() = meta.optString("label").ifBlank { "Helper" }
+    /** He started it himself from a message of his (remote/Give.kt). */
+    val his: Boolean get() = com.past9.phoneaos.remote.Give.givenFrom(item).isNotEmpty()
     /** working | done | failed | stopped | lost | unknown */
     // A row that does not say what it is doing is never counted as working (9 Nov 2026: defaulting to "working" made
     // every state-less row a ghost helper).
@@ -276,7 +278,8 @@ fun HelperSheet(h: HelperView, onStop: ((Long) -> Unit)?, onDismiss: () -> Unit,
                 }
             }
 
-            Section(stringResource(R.string.ui_the_brief), stringResource(R.string.ui_the_brief_sub))
+            // One he started himself holds his own words, not the agent's.
+            Section(stringResource(R.string.ui_the_brief), stringResource(if (h.his) R.string.send_to_eyebrow else R.string.ui_the_brief_sub))
             var open by remember { mutableStateOf(false) }
             val long = h.item.text.length > 320
             Surface(onClick = { open = !open }, enabled = long, shape = MaterialTheme.shapes.large, color = cs.surfaceContainer, modifier = Modifier.fillMaxWidth().animateContentSize()) {

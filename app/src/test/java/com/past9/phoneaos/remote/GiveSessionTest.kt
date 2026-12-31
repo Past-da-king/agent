@@ -128,6 +128,16 @@ class GiveSessionTest {
         assertEquals("a day old, it waits for his tap", Giving.State.FAILED, all().single { it.id == "give-tooold01" }.state)
     }
 
+    @Test fun anOldOneHeTapsAgainGoesInsteadOfExpiringAgain() = runBlocking {
+        session.giveStore.update { it.copy(all = listOf(Giving("give-dayold01", "send-m8", "alpha", System.currentTimeMillis() - 25 * 3_600_000L, "a1", "alpha", state = Giving.State.FAILED))) }
+        answers = listOf("""{"accepted":false,"wait":true}""", """{"accepted":true}""")
+        session.retryGive("give-dayold01")
+        assertTrue("the day starts at his tap", System.currentTimeMillis() - all().single().at < 60_000)
+        session.resendOutbox()
+        withTimeout(8_000) { while (all().single().state == Giving.State.WAITING) delay(10) }
+        assertEquals(Giving.State.DONE, all().single().state); assertEquals(setOf("give-dayold01"), given().map { it.getString("giveId") }.toSet())
+    }
+
     @Test fun anOlderComputerShowsNothingOfIt() = runBlocking {
         session.refreshGive("main"); assertEquals(1, session.giveStore.state.value.choices?.models?.size)
         old = true

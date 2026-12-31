@@ -1572,7 +1572,8 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
     }
 
     fun retryGive(id: String) {
-        giveStore.settle(id, Giving.State.WAITING)
+        // His tap now: the day it goes by itself starts again, else an old one would expire before it is tried.
+        giveStore.update { s -> s.copy(all = s.all.map { if (it.id != id) it else it.copy(state = Giving.State.WAITING, why = "", at = System.currentTimeMillis()) }) }
         scope.launch { giveNow(id) }
     }
 
