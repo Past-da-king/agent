@@ -601,7 +601,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
      * A message on its way, to whichever brain will take it: see [SendFlow]. Returns once a brain holds it, which on a
      * computer before 0.2.115 (the old chat.send) means once its turn has ended, as it always did.
      */
-    private suspend fun deliver(words: String, images: List<String>, chat: String? = null, replyIn: String? = null, files: List<String> = emptyList(), queued: Outbox.Entry? = null) {
+    private suspend fun deliver(words: String, images: List<String>, chat: String? = null, replyIn: String? = null, files: List<String> = emptyList(), queued: Outbox.Entry? = null, copy: SentCopy? = null) {
         val main = chat == null && replyIn == null
         // The turn this message starts: what the chat already holds is not its reply. Marked here, because the turn reads
         // as running from this moment and the computer's run_started no longer moves the line (it did only when idle),
@@ -617,10 +617,10 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
                 inFlight.acquire()
             }
         }
-        try { deliverNow(words, images, chat, replyIn, files, queued) } finally { pendingSends.decrementAndGet(); lease.close() }
+        try { deliverNow(words, images, chat, replyIn, files, queued, copy) } finally { pendingSends.decrementAndGet(); lease.close() }
     }
 
-    private suspend fun deliverNow(words: String, images: List<String>, chat: String?, replyIn: String?, files: List<String> = emptyList(), queued: Outbox.Entry? = null) {
+    private suspend fun deliverNow(words: String, images: List<String>, chat: String?, replyIn: String?, files: List<String> = emptyList(), queued: Outbox.Entry? = null, copy: SentCopy? = null) {
         // A message from the outbox goes with the send id it was given when he sent it: the computer ignores one it has.
         val sendId = queued?.sendId ?: java.util.UUID.randomUUID().toString()
         val sentAt = queued?.sentAt ?: System.currentTimeMillis()
@@ -639,6 +639,9 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
             linkUp = { ms -> awaitLink(ms); rpc?.isOpen == true },
             prepare = {
                 val here = (current?.brain?.id ?: "") + "#" + uploadKey
+                // One of his messages sent on to another chat: the chat is looked up on this computer first (it may have
+                // been deleted since he tapped), and a file this computer already has does not go up again.
+                if (copy != null && uploadedTo != here) { readyChat(copy); attachments = filesOf(copy); uploadedTo = here }
                 if ((images.isNotEmpty() || files.isNotEmpty()) && uploadedTo != here) {
                     attachments = uploadEvery(images, files); uploadedTo = here
                 }
@@ -789,6 +792,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
                 if (Outbox.resendsByItself(e, now)) runCatching { sendQueued(id) }
                 else if (e.failed.isBlank()) outboxMark(id, e.sendId) { Outbox.failed(it, "It waited more than a day for a computer.") }
             }
+            resendCopies()
             // Woken only to send the queue (networkChanged): off screen with no turn running, let go again.
             if (!foreground && !turnRunning && holdingWork) { delay(5_000); if (!foreground && !turnRunning) { if (mayPause()) pause() else hold(false) } }
         }
@@ -797,7 +801,8 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
     /** Messages waiting to leave by themselves (Outbox.resendsByItself). */
     private fun hasQueued(): Boolean {
         val now = System.currentTimeMillis()
-        return outboxRows().any { (_, meta) -> Outbox.entry(meta)?.let { Outbox.resendsByItself(it, now) } == true }
+        return outboxRows().any { (_, meta) -> Outbox.entry(meta)?.let { Outbox.resendsByItself(it, now) } == true } ||
+            sendToStore.state.value.copies.any { it.state == SentCopy.State.WAITING && now - it.at < Outbox.AUTO_RESEND_MS }
     }
 
     /** The rows that are outbox entries, oldest first: (row id, meta). */
@@ -1282,8 +1287,11 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         // Off screen on mobile data the link is let go again once it is idle.
         if (!foreground) { pauseJob?.cancel(); pauseJob = scope.launch { delay(60_000); if (!foreground && mayPause()) pause() } }
         val words = wake?.optString("text").orEmpty()
-        if (rid.isNotBlank() && words.isNotBlank()) scope.launch { delay(REPLY_WAKE_FALLBACK_MS); runCatching { ringWake(rid, words) } }
+        if (rid.isNotBlank() && words.isNotBlank()) scope.launch { delay(wakeWait(wake?.optString("chat").orEmpty())); runCatching { ringWake(rid, words) } }
     }
+
+    /** A project chat's reply (he sent a message on to that chat) has no row on the phone to wait for: it rings at once. */
+    internal fun wakeWait(chat: String): Long = if (chat.isBlank() || chat == SendToChat.MAIN) REPLY_WAKE_FALLBACK_MS else 0L
 
     /** A reply wake's row did not ring by itself in time: ring from the row if it is here, else from the wake's words. */
     internal suspend fun ringWake(rid: String, words: String) {
@@ -1513,6 +1521,170 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         }
         return out
     }
+
+    // ---- send to another chat (SendToChat.kt): his tap only, the ordinary send ------------------------------------------
+
+    val sendToStore: SendToStore get() = SendToStore.of(app)
+    private val copyBusy: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /**
+     * His message, word for word with its files, into another chat. It is on disk before anything goes out, so it waits
+     * offline and survives a restart like every message of his. A second tap does nothing. Null: there was nothing to
+     * send; else true when this tap queued it.
+     */
+    suspend fun sendCopy(item: ChatItem, picked: SendTarget): Boolean? {
+        val words = SendToChat.payload(item) ?: return null
+        val key = SendToChat.key(item)
+        val id = SendToChat.newId()
+        val now = System.currentTimeMillis()
+        val to = SendToChat.settled(picked, sendToStore.state.value.copies, now)
+        // One that seems to have failed may have landed with its answer lost: it goes again under the id it had.
+        sendToStore.state.value.copies.firstOrNull { it.source == key && it.chat == to.chat && it.state == SentCopy.State.FAILED && it.ready }
+            ?.let { retryCopy(it.id); return true }
+        val waiting = Outbox.entry(item.meta)
+        var queued = false
+        // Busy before it can be seen: a link coming up now must not take it for one the app stopped on.
+        copyBusy += id
+        // The tap is claimed first, so a second one cannot start beside the files being copied.
+        sendToStore.update { s ->
+            queued = SendToChat.maySend(s.copies, key, to.chat, now)
+            if (!queued) s else s.copy(
+                copies = s.copies.filterNot { it.source == key && it.chat == to.chat } + SentCopy(id, key, to.chat, to.project, to.name, now, text = words.text, voice = waiting?.voice == true),
+                recent = SendToChat.remember(to, s.recent))
+        }
+        if (!queued) { copyBusy -= id; return false }
+        try {
+            val files = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { keepFiles(id, key, item, words) }
+            // Still on this phone with its recording: the copy takes a recording of its own, so either can go first.
+            val take = waiting?.takeId?.let { old ->
+                val pcm = com.past9.phoneaos.voice.Takes.of(app).audio(old)
+                    ?: File(app.filesDir, "dictation/$old.wav").takeIf { it.isFile && it.length() > 44 }?.readBytes()?.let { it.copyOfRange(44, it.size) }
+                    ?: throw java.io.IOException("The recording is no longer on this phone.")
+                java.util.UUID.randomUUID().toString().also { com.past9.phoneaos.voice.Takes.of(app).enqueue(it, to.chat.takeIf { c -> c != SendToChat.MAIN }, words.text, pcm) }
+            }
+            sendToStore.update { s -> s.copy(copies = s.copies.map { if (it.id == id) it.copy(files = files, takeId = take, ready = true) else it }) }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
+        } catch (e: Exception) {
+            sendToStore.settle(id, SentCopy.State.FAILED, e.message.orEmpty().ifBlank { "Could not copy that message." })
+            return true
+        } finally { copyBusy -= id }
+        scope.launch { sendCopyNow(id) }
+        return true
+    }
+
+    /** The message's files: the computer's own where it has them, and a private copy of whatever this phone still holds. */
+    private fun keepFiles(id: String, key: String, item: ChatItem, words: SendToChat.Payload): List<CopyFile> {
+        val entry = Outbox.entry(item.meta)
+        // What his send kept on this phone, in the order it went (queueMain).
+        val sent = File(app.filesDir, "sent-attachments/$key").listFiles()?.sortedBy { it.name.toIntOrNull() ?: Int.MAX_VALUE }?.mapNotNull { it.listFiles()?.firstOrNull() }.orEmpty()
+        val mine: List<File?> = when {
+            entry != null -> (entry.images + entry.files).map(::File)
+            words.files.isEmpty() -> sent
+            else -> words.files.mapIndexed { i, f ->
+                val path = f.optString("path")
+                sent.getOrNull(i)?.takeIf { sent.size == words.files.size } ?: UploadedMedia.local(path)?.let(::File) ?: File(app.cacheDir, "linked-media/" + mediaName(path)).takeIf { it.isFile && it.length() > 0 }
+            }
+        }
+        return mine.mapIndexed { i, f ->
+            val there = if (entry == null) words.files.getOrNull(i) else null
+            val name = File(there?.optString("name").orEmpty().ifBlank { f?.name ?: "Attachment" }).name
+            val here = f?.takeIf { it.isFile }?.let { it.copyTo(File(app.filesDir, "sent-attachments/$id/$i/$name").apply { parentFile?.mkdirs() }, overwrite = true).absolutePath }.orEmpty()
+            if (there == null && here.isEmpty()) throw java.io.IOException("$name is no longer on this phone.")
+            CopyFile(there, here)
+        }
+    }
+
+    private fun mediaName(path: String) = Integer.toHexString(path.hashCode()) + "-" + path.length + "." + path.substringAfterLast('.', "jpg").take(5).lowercase()
+
+    private suspend fun sendCopyNow(id: String) {
+        val c = sendToStore.state.value.copies.firstOrNull { it.id == id && it.state == SentCopy.State.WAITING && it.ready } ?: return
+        if (!copyBusy.add(id)) return
+        val main = c.chat == SendToChat.MAIN
+        try {
+            deliver(c.text, emptyList(), if (main) null else c.chat, null,
+                queued = Outbox.Entry(c.id, c.at, c.text, emptyList(), emptyList(), c.takeId, "", c.voice), copy = c)
+            sendToStore.settle(id, SentCopy.State.SENT)
+            File(app.filesDir, "sent-attachments/$id").deleteRecursively()
+            if (main) runCatching { readRunState() }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
+        } catch (e: Exception) {
+            if (main) { turnRunning = false; publishStatus() }
+            android.util.Log.w("RemoteLink", "copy ${id.take(8)} not sent: ${e.message}")
+            // No computer answered: it stays waiting and leaves by itself when one is back.
+            if (e.message != SendFlow.NO_BRAIN) sendToStore.settle(id, SentCopy.State.FAILED, e.message.orEmpty().ifBlank { "Not sent." })
+        } finally { copyBusy -= id }
+    }
+
+    /** He tapped a line that says Not sent: the same copy, with the same send id. */
+    fun retryCopy(id: String) {
+        if (sendToStore.state.value.copies.none { it.id == id && it.ready }) return
+        sendToStore.settle(id, SentCopy.State.WAITING)
+        scope.launch { sendCopyNow(id) }
+    }
+
+    /** Copies waiting for a computer go again (the app started, a link came up); one a day old waits for his tap. */
+    private suspend fun resendCopies() {
+        val now = System.currentTimeMillis()
+        for (id in sendToStore.state.value.copies.filter { it.state == SentCopy.State.WAITING }.map { it.id }) {
+            // Looked at again each time: it may have gone, or got its files, while the one before it was sent.
+            val c = sendToStore.state.value.copies.firstOrNull { it.id == id && it.state == SentCopy.State.WAITING } ?: continue
+            // The app stopped while the files were being copied: it never went, and half of it must not.
+            if (!c.ready) { if (c.id !in copyBusy) sendToStore.settle(c.id, SentCopy.State.FAILED, "") }
+            else if (now - c.at < Outbox.AUTO_RESEND_MS) runCatching { sendCopyNow(c.id) }
+            else if (c.id !in copyBusy) sendToStore.settle(c.id, SentCopy.State.FAILED, "It waited more than a day for a computer.")
+        }
+    }
+
+    /** The chat is there on the computer that answers now, made when the project had none; else the send ends here. */
+    private suspend fun readyChat(c: SentCopy) {
+        if (c.chat == SendToChat.MAIN) return
+        when (SendToChat.place(c.chat, c.project, refreshSendProjects() ?: throw RpcException("Your computer did not list its chats."))) {
+            SendToChat.Place.READY -> {}
+            SendToChat.Place.GONE -> throw java.io.IOException(CHAT_GONE)
+            SendToChat.Place.CREATE -> call("data.upsert", listOf("project", JSONObject().put("id", c.project).put("chats", JSONArray(listOf(c.chat)))))
+        }
+    }
+
+    private suspend fun filesOf(c: SentCopy): JSONArray {
+        val out = JSONArray()
+        for (f in c.files) {
+            val there = f.there?.takeIf { hasFile(it.optString("path")) }
+            if (there != null) { out.put(there); continue }
+            // The computer cleared it, or this is another computer: the phone's own copy goes up.
+            if (!File(f.here).isFile) throw java.io.IOException("${f.name} is no longer on the computer.")
+            uploadEvery(emptyList(), listOf(f.here)).optJSONObject(0)?.let(out::put)
+        }
+        return out
+    }
+
+    private suspend fun hasFile(path: String): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        // No answer is a weak signal, not a no: it is asked again, and SendFlow leaves this computer when that takes too long.
+        while (true) {
+            val (api, url) = downloader() ?: throw RpcException("Not connected to a computer right now.")
+            try { return@withContext api.has(url, path, pass) } catch (e: java.io.IOException) { kotlinx.coroutines.delay(1_000) }
+        }
+        @Suppress("UNREACHABLE_CODE") false
+    }
+
+    /** His projects from the computer, kept for the picker. Null when it did not answer. */
+    suspend fun refreshSendProjects(): List<ProjectInfo>? {
+        val list = RunningList.projects(call("data.list", listOf("project")) as? JSONArray ?: return null)
+        sendToStore.update { it.copy(projects = list) }
+        return list
+    }
+
+    /** What a chat runs on, for the picker's second line. */
+    suspend fun loadModel(chat: String) {
+        val brain = runCatching { call("settings.accounts.chatBrain", listOf(chat), 15_000) as? JSONObject }.getOrNull() ?: return
+        val model = brain.optJSONObject("main")?.optJSONObject("using")?.optString("model").orEmpty()
+        if (model.isNotBlank()) sendToStore.update { it.copy(models = it.models + (chat to model)) }
+    }
+
+    /** A chat's name in the picker: his first message in it. */
+    suspend fun chatTitle(chat: String): String? = runCatching {
+        val a = call("data.where", listOf("chat_item", JSONObject().put("chat", chat).put("kinds", JSONArray(listOf("user"))).put("limit", 1)), 15_000) as? JSONArray
+        a?.optJSONObject(0)?.optString("text")?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()?.take(80)
+    }.getOrNull()
 
     // ---- the small way to sync (protocol v2) ------------------------------------------------------------------------
 
@@ -2159,6 +2331,8 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         const val QUIET_MS = 2_000L
         /** A change that failed is asked for again this long after (a catch-up from the number held). */
         const val RETRY_CATCH_UP_MS = 5_000L
+        /** The chat he picked is not on the computer any more. */
+        const val CHAT_GONE = "That chat was deleted."
         /** A reply that came between turns rings once the rows have settled for this long (one ring for a burst). */
         const val REPLY_SETTLE_MS = 2_500L
         /** A paged catch-up: changes per page, and pages before a fresh read is cheaper. */

@@ -5,6 +5,7 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.RestartAlt
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -21,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.SolidColor
@@ -72,6 +74,9 @@ fun ProjectChatScreen(chat: String, name: String, onBack: () -> Unit,
     var loadingOlder by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
+    val mainName = com.past9.phoneaos.App.graph(ctx).settings.state.collectAsStateWithLifecycle().value.agentName
+    val sendTo = com.past9.phoneaos.ui.rememberSendTo(chat, mainName) { c, n -> if (c == "main") onBack() else live?.openChat?.invoke(c, n) }
+    var actionFor by remember(chat) { mutableStateOf<com.past9.phoneaos.data.ChatItem?>(null) }
     var askNewChat by remember(chat) { mutableStateOf(false) }
     // Stop with this chat's agents running asks first. Updated state, not the value: the composer's gesture handler can
     // hold on to an older callback.
@@ -135,6 +140,8 @@ fun ProjectChatScreen(chat: String, name: String, onBack: () -> Unit,
             delay(300); settled = true
         }
     }
+    val mineRows = remember(rows) { rows.map(::itemOf) }
+    val chipRow = remember(mineRows, working) { com.past9.phoneaos.remote.SendToChat.chipRow(mineRows, working)?.let { id -> mineRows.firstOrNull { it.id == id }?.let(com.past9.phoneaos.remote.SendToChat::key) } }
     val newBelow = remember(rows, seenIds, stick) { if (stick) 0 else com.past9.phoneaos.ui.NewBelow.countNewRows(rows, seenIds) }
 
     Scaffold(
@@ -186,7 +193,7 @@ fun ProjectChatScreen(chat: String, name: String, onBack: () -> Unit,
             else if (rows.isEmpty() && problem.isEmpty()) item(key = "empty") { Text(stringResource(R.string.proj_chat_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             items(parts, key = { it.key }) { part ->
                 when (part) {
-                    is ProjectPart.One -> ProjectRowView(part.row, session, muted = showBackground && part.row.optString("id") in background)
+                    is ProjectPart.One -> ProjectRowView(part.row, session, muted = showBackground && part.row.optString("id") in background, sendTo = sendTo, chipRow = chipRow) { actionFor = it }
                     is ProjectPart.Folded -> if (part.expanded) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         part.rows.forEach { ProjectRowView(it, session, muted = true) }
                         BackgroundLine(stringResource(R.string.chat_background_hide), Modifier.padding(top = 2.dp)) { opened = opened - part.firstId }
@@ -204,6 +211,7 @@ fun ProjectChatScreen(chat: String, name: String, onBack: () -> Unit,
             }
         }
     }
+    actionFor?.let { com.past9.phoneaos.ui.MessageActionSheet(it, canSelect = false, onAction = {}, onDismiss = { actionFor = null }, canReply = false, sendTo = sendTo) }
     // The agents or the run ended while he was being asked: the question no longer holds.
     if (askStop && (!working || !agentsRunning())) askStop = false
     if (askStop) com.past9.phoneaos.ui.StopConfirmSheet(
@@ -229,6 +237,10 @@ fun ProjectChatScreen(chat: String, name: String, onBack: () -> Unit,
         },
         onDismiss = { askNewChat = false })
 }
+
+/** A row of the computer's as the send rules read it: the id is only a place in this list, never a row of the phone's. */
+internal fun itemOf(row: JSONObject) = com.past9.phoneaos.data.ChatItem(row.optString("id").hashCode().toLong(), row.optString("kind"), row.optString("text"),
+    RemoteRows.withRid(row.optString("meta").ifBlank { "{}" }, row.optString("id")), row.optLong("createdAt"))
 
 /** Messages read at a time on the phone (mobile-data rules). */
 internal const val PAGE = 20
@@ -299,18 +311,22 @@ internal fun projectParts(rows: List<JSONObject>, folded: Set<String>, opened: S
 
 /** One row of a project chat, drawn as it always was; a background row goes through the same drawing, muted. */
 @Composable
-private fun ProjectRowView(row: JSONObject, session: RemoteSession?, muted: Boolean = false) {
+private fun ProjectRowView(row: JSONObject, session: RemoteSession?, muted: Boolean = false, sendTo: com.past9.phoneaos.ui.SendToUi? = null, chipRow: String? = null,
+                           onLongPress: (com.past9.phoneaos.data.ChatItem) -> Unit = {}) {
     val drawn: @Composable () -> Unit = {
         when (row.optString("kind")) {
             "user" -> {
                 val via = runCatching { JSONObject(row.optString("meta").ifBlank { "{}" }).optJSONObject("via") }.getOrNull()
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+                val item = remember(row) { itemOf(row) }
+                val his = sendTo != null && com.past9.phoneaos.remote.SendToChat.isOwn(item)
+                Column(Modifier.fillMaxWidth().then(if (his) Modifier.pointerInput(item.meta) { detectTapGestures(onLongPress = { onLongPress(item) }) } else Modifier), horizontalAlignment = Alignment.End) {
                     if (via != null) Text(stringResource(R.string.proj_from, via.optString("name").ifBlank { stringResource(R.string.proj_another_chat) }), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (row.optString("text").isNotBlank()) Surface(shape = RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.md), color = if (via == null) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.widthIn(max = 320.dp)) {
                         AgentText(row.optString("text"), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
                     }
                     // The pictures he sent with it (paths on the computer, fetched here once; on mobile data on a tap).
                     RowPictures(row, session)
+                    if (his && sendTo != null) com.past9.phoneaos.ui.SendToFooter(item, sendTo, newest = chipRow != null && chipRow == com.past9.phoneaos.remote.SendToChat.key(item))
                 }
             }
             "agent" -> Markdown(row.optString("text"), Modifier.fillMaxWidth().padding(end = 12.dp))
