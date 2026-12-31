@@ -81,7 +81,7 @@ struct AgentApp: App {
                     } else if value == .active {
                         model.consumeDraft()
                         model.consumeShared()
-                        Task { await model.resume(forceCatchUp: true) }
+                        Task { await model.becameActive() }
                     }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .init("openUpdate"))) { _ in

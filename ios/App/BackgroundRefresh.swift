@@ -87,16 +87,40 @@ final class BackgroundRefresh {
         #endif
     }
 
+    /// iOS gives a refresh about 30 seconds and then freezes the app. Everything is over, and closed, before that.
+    private static let limit = 22.0
+    private var work: Task<Bool, Never>?
+    private var node: NodeClient?
+
     func handle(_ task: BGAppRefreshTask) async {
         scheduleNext()
         let work = Task { @MainActor () -> Bool in
-            await self.fetchAndNotify()
+            (try? await limited(Self.limit) { await self.fetchAndNotify() }) ?? false
         }
+        self.work = work
         task.expirationHandler = {
             work.cancel()
+            Task { @MainActor in self.dropNode("out of time") }
         }
         let ok = await work.value
+        dropNode("out of time")
+        if self.work == work { self.work = nil }
         task.setTaskCompleted(success: ok)
+    }
+
+    /// The app is on screen: a refresh still trying to connect must not stay beside the main link. One that is already
+    /// talking finishes.
+    func cancelUnfinished() {
+        guard work != nil, node?.heardWithin(LinkAttempts.alive) != true else { return }
+        work?.cancel()
+        dropNode("the app was opened")
+    }
+
+    private func dropNode(_ why: String) {
+        guard let node else { return }
+        self.node = nil
+        PhoneLog.link("refresh", node, "stopped, " + why)
+        node.abort()
     }
 
     /// A short-lived link to the paired node (the answer-order winner), for work while the app is off screen:
@@ -125,6 +149,7 @@ final class BackgroundRefresh {
             try await node.connect(target)
             return node
         } catch {
+            PhoneLog.link("off screen", node, "failed: " + error.localizedDescription)
             node.close()
             return nil
         }
@@ -135,7 +160,18 @@ final class BackgroundRefresh {
     func fetchAndNotify() async -> Bool {
         guard LinkStore.load()?.isEmpty == false else { return true }
         guard let node = await openNode() else { return false }
-        defer { node.close() }
+        guard !Task.isCancelled else { node.abort(); return false }
+        self.node = node
+        let ok = await fetch(from: node)
+        if self.node === node {
+            self.node = nil
+            PhoneLog.link("refresh", node, "closed")
+            await node.shut()
+        }
+        return ok
+    }
+
+    private func fetch(from node: NodeClient) async -> Bool {
         do {
             // Booked wake-ups made while the app was closed become real alarms now; answers given offline go out.
             await WakeCenter.shared.sync(with: node)
