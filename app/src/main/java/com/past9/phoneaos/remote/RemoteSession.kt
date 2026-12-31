@@ -277,6 +277,14 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         old?.close()
     }
 
+    /** A socket still opening from before (the app was away, or on another network) is not waited for: it goes, now. */
+    private fun dropOpening(why: String) {
+        val r = rpc ?: return
+        if (r.isOpen) return
+        android.util.Log.i("RemoteLink", "still opening ${current?.url} after ${System.currentTimeMillis() - connectStartedAt} ms: dropped, $why")
+        detach(); current = null
+    }
+
     private fun nameOf(pick: Pick?): String = (pick?.brain?.name ?: link.nodeName).ifBlank { "your computer" }
 
     /** Words a person can act on, for the strip and Settings. */
@@ -510,6 +518,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
     // ---- the app being on screen or not -------------------------------------------------------
 
     fun onForeground() {
+        val wasAway = !foreground
         foreground = true
         pauseJob?.cancel(); pauseJob = null
         // Back on screen: the working list and the Home count are re-read, so nothing that ended meanwhile is still shown.
@@ -517,8 +526,9 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         // Back on screen: any helper row that ended (or stopped working) while the phone was away is put right now (HelperLive).
         scope.launch { runCatching { reconcileHelpers() } }
         if (_state.value is LinkState.Paused) _state.value = LinkState.Connecting
-        // Back on screen: try now rather than at the end of a backoff wait.
-        if (rpc?.isOpen != true && nextTryAt > System.currentTimeMillis()) retry()
+        // Back on screen: try now rather than at the end of a wait, or behind an attempt from before he left.
+        if (wasAway) dropOpening("the app was opened")
+        if (rpc == null || nextTryAt > System.currentTimeMillis() && rpc?.isOpen != true) retry()
         start(); factsMaybeChanged()
     }
 
@@ -2107,7 +2117,10 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         }
         if (net != null && _state.value !is LinkState.Paused) {
             when (reactToNetwork(true, rpc?.isOpen == true, socketNetwork == null || net == socketNetwork)) {
-                NetReaction.ConnectNow -> { android.util.Log.i("RemoteLink", "network available, link down: connecting now"); retry() }
+                NetReaction.ConnectNow -> {
+                    if (socketNetwork != null && net != socketNetwork) dropOpening("the network changed")
+                    android.util.Log.i("RemoteLink", "network available, link down: connecting now"); retry()
+                }
                 NetReaction.ReplaceSocket -> {
                     android.util.Log.i("RemoteLink", "network changed under an open link: replacing the socket")
                     detach(); current = null; failures = 0; nextTryAt = 0
