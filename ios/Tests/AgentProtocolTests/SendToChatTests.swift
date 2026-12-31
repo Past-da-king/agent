@@ -142,6 +142,16 @@ final class SendToChatTests: XCTestCase {
         XCTAssertEqual(SendToChat.modelName(""), "")
     }
 
+    func testCopyIDIsMarkedAndTheComputerTakesIt() {
+        let id = SendToChat.newCopyID()
+        XCTAssertNotNil(id.range(of: "^copy-[0-9a-f-]{36}$", options: .regularExpression))
+        XCTAssertNotEqual(id, SendToChat.newCopyID())
+        // The row it becomes is still his own message, and sending that one on works like any other.
+        XCTAssertEqual(SendToChat.key("send-" + id), id)
+        let back = OutgoingQueue.decode(OutgoingQueue.encode([OutgoingMessage(id: id, chat: "pcrandom1", text: "Fix it", copyOf: "u1", copyProject: "r")]), clipDirectory: URL(fileURLWithPath: "/tmp"))
+        XCTAssertEqual(back.first?.id, id, "a relaunch repeats the same id, so it lands once")
+    }
+
     func testQueuedCopyKeepsItsChatAcrossARelaunch() {
         let item = OutgoingMessage(id: "s1", chat: "pcrandom1", text: "Fix it", copyOf: "u1", copyProject: "r")
         let back = OutgoingQueue.decode(OutgoingQueue.encode([item]), clipDirectory: URL(fileURLWithPath: "/tmp"))

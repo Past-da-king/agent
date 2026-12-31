@@ -93,6 +93,10 @@ public enum SendToChat {
         return SendTarget(project: id, chat: chat, name: name, others: open.filter { $0 != chat })
     }
 
+    /// The id a copy goes out under. The start says he sent this message on himself: the computer then keeps the answer
+    /// in the chat it went to instead of also telling the main chat. A computer that does not know it sees an ordinary id.
+    public static func newCopyID() -> String { "copy-" + UUID().uuidString.lowercased() }
+
     public static func newChatID() -> String {
         "pc" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(16)
     }

@@ -251,7 +251,7 @@ final class ChatModel: ObservableObject {
     private func queueCopy(source: String, to target: SendTarget, _ make: (String) throws -> OutgoingMessage) {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         guard SendToChat.maySend(copies, source: source, chat: target.chat, now: now) else { return }
-        let id = UUID().uuidString.lowercased()
+        let id = SendToChat.newCopyID()
         do {
             let item = try make(id)
             copies.removeAll { $0.source == source && $0.chat == target.chat }
