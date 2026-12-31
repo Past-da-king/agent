@@ -1155,7 +1155,7 @@ final class ChatModel: ObservableObject {
             for task in uploadTasks.values { task.cancel() }
             uploadTasks.removeAll()
             // A message for one of his projects goes to that project whichever computer answers.
-            outbox = outbox.filter { $0.copyOf != nil }
+            outbox = OutgoingMessage.movedToAnotherComputer(outbox)
             wakes = []
             primaryHelpers = []
             primaryProjects = []
@@ -1980,8 +1980,8 @@ final class ChatModel: ObservableObject {
                     body["text"] = take.caption
                     body["dictation"] = take.dictation
                 } else {
-                    body["text"] = ""
-                    body["dictation"] = ["id": takeID, "pending": true, "caption": "", "voice": true]
+                    body["text"] = item.voiceRetryText
+                    body["dictation"] = ["id": takeID, "pending": true, "caption": item.voiceRetryText, "voice": true]
                 }
             }
 
@@ -2037,7 +2037,10 @@ final class ChatModel: ObservableObject {
 
     private func reconcileOutbox(against row: ChatRow? = nil) {
         let keep = Set(OutgoingMessage.stillShown(outbox, rows: rows).map(\.id))
-        for id in outbox.map(\.id) where !keep.contains(id) { AttachmentStore.forgetOutbox(id) }
+        let gone = Set(outbox.map(\.id)).subtracting(keep)
+        for id in gone { AttachmentStore.forgetOutbox(id) }
+        let settled = SendToChat.landed(copies, ids: gone)
+        if settled != copies { copies = settled }
         outbox.removeAll { !keep.contains($0.id) }
     }
 

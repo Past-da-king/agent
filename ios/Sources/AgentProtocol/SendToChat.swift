@@ -50,7 +50,7 @@ public enum SendToChat {
         guard row.kind == "user", !row.isBackground else { return false }
         let m = row.metadata
         let from = (m["via"] as? [String: Any])?["from"] as? String ?? m["from"] as? String ?? ""
-        return from.isEmpty && m["live"] == nil
+        return from.isEmpty && m["live"] == nil && m["call"] as? Bool != true
     }
 
     public static func isWritingDown(_ row: ChatRow) -> Bool {
@@ -133,7 +133,7 @@ public enum SendToChat {
     /// What the answer says plays no part.
     public static func chipRow(_ rows: [ChatRow], working: Bool) -> String? {
         guard !working, let newest = rows.lastIndex(where: isOwn) else { return nil }
-        let answered = rows[(newest + 1)...].contains { ["agent", "voice_note"].contains($0.kind) && !$0.isBackground }
+        let answered = rows[(newest + 1)...].contains { ["agent", "voice_note", "report"].contains($0.kind) && !$0.isBackground }
         return answered ? rows[newest].id : nil
     }
 
@@ -150,6 +150,22 @@ public enum SendToChat {
         !copies.contains {
             $0.source == source && $0.chat == chat && ($0.state == .waiting || ($0.state == .sent && now - $0.at < doubleTap))
         }
+    }
+
+    /// Copies whose message is in the chat, whether or not the computer's answer to the send got back here.
+    public static func landed(_ copies: [SentCopy], ids: Set<String>) -> [SentCopy] {
+        copies.map { copy in
+            guard ids.contains(copy.id), copy.state != .sent else { return copy }
+            var copy = copy
+            copy.state = .sent
+            copy.why = ""
+            return copy
+        }
+    }
+
+    /// An agent's phone control may not press or type inside this app: only his own tap sends a message on or answers a card.
+    public static func agentMayTouch(_ tool: String, hinaInFront: Bool) -> Bool {
+        !(hinaInFront && ["phone_tap", "phone_type"].contains(tool))
     }
 
     public enum Place: Equatable, Sendable { case ready, create, gone }

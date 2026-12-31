@@ -186,4 +186,62 @@ final class SendToChatTests: XCTestCase {
         let back = OutgoingQueue.decode(OutgoingQueue.encode([item]), clipDirectory: gone, attachmentDirectory: URL(fileURLWithPath: "/tmp/none"), fileExists: { _ in false })
         XCTAssertEqual(back.first?.attachments.first?.uploadedDescriptor?["path"] as? String, "/f/a.pdf")
     }
+
+    func testAnEchoSettlesTheCopyEvenWhenTheAnswerToTheSendIsLost() {
+        // The computer keeps a message under `send-<id>` and writes no send id into the row.
+        let mine = OutgoingMessage(id: "copy-1", text: "ok", createdAt: 10_000, state: .failed("Offline"), copyOf: "u1")
+        XCTAssertTrue(mine.matchesServerRow(row("send-copy-1", "user", "ok", at: 10_500)))
+        let copy = SentCopy(id: "copy-1", source: "u1", chat: "main", project: "", name: "Hina", at: 1, state: .waiting)
+        let other = SentCopy(id: "copy-2", source: "u2", chat: "main", project: "", name: "Hina", at: 1, state: .waiting)
+        XCTAssertEqual(SendToChat.landed([copy, other], ids: ["copy-1"]).map(\.state), [.sent, .waiting])
+    }
+
+    func testTheSameWordsFromAnotherSendNeverStandInForThisOne() {
+        // He typed "ok" in the main chat and then sent an "ok" from a project there: the second must still go out.
+        let mine = OutgoingMessage(id: "copy-1", text: "ok", createdAt: 10_000, state: .sending(progress: 0.1), copyOf: "u1")
+        XCTAssertFalse(mine.matchesServerRow(row("send-typed-1", "user", "ok", at: 9_000)))
+        XCTAssertFalse(mine.matchesServerRow(row("r1", "user", "ok", at: 9_000, meta: #"{"sendId":"typed-1"}"#)))
+        // A computer that gives neither still hands the bubble over by its words.
+        XCTAssertTrue(mine.matchesServerRow(row("r1", "user", "ok", at: 10_500)))
+    }
+
+    func testQueueCanBeSavedWhenAFileHasEmptyFields() throws {
+        let file: [String: Any] = ["path": "/f/a.pdf", "name": "a.pdf", "mime": "application/pdf", "durationMs": NSNull(), "more": ["x": NSNull(), "y": 1] as [String: Any]]
+        let item = OutgoingMessage(id: "s1", chat: "pcrandom1", text: "Look", attachments: [
+            OutgoingAttachment(localURL: URL(fileURLWithPath: "/tmp/none/a.pdf"), name: "a.pdf", mime: "application/pdf", size: 1, uploadedDescriptor: file)
+        ], copyOf: "u1", copyProject: "r")
+        let saved = OutgoingQueue.encode([item])
+        // The settings store ends the app on a value like this.
+        XCTAssertTrue(PropertyListSerialization.propertyList(saved, isValidFor: .binary))
+        let up = try XCTUnwrap((saved[0]["files"] as? [[String: Any]])?[0]["up"] as? [String: Any])
+        XCTAssertEqual(up["path"] as? String, "/f/a.pdf")
+        XCTAssertEqual((up["more"] as? [String: Any])?["y"] as? Int, 1)
+    }
+
+    func testVoiceCopyGoesUpAgainForAnotherComputerAndKeepsItsWords() {
+        let clip = URL(fileURLWithPath: "/tmp/take-1.wav")
+        let copy = OutgoingMessage(id: "copy-1", chat: "pcrandom1", text: "Book the hall", voiceClipURL: clip, voiceTakeID: "take-1", voiceUploaded: true, copyOf: "u1", copyProject: "r")
+        let typed = OutgoingMessage(id: "s2", text: "hello")
+        let moved = OutgoingMessage.movedToAnotherComputer([copy, typed])
+        XCTAssertEqual(moved.map(\.id), ["copy-1"], "only what he sent to a chat of his follows him")
+        XCTAssertFalse(moved[0].voiceUploaded)
+        // Sent again after its recording was already up: still his words, not an empty message.
+        XCTAssertEqual(copy.voiceRetryText, "Book the hall")
+        XCTAssertEqual(OutgoingMessage(text: "x", voiceClipURL: clip).voiceRetryText, "")
+    }
+
+    func testAnAgentCannotTapInsideHina() {
+        for tool in ["phone_tap", "phone_type"] {
+            XCTAssertFalse(SendToChat.agentMayTouch(tool, hinaInFront: true), tool)
+            XCTAssertTrue(SendToChat.agentMayTouch(tool, hinaInFront: false), tool)
+        }
+        for tool in ["phone_look", "phone_swipe", "phone_open_app", "phone_home"] {
+            XCTAssertTrue(SendToChat.agentMayTouch(tool, hinaInFront: true), tool)
+        }
+    }
+
+    func testCallWordsAreNotHisAndAReportIsAnAnswer() {
+        XCTAssertFalse(SendToChat.isOwn(row("a", meta: #"{"call":true}"#)))
+        XCTAssertEqual(SendToChat.chipRow([row("u1", at: 1), row("g", "report", "", at: 2)], working: false), "u1")
+    }
 }

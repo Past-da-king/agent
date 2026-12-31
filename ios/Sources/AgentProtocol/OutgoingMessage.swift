@@ -104,6 +104,19 @@ public struct OutgoingMessage: Identifiable {
 
     public var isVoiceNote: Bool { voiceClipURL != nil }
 
+    /// The words that go with a recording the computer already has: a copy keeps its own, a new voice note has none yet.
+    public var voiceRetryText: String { copyOf == nil ? "" : text }
+
+    /// What stays queued when he moves to another of his computers: the messages he sent to a chat of his. That computer
+    /// may not have the recording, so it goes up again (each file is checked there as it goes).
+    public static func movedToAnotherComputer(_ items: [OutgoingMessage]) -> [OutgoingMessage] {
+        items.filter { $0.copyOf != nil }.map { item in
+            var item = item
+            item.voiceUploaded = false
+            return item
+        }
+    }
+
     public var wireText: String {
         guard let vaultRef, !vaultRef.isEmpty else { return text }
         return text + " {{vault:\(vaultRef)}}"
@@ -117,14 +130,17 @@ public struct OutgoingMessage: Identifiable {
         let rowChat = (meta["chat"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "main"
         guard rowChat == chat else { return false }
 
-        if let sendID = meta["sendId"] as? String, sendID.lowercased() == id.lowercased() {
-            return true
-        }
+        // The node keeps a message under `send-<id>`; older rows carry the id in their details.
+        let rowID = row.id.lowercased()
+        let sentID = (meta["sendId"] as? String ?? "").lowercased()
+        if rowID == "send-" + id.lowercased() || sentID == id.lowercased() { return true }
         if let takeID = voiceTakeID, !takeID.isEmpty {
             let rowDictID = (meta["dictation"] as? [String: Any])?["id"] as? String
             if rowDictID == takeID { return true }
             if case .note(let file) = row.voiceSource, file.contains(takeID) { return true }
         }
+        // A row of another send is never this one, whatever it says: he may say the same words twice, or in two chats.
+        if rowID.hasPrefix("send-") || !sentID.isEmpty { return false }
         // The echo can land before the send call returns, so an in-flight bubble matches too (never two bubbles).
         guard confirmed || state.isSending else { return false }
         guard row.createdAt >= createdAt - 15_000 else { return false }

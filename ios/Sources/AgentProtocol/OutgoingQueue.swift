@@ -21,12 +21,24 @@ public enum OutgoingQueue {
             if !item.attachments.isEmpty {
                 entry["files"] = item.attachments.map { attachment -> [String: Any] in
                     var file: [String: Any] = ["name": attachment.name, "mime": attachment.mime, "size": attachment.size]
-                    if let uploaded = attachment.uploadedDescriptor { file["up"] = uploaded }
+                    if let uploaded = attachment.uploadedDescriptor { file["up"] = storable(uploaded) }
                     return file
                 }
             }
             return entry.merging(place) { own, _ in own }
         }
+    }
+
+    /// The settings store takes no JSON null: one inside a file's details would end the app as the queue is saved.
+    private static func storable(_ value: [String: Any]) -> [String: Any] {
+        value.compactMapValues { storable($0) }
+    }
+
+    private static func storable(_ value: Any) -> Any? {
+        if value is NSNull { return nil }
+        if let map = value as? [String: Any] { return map.compactMapValues { storable($0) } }
+        if let list = value as? [Any] { return list.compactMap { storable($0) } }
+        return value
     }
 
     /// Restored items come back as failed("Offline") so the reconnect path resends them (sendOnce and takeStart are idempotent).

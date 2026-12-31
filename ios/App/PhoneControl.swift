@@ -256,6 +256,9 @@ final class PhoneControl: ObservableObject {
             await refresh()
             return ["ok": state == .ready, "state": "\(state)", "note": note] as [String: Any]
         }
+        guard SendToChat.agentMayTouch(tool, hinaInFront: UIApplication.shared.applicationState == .active) else {
+            throw WireError.rejected("This app is in front. Only the person can press or type in it. Open another app first.")
+        }
         busy = true
         defer { busy = false }
         switch tool {
