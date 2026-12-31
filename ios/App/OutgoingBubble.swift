@@ -29,6 +29,8 @@ struct OutgoingBubbleView: View {
     let palette: Palette
     let onRetry: () -> Void
     let onDelete: () -> Void
+    var model: ChatModel?
+    var onSendTo: (SendSource) -> Void = { _ in }
 
     private var isFailed: Bool { item.state.isFailed }
     private var progress: Double { item.state.progress }
@@ -74,6 +76,9 @@ struct OutgoingBubbleView: View {
                 .accessibilityIdentifier("retry-outgoing-\(item.id)")
                 .accessibilityLabel("Tap to retry")
             }
+            if let model, item.copyOf == nil {
+                SendToFooter(model: model, source: SendSource(kind: .waiting(item), chat: item.chat), palette: palette, newest: false, choose: onSendTo)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .contentShape(Rectangle())
@@ -86,6 +91,9 @@ struct OutgoingBubbleView: View {
             }
             if !item.text.isEmpty {
                 Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = item.text }
+            }
+            if let model {
+                SendToMenuItems(model: model, source: SendSource(kind: .waiting(item), chat: item.chat), choose: onSendTo)
             }
             Button("Remove", systemImage: "trash", role: .destructive, action: onDelete)
         }

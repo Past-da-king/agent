@@ -77,8 +77,8 @@ enum AttachmentStore {
         return root
     }
 
-    static func keep(_ url: URL, for id: String) throws -> URL {
-        let leaf = (url.lastPathComponent as NSString).lastPathComponent
+    static func keep(_ url: URL, for id: String, as wanted: String? = nil) throws -> URL {
+        let leaf = ((wanted ?? url.lastPathComponent) as NSString).lastPathComponent
         let name = ["", ".", "..", "/"].contains(leaf) ? "Attachment" : leaf
         let folder = outboxRoot.appending(path: id, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

@@ -461,6 +461,7 @@ struct ChatView: View {
     @State private var switching = false
     @State private var importing = false
     @State private var writing = false
+    @State private var sending: SendSource?
     @AppStorage("showTimes") private var showTimes = true
     @AppStorage("feedback") private var feedback = true
     @Environment(\.accessibilityReduceMotion) private var quiet
@@ -508,8 +509,9 @@ struct ChatView: View {
                 ScrollViewReader { reader in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 16) {
+                            let chipRow = SendToChat.chipRow(model.rows, working: model.thinking)
                             ForEach(model.threadRows) { row in
-                                turn(row)
+                                turn(row, newest: row.id == chipRow)
                                     .opacity(row.isFoldedBackground ? 0.72 : 1)
                                     .transition(.opacity.combined(with: .offset(y: quiet ? 0 : 7)))
                             }
@@ -518,7 +520,9 @@ struct ChatView: View {
                                     item: item,
                                     palette: palette,
                                     onRetry: { model.retryOutgoing(item.id) },
-                                    onDelete: { model.dismissOutgoing(item.id) }
+                                    onDelete: { model.dismissOutgoing(item.id) },
+                                    model: model,
+                                    onSendTo: { sending = $0 }
                                 )
                                 .transition(.opacity.combined(with: .offset(y: quiet ? 0 : 7)))
                             }
@@ -615,6 +619,7 @@ struct ChatView: View {
             }
         }
         .sheet(isPresented: $importing) { AttachmentMenu(model: model) }
+        .sheet(item: $sending) { SendToChatSheet(model: model, source: $0, palette: palette) }
         .sheet(isPresented: $showHelpers) {
             NavigationStack {
                 Hub(area: .helpers, chat: Binding(get: { false }, set: { if $0 { showHelpers = false } }))
@@ -689,7 +694,7 @@ struct ChatView: View {
         }
     }
 
-    private func turn(_ row: ChatRow) -> some View {
+    private func turn(_ row: ChatRow, newest: Bool) -> some View {
         let thread = model.threadRows
         let i = thread.firstIndex { $0.id == row.id } ?? 0
         let previous = i > 0 ? thread[i - 1] : nil
@@ -717,7 +722,13 @@ struct ChatView: View {
                         }
                         ShareLink(item: row.text)
                     }
+                    if row.kind == "user" {
+                        SendToMenuItems(model: model, source: SendSource(kind: .row(row), chat: "main")) { sending = $0 }
+                    }
                 }
+            if row.kind == "user" {
+                SendToFooter(model: model, source: SendSource(kind: .row(row), chat: "main"), palette: palette, newest: newest) { sending = $0 }
+            }
         }
     }
 

@@ -19,6 +19,7 @@ Ayanda: "tap to reveal" is the Vault chip; the iPhone chat drew none of Android'
 | Swipe to reply | **Built in round 2** (right swipe on user and agent rows; quotes into the composer) |
 | Double message on send | **Fixed in round 2**: bubble leaves the thread the same frame its echo lands; every row list is deduped by id, send id and repeated agent reply (ThreadDedupe) |
 | Voice transcription error posted as his message | **Fixed in round 2**: error text never shows as his words; the note stays with Couldn't transcribe, tap to retry (node retry, then on-device). Node-side Groq then Gemini Hydrogen fallback still has to be done in the node |
+| Send to another chat (his message, word for word with its files, by his tap only) | **Built 31 Dec**: long press for the list or the last chat used, one-tap chip under his newest answered message (Settings turns it off or picks the chat), quiet line under the original. The send is the ordinary `chat.sendOnce`; the line is kept on this phone only |
 | Swipe right to reply, long-press action sheet | Open (long-press menu with Copy, Reply, Share exists) |
 | Vault chips inside headings, tables, code blocks and Live captions | **Built in round 2** (code blocks and Live captions new; headings and tables already went through the chip line) |
 | Running server helpers in the strip when the phone is connected to the PC | **Built in round 2**: a short second connection to impetix every 12 s merges its helpers and projects; Stop goes to the right node |

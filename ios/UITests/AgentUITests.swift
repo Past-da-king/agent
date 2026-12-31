@@ -420,6 +420,51 @@ final class AgentUITests: XCTestCase {
     }
 
     @MainActor
+    func testSendToAnotherChat() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-fixture", "--build6", "--preview-chat-b6", "--preview-send-chat"]
+        app.launch()
+        let chip = app.buttons["send-to-chip"]
+        XCTAssertTrue(chip.waitToExist(timeout: 12))
+        XCTAssertEqual(chip.label, "Send to RANDOM")
+        screenshot("40-send-chip")
+        // Two quick taps send once: the line replaces the chip.
+        chip.doubleTap()
+        let line = app.buttons.matching(identifier: "sent-to-line")
+        XCTAssertTrue(line.matching(NSPredicate(format: "label == %@", "Sent to RANDOM")).firstMatch.waitToExist(timeout: 6))
+        XCTAssertEqual(line.count, 1)
+        XCTAssertFalse(chip.exists)
+        // Any earlier message of his, from its long-press menu: the last chat first, then the whole list.
+        let quote = app.staticTexts["Check the totals in this quote."]
+        XCTAssertTrue(quote.waitToExist(timeout: 5))
+        quote.press(forDuration: 1.1)
+        XCTAssertTrue(app.buttons["Send to RANDOM"].waitToExist(timeout: 6))
+        screenshot("41-send-menu")
+        app.buttons["Send to another chat"].tap()
+        let studio = app.buttons["send-to-Studio launch"]
+        XCTAssertTrue(studio.waitToExist(timeout: 6))
+        XCTAssertTrue(app.buttons["send-to-RANDOM"].label.contains("DeepSeek V4.1 Flash"))
+        XCTAssertLessThan(app.buttons["send-to-RANDOM"].frame.minY, studio.frame.minY)
+        screenshot("42-send-sheet")
+        studio.tap()
+        let sent = line.matching(NSPredicate(format: "label == %@", "Sent to Studio launch")).firstMatch
+        XCTAssertTrue(sent.waitToExist(timeout: 6))
+        screenshot("43-send-result")
+        sent.tap()
+        XCTAssertTrue(app.navigationBars["Studio launch"].waitToExist(timeout: 6))
+        app.terminate()
+
+        // Offline it waits, at the largest ordinary reading size.
+        app.launchArguments += ["--send-offline", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        app.launch()
+        XCTAssertTrue(chip.waitToExist(timeout: 12))
+        screenshot("44-send-large-text")
+        chip.tap()
+        XCTAssertTrue(line.matching(NSPredicate(format: "label == %@", "Waiting to send to RANDOM")).firstMatch.waitToExist(timeout: 6))
+        screenshot("45-send-offline")
+    }
+
+    @MainActor
     func testRound2ParityRows() {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-fixture", "--build6", "--preview-chat-b6", "--preview-parity-r2"]

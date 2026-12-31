@@ -66,6 +66,9 @@ public struct OutgoingMessage: Identifiable {
     public let createdAt: Int64
     public var state: OutgoingState
     public var confirmed: Bool
+    /// Set when he sent one of his messages on to another chat: the original, and the project of the chat it goes to.
+    public let copyOf: String?
+    public let copyProject: String
 
     public init(
         id: String = UUID().uuidString.lowercased(),
@@ -79,7 +82,9 @@ public struct OutgoingMessage: Identifiable {
         voiceUploaded: Bool = false,
         createdAt: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
         state: OutgoingState = .sending(progress: 0.08),
-        confirmed: Bool = false
+        confirmed: Bool = false,
+        copyOf: String? = nil,
+        copyProject: String = ""
     ) {
         self.id = id
         self.chat = chat
@@ -93,6 +98,8 @@ public struct OutgoingMessage: Identifiable {
         self.createdAt = createdAt
         self.state = state
         self.confirmed = confirmed
+        self.copyOf = copyOf
+        self.copyProject = copyProject
     }
 
     public var isVoiceNote: Bool { voiceClipURL != nil }

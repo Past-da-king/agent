@@ -35,6 +35,8 @@ final class ChatModel: ObservableObject {
         guard !fixture, let saved = UserDefaults.standard.array(forKey: Self.queueKey) as? [[String: Any]] else { return }
         outbox = OutgoingQueue.decode(saved, clipDirectory: AudioLibrary.directory, attachmentDirectory: AttachmentStore.outboxRoot)
         AttachmentStore.pruneOutbox(keeping: Set(outbox.map(\.id)))
+        let held = Set(outbox.map(\.id))
+        for copy in copies where copy.state == .waiting && !held.contains(copy.id) { settleCopy(copy.id, .failed, why: "Not sent.") }
     }
 
     /// Reconnect the moment the network returns (Wi-Fi to cellular, a dead spot ending) instead of waiting out the retry timer.
@@ -127,6 +129,203 @@ final class ChatModel: ObservableObject {
 
     func updateProjects(_ projects: [Fields]) {
         primaryProjects = projects
+        keepProjects(projects)
+    }
+
+    // MARK: Send to another chat (his tap only; the send is the ordinary one)
+
+    @Published private(set) var copies: [SentCopy] = SendToChat.load(UserDefaults.standard.data(forKey: "sendTo.copies")) {
+        didSet { if !fixture { UserDefaults.standard.set(SendToChat.save(copies), forKey: "sendTo.copies") } }
+    }
+    @Published private(set) var recentChats = UserDefaults.standard.stringArray(forKey: "sendTo.recent") ?? [] {
+        didSet { if !fixture { UserDefaults.standard.set(recentChats, forKey: "sendTo.recent") } }
+    }
+    /// What each chat runs on, as last heard, so the list still says it offline.
+    @Published private(set) var chatModels = UserDefaults.standard.dictionary(forKey: "sendTo.models") as? [String: String] ?? [:]
+    private var askedModels: Set<String> = []
+
+    /// His projects as last seen: he can queue a message for one before the link is back.
+    var sendProjects: [Fields] {
+        if !primaryProjects.isEmpty { return primaryProjects }
+        guard let data = UserDefaults.standard.data(forKey: "sendTo.projects") else { return [] }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [Fields] ?? []
+    }
+
+    private func keepProjects(_ projects: [Fields]) {
+        guard !fixture, !projects.isEmpty else { return }
+        let small = projects.map { $0.filter { ["id", "name", "chats", "railAt", "hidden", "icon"].contains($0.key) && !($0.value is NSNull) } }
+        if JSONSerialization.isValidJSONObject(small), let data = try? JSONSerialization.data(withJSONObject: small) {
+            UserDefaults.standard.set(data, forKey: "sendTo.projects")
+        }
+    }
+
+    private func projectList(_ node: NodeClient) async throws -> [Fields] {
+        let value = try await node.call("data.list", ["project"])
+        guard let list = value as? [Fields] ?? (value as? Fields)?["project"] as? [Fields] else { throw WireError.invalidResponse }
+        return list
+    }
+
+    func refreshSendProjects() async {
+        guard !fixture, online, let client, let list = try? await projectList(client), self.client === client else { return }
+        updateProjects(list.filter { $0["hidden"] as? Bool != true })
+    }
+
+    func loadModel(of chat: String) async {
+        guard !fixture, online, let client, askedModels.insert(chat).inserted else { return }
+        guard let brain = try? await client.call("settings.accounts.chatBrain", [chat]) as? Fields,
+              let model = ((brain["main"] as? Fields)?["using"] as? Fields)?["model"] as? String, !model.isEmpty else {
+            askedModels.remove(chat)
+            return
+        }
+        chatModels[chat] = model
+        UserDefaults.standard.set(chatModels, forKey: "sendTo.models")
+    }
+
+    /// A chat's name: his first message in it.
+    func chatTitle(_ chat: String) async -> String? {
+        let ask: Fields = ["chat": chat, "kinds": ["user"], "limit": 1]
+        guard !fixture, online, let first = (try? await request("data.where", ["chat_item", ask]) as? [Fields])?.first,
+              let text = first["text"] as? String else { return nil }
+        let line = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        return line.isEmpty ? nil : String(line.prefix(80))
+    }
+
+    func sendTargets(from chat: String) -> [SendTarget] {
+        SendToChat.targets(sendProjects, main: agentName, source: chat, recent: recentChats)
+    }
+
+    func directTarget(from chat: String) -> SendTarget? {
+        SendToChat.direct(sendProjects, main: agentName, source: chat, recent: recentChats,
+                          pick: UserDefaults.standard.string(forKey: "sendChipPick") ?? "")
+    }
+
+    /// His message, word for word with its files, into another chat. A second tap does nothing.
+    func sendCopy(of row: ChatRow, to target: SendTarget) {
+        guard let words = SendToChat.payload(row), let pin = link?.fingerprint else { return }
+        queueCopy(source: SendToChat.key(row.id), to: target) { id in
+            var used: Set<String> = []
+            let files = words.files.map { file -> OutgoingAttachment in
+                let path = file["path"] as? String ?? ""
+                let name = Self.freeName(file["name"] as? String ?? (path as NSString).lastPathComponent, &used)
+                let cached = try? AttachmentStore.cache(pin: pin, path: path, name: file["name"] as? String ?? name)
+                let local = cached.flatMap { try? AttachmentStore.keep($0, for: id, as: name) }
+                return OutgoingAttachment(localURL: local ?? AttachmentStore.outboxRoot.appending(path: id).appending(path: name),
+                                          name: name, mime: file["mime"] as? String ?? "application/octet-stream",
+                                          size: (file["size"] as? NSNumber)?.intValue ?? 0, uploadedDescriptor: file)
+            }
+            return OutgoingMessage(id: id, chat: target.chat, text: words.text, attachments: files,
+                                   copyOf: SendToChat.key(row.id), copyProject: target.project)
+        }
+    }
+
+    /// The same for a message still waiting on this phone: its files and its recording are copied, so either can go first.
+    func sendCopy(of item: OutgoingMessage, to target: SendTarget) {
+        queueCopy(source: item.id, to: target) { id in
+            var clip: URL?
+            if let recording = item.voiceClipURL {
+                let copy = try AudioLibrary.newClip()
+                try FileManager.default.copyItem(at: recording, to: copy)
+                clip = copy
+            }
+            var used: Set<String> = []
+            let files = try item.attachments.map { file -> OutgoingAttachment in
+                let name = Self.freeName(file.name, &used)
+                let local = try AttachmentStore.keep(file.localURL, for: id, as: name)
+                return OutgoingAttachment(localURL: local, name: name, mime: file.mime, size: file.size, uploadedDescriptor: file.uploadedDescriptor)
+            }
+            return OutgoingMessage(id: id, chat: target.chat, text: item.text, vaultRef: item.vaultRef, attachments: files,
+                                   voiceClipURL: clip, voiceDurationSeconds: item.voiceDurationSeconds,
+                                   voiceTakeID: clip?.deletingPathExtension().lastPathComponent,
+                                   copyOf: item.id, copyProject: target.project)
+        }
+    }
+
+    private static func freeName(_ raw: String, _ used: inout Set<String>) -> String {
+        let leaf = (raw as NSString).lastPathComponent
+        let base = ["", ".", "..", "/"].contains(leaf) ? "Attachment" : leaf
+        var name = base, n = 2
+        while !used.insert(name.lowercased()).inserted { name = "\(n) \(base)"; n += 1 }
+        return name
+    }
+
+    private func queueCopy(source: String, to target: SendTarget, _ make: (String) throws -> OutgoingMessage) {
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        guard SendToChat.maySend(copies, source: source, chat: target.chat, now: now) else { return }
+        let id = UUID().uuidString.lowercased()
+        do {
+            let item = try make(id)
+            copies.removeAll { $0.source == source && $0.chat == target.chat }
+            copies.append(SentCopy(id: id, source: source, chat: target.chat, project: target.project, name: target.name, at: now, state: .waiting))
+            recentChats = SendToChat.remember(target, in: recentChats)
+            outbox.append(item)
+            if fixture { Task { await deliverFixtureCopy(id) } } else { startDelivery(for: id) }
+        } catch {
+            AttachmentStore.forgetOutbox(id)
+            self.error = "Could not copy that message. " + error.localizedDescription
+        }
+    }
+
+    private func settleCopy(_ id: String, _ state: SentCopy.State, why: String = "") {
+        guard let index = copies.firstIndex(where: { $0.id == id }) else { return }
+        copies[index].state = state
+        copies[index].why = why
+    }
+
+    private func deliverFixtureCopy(_ id: String) async {
+        try? await Task.sleep(for: .milliseconds(250))
+        guard online else {
+            if let index = outbox.firstIndex(where: { $0.id == id }) { outbox[index].state = .failed("Offline") }
+            return
+        }
+        settleCopy(id, .sent)
+        outbox.removeAll { $0.id == id }
+        AttachmentStore.forgetOutbox(id)
+    }
+
+    #if DEBUG
+    /// A chat with one message of each kind, for the screens and the UI test.
+    func previewSendChat(_ args: [String]) {
+        updateProjects([
+            ["id": "p", "name": "Studio launch", "icon": ["glyph": "palette", "color": "violet"], "chats": ["pc123", "pc124"]],
+            ["id": "s", "name": "Summer trip", "icon": ["glyph": "globe", "color": "ocean"], "chats": ["pc456"]],
+            ["id": "r", "name": "RANDOM", "icon": ["glyph": "bolt", "color": "ember"], "chats": ["pcrandom1"]]
+        ])
+        chatModels = ["main": "claude-opus-5-6", "pc124": "gpt-6.1-terra", "pc123": "gpt-6.1-terra", "pc456": "gemini-3-neon", "pcrandom1": "deepseek-v4.1-flash"]
+        copies = []
+        recentChats = args.contains("--send-first") ? [] : ["r:pcrandom1"]
+        let when = Int64(Date().timeIntervalSince1970 * 1000)
+        rows = [
+            ChatRow(id: "send-voice-1", kind: "user", text: "Book the hall for the fourteenth.", createdAt: when - 9000,
+                    meta: #"{"voice":{"file":"take-example.wav"},"dictation":{"id":"example","pending":false}}"#),
+            ChatRow(id: "a1", kind: "agent", text: "The hall is free on the 14th.", createdAt: when - 8000),
+            ChatRow(id: "send-file-1", kind: "user", text: "Check the totals in this quote.", createdAt: when - 7000,
+                    meta: #"{"attachments":[{"path":"/files/Venue quote.pdf","name":"Venue quote.pdf","mime":"application/pdf","size":48200}]}"#),
+            ChatRow(id: "a2", kind: "agent", text: "The totals add up.", createdAt: when - 6000),
+            ChatRow(id: "send-text-1", kind: "user", text: "Compare three phone plans under R400 and put them in a table.", createdAt: when - 5000),
+            ChatRow(id: "a3", kind: "agent", text: "Here are three plans that fit.", createdAt: when - 4000)
+        ]
+    }
+    #endif
+
+    /// The copies of one message, the newest for each chat.
+    func sentCopies(of rowID: String) -> [SentCopy] {
+        let source = SendToChat.key(rowID)
+        return copies.filter { $0.source == source }
+    }
+
+    func outgoing(_ id: String) -> OutgoingMessage? { outbox.first { $0.id == id } }
+    func waiting(in chat: String) -> [OutgoingMessage] { outbox.filter { $0.chat == chat } }
+
+    /// The chat is looked up again on the computer: it may have been deleted since he tapped. True when it is there.
+    private func readyChat(for item: OutgoingMessage, on node: NodeClient) async throws -> Bool {
+        guard item.chat != "main" else { return true }
+        switch SendToChat.place(item.chat, project: item.copyProject, in: try await projectList(node)) {
+        case .ready: return true
+        case .gone: return false
+        case .create:
+            _ = try await node.call("data.upsert", ["project", ["id": item.copyProject, "chats": [item.chat]] as Fields])
+            return true
+        }
     }
 
     @Published var threadRevision = 0
@@ -724,6 +923,11 @@ final class ChatModel: ObservableObject {
                     """, createdAt: when - 3000)
                 ]
             }
+            if args.contains("--preview-send-chat") {
+                previewSendChat(args)
+                if args.contains("--send-offline") { connection = .offline }
+                return
+            }
             if args.contains("--preview-markdown-b9") {
                 rows = [
                     ChatRow(id: "md-1", kind: "agent", text: """
@@ -948,7 +1152,8 @@ final class ChatModel: ObservableObject {
             backgroundRows = []
             for task in uploadTasks.values { task.cancel() }
             uploadTasks.removeAll()
-            outbox = []
+            // A message for one of his projects goes to that project whichever computer answers.
+            outbox = outbox.filter { $0.copyOf != nil }
             wakes = []
             primaryHelpers = []
             primaryProjects = []
@@ -1602,6 +1807,7 @@ final class ChatModel: ObservableObject {
         uploadTasks.removeValue(forKey: id)?.cancel()
         outbox.removeAll { $0.id == id }
         AttachmentStore.forgetOutbox(id)
+        copies.removeAll { $0.id == id && $0.state != .sent }
     }
 
     private func resumeFailedOutgoing() {
@@ -1688,8 +1894,29 @@ final class ChatModel: ObservableObject {
         }
 
         do {
+            let copying = outbox[startIdx].copyOf != nil
+            if copying {
+                guard try await readyChat(for: outbox[startIdx], on: node) else {
+                    settleCopy(id, .failed, why: "That chat was deleted.")
+                    outbox.removeAll { $0.id == id }
+                    AttachmentStore.forgetOutbox(id)
+                    return
+                }
+                // The computer may have cleared a file, or be another computer: then this phone's own copy goes up again.
+                for file in outbox.first(where: { $0.id == id })?.attachments ?? [] {
+                    guard let path = file.uploadedDescriptor?["path"] as? String else { continue }
+                    if try await node.hasFile(path, on: activeLink) { continue }
+                    guard FileManager.default.fileExists(atPath: file.localURL.path) else {
+                        throw WireError.rejected("\(file.name) is no longer on the computer.")
+                    }
+                    if let at = outbox.firstIndex(where: { $0.id == id }), let n = outbox[at].attachments.firstIndex(where: { $0.id == file.id }) {
+                        outbox[at].attachments[n].uploadedDescriptor = nil
+                    }
+                }
+            }
+
             // 1. Upload any remaining attachments (resuming from already-uploaded descriptors on retry).
-            let totalFiles = outbox[startIdx].attachments.count
+            let totalFiles = outbox.first { $0.id == id }?.attachments.count ?? 0
             if totalFiles > 0 {
                 for fileIdx in 0..<totalFiles {
                     guard let currentIdx = outbox.firstIndex(where: { $0.id == id }) else { return }
@@ -1733,7 +1960,7 @@ final class ChatModel: ObservableObject {
                 if !item.voiceUploaded {
                     updateProgress(id: id, value: 0.2)
                     let samples = try await Task.detached { try VoiceRecording.pcm(clip) }.value
-                    let fallbackCaption = await caption.fallback()
+                    let fallbackCaption = copying ? item.text : await caption.fallback()
                     let take = try VoiceTake(id: takeID, caption: fallbackCaption, pcm: samples)
                     guard self.client === node, online else { throw WireError.disconnected }
                     try await node.upload(take) { [weak self] pct in
@@ -1759,7 +1986,13 @@ final class ChatModel: ObservableObject {
             // 3. Deliver idempotent chat.sendOnce.
             updateProgress(id: id, value: 0.90)
             guard self.client === node, online else { throw WireError.disconnected }
-            let result = try await node.call("chat.sendOnce", [body]) as? [String: Any]
+            var result = try await node.call("chat.sendOnce", [body]) as? [String: Any]
+            if result?["stale"] as? Bool == true {
+                // A long upload aged it. The node asks for it again, marked as still wanted; the same id keeps it single.
+                guard self.client === node, online else { throw WireError.disconnected }
+                body["fresh"] = true
+                result = try await node.call("chat.sendOnce", [body]) as? [String: Any]
+            }
             guard result?["accepted"] as? Bool == true else {
                 throw WireError.rejected(result?["why"] as? String ?? "The node did not accept the message.")
             }
@@ -1767,6 +2000,15 @@ final class ChatModel: ObservableObject {
             if let idx = outbox.firstIndex(where: { $0.id == id }) {
                 outbox[idx].confirmed = true
                 outbox[idx].state = .sending(progress: 1.0)
+            }
+            if copying {
+                settleCopy(id, .sent)
+                if item.chat != "main" {
+                    outbox.removeAll { $0.id == id }
+                    AttachmentStore.forgetOutbox(id)
+                    threadRevision += 1
+                    return
+                }
             }
             reconcileOutbox()
 

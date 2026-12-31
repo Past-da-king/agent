@@ -250,6 +250,23 @@ final class NodeClient {
         return bytes
     }
 
+    /// Whether the computer still has a file, without downloading it.
+    func hasFile(_ path: String, on link: Link) async throws -> Bool {
+        guard var parts = URLComponents(url: link.address.appendingPathComponent("v1/file"), resolvingAgainstBaseURL: false) else { throw WireError.invalidOffer }
+        parts.queryItems = [URLQueryItem(name: "path", value: path)]
+        parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        guard let url = parts.url else { throw WireError.invalidOffer }
+        var request = URLRequest(url: url)
+        request.setValue("Bearer " + link.pass, forHTTPHeaderField: "Authorization")
+        let (stream, response) = try await session.bytes(for: request)
+        stream.task.cancel()
+        switch (response as? HTTPURLResponse)?.statusCode {
+        case 200: return true
+        case 404: return false
+        default: throw WireError.invalidResponse
+        }
+    }
+
     func connect(_ link: Link) async throws {
         guard !link.fingerprint.isEmpty else { throw WireError.invalidOffer }
         guard var url = URLComponents(url: link.address, resolvingAgainstBaseURL: false) else { throw WireError.invalidOffer }

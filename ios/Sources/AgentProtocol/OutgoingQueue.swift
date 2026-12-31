@@ -8,10 +8,13 @@ public enum OutgoingQueue {
     public static func encode(_ items: [OutgoingMessage]) -> [[String: Any]] {
         items.compactMap { item in
             guard !item.confirmed else { return nil }
+            var place: [String: Any] = item.chat == "main" ? [:] : ["chat": item.chat]
+            if let source = item.copyOf { place["copyOf"] = source; place["project"] = item.copyProject }
             if let clip = item.voiceClipURL {
-                return ["id": item.id, "text": item.text, "vault": "", "at": item.createdAt,
-                        "clip": clip.lastPathComponent, "take": item.voiceTakeID ?? "",
-                        "dur": item.voiceDurationSeconds ?? 0, "up": item.voiceUploaded]
+                let voice: [String: Any] = ["id": item.id, "text": item.text, "vault": "", "at": item.createdAt,
+                                            "clip": clip.lastPathComponent, "take": item.voiceTakeID ?? "",
+                                            "dur": item.voiceDurationSeconds ?? 0, "up": item.voiceUploaded]
+                return voice.merging(place) { own, _ in own }
             }
             guard !item.text.isEmpty || !item.attachments.isEmpty else { return nil }
             var entry: [String: Any] = ["id": item.id, "text": item.text, "vault": item.vaultRef ?? "", "at": item.createdAt]
@@ -22,7 +25,7 @@ public enum OutgoingQueue {
                     return file
                 }
             }
-            return entry
+            return entry.merging(place) { own, _ in own }
         }
     }
 
@@ -34,16 +37,19 @@ public enum OutgoingQueue {
                               fileExists: (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.path) }) -> [OutgoingMessage] {
         saved.compactMap { item in
             guard let id = item["id"] as? String, let text = item["text"] as? String else { return nil }
+            let chat = (item["chat"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "main"
+            let copyOf = item["copyOf"] as? String
+            let project = item["project"] as? String ?? ""
             let at = (item["at"] as? NSNumber)?.int64Value ?? Int64(Date().timeIntervalSince1970 * 1000)
             if let name = item["clip"] as? String, !name.isEmpty, !name.contains("/") {
                 let url = clipDirectory.appending(path: name)
                 guard fileExists(url) else { return nil }
                 let take = item["take"] as? String ?? ""
-                return OutgoingMessage(id: id, chat: "main", text: text, voiceClipURL: url,
+                return OutgoingMessage(id: id, chat: chat, text: text, voiceClipURL: url,
                                        voiceDurationSeconds: (item["dur"] as? NSNumber)?.doubleValue,
                                        voiceTakeID: take.isEmpty ? nil : take,
                                        voiceUploaded: item["up"] as? Bool ?? false,
-                                       createdAt: at, state: .failed("Offline"))
+                                       createdAt: at, state: .failed("Offline"), copyOf: copyOf, copyProject: project)
             }
             var attachments: [OutgoingAttachment] = []
             if let root = attachmentDirectory, let files = item["files"] as? [[String: Any]],
@@ -53,7 +59,8 @@ public enum OutgoingQueue {
                     guard let name = file["name"] as? String, !name.isEmpty,
                           name == (name as NSString).lastPathComponent, name != ".", name != ".." else { continue }
                     let url = folder.appending(path: name)
-                    guard fileExists(url) else { continue }
+                    // A file already on the computer needs no copy here: a message sent on may know it only by its path.
+                    guard fileExists(url) || (copyOf != nil && file["up"] != nil) else { continue }
                     attachments.append(OutgoingAttachment(
                         localURL: url, name: name,
                         mime: file["mime"] as? String ?? "application/octet-stream",
@@ -63,8 +70,8 @@ public enum OutgoingQueue {
             }
             guard !text.isEmpty || !attachments.isEmpty else { return nil }
             let vault = item["vault"] as? String ?? ""
-            return OutgoingMessage(id: id, chat: "main", text: text, vaultRef: vault.isEmpty ? nil : vault,
-                                   attachments: attachments, createdAt: at, state: .failed("Offline"))
+            return OutgoingMessage(id: id, chat: chat, text: text, vaultRef: vault.isEmpty ? nil : vault,
+                                   attachments: attachments, createdAt: at, state: .failed("Offline"), copyOf: copyOf, copyProject: project)
         }
     }
 }

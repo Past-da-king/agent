@@ -233,7 +233,10 @@ struct ProjectThread:View {
     private var palette: Palette { Palette(dark: scheme == .dark, colors: Accent.named(accent)) }
     @State var draft=""
     @State var errorText:String?
+    @State private var sending: SendSource?
+    private var working: Bool { model.liveHelpers.contains { $0["projectChat"] as? String == id && HelperInfo($0, projects: model.liveProjects).running } }
     var body:some View {
+        let chipRow = SendToChat.chipRow(rows, working: working)
         ScrollViewReader { reader in
             List {
                 if let errorText {Text(errorText).foregroundStyle(.red)}
@@ -249,14 +252,31 @@ struct ProjectThread:View {
                         } else {
                             MessageContent(message:row.text,palette:palette){draft=$0}
                         }
+                        if row.kind == "user" {
+                            SendToFooter(model: model, source: SendSource(kind: .row(row), chat: id), palette: palette, newest: row.id == chipRow) { sending = $0 }
+                        }
                     }
                     .contextMenu {
                         if !row.text.isEmpty {
                             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = row.text }
                             ShareLink(item: row.text)
                         }
+                        if row.kind == "user" {
+                            SendToMenuItems(model: model, source: SendSource(kind: .row(row), chat: id)) { sending = $0 }
+                        }
                     }
                     .id(row.id)
+                }
+                // Sent here from another chat and still on this phone.
+                ForEach(model.waiting(in: id)) { item in
+                    OutgoingBubbleView(
+                        item: item,
+                        palette: palette,
+                        onRetry: { model.retryOutgoing(item.id) },
+                        onDelete: { model.dismissOutgoing(item.id) }
+                    )
+                    .listRowSeparator(.hidden)
+                    .id(item.id)
                 }
                 ForEach(pending) { item in
                     OutgoingBubbleView(
@@ -272,6 +292,7 @@ struct ProjectThread:View {
             .onChange(of:rows.last?.id){_,id in if let id {reader.scrollTo(id,anchor:.bottom)}}
             .onChange(of:pending.count){_,_ in if let last = pending.last {reader.scrollTo(last.id,anchor:.bottom)}}
         }.navigationTitle(name).navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $sending) { SendToChatSheet(model: model, source: $0, palette: palette) }
         .safeAreaInset(edge:.bottom){
             HStack {
                 TextField("Message project",text:$draft,axis:.vertical).lineLimit(1...5)

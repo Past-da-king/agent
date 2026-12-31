@@ -224,7 +224,7 @@ enum ProjectChat {
             guard let data = try? JSONSerialization.data(withJSONObject: $0) else { return nil }
             return try? JSONDecoder().decode(ChatRow.self, from: data)
         }
-        return rows.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
+        return rows.filter { chat != "main" || !$0.isBackground }.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
     }
 
     /// A reply that goes to that project chat; its answer comes back to the main chat as another card.
