@@ -298,25 +298,38 @@ final class ChatModel: ObservableObject {
 
     var giveList: GiveChoices? { giveChoices?.models.isEmpty == false ? giveChoices : nil }
 
-    func refreshGive(chat: String = "main") async {
+    /// The chat whose list is kept: a project's own models are in it too.
+    private var giveChat = "main"
+
+    func refreshGive(chat: String? = nil) async {
+        if let chat { giveChat = chat }
         guard !fixture, online, let node = client else { return }
+        let asked = giveChat
         do {
-            let value = try await node.call("helpers.choices", [chat], timeoutSeconds: 15)
-            if client === node, let choices = GiveChoices(wire: value) { giveChoices = choices }
+            guard var choices = GiveChoices(wire: try await node.call("helpers.choices", [asked], timeoutSeconds: 15)) else { return }
+            // The computer takes a default only from the general list.
+            if asked != "main", let main = GiveChoices(wire: try? await node.call("helpers.choices", ["main"], timeoutSeconds: 15)) {
+                choices = choices.beside(main)
+            }
+            if client === node, asked == giveChat { giveChoices = choices }
         } catch { if client === node, Give.tooOld(error) { giveChoices = nil } }
     }
 
-    /// The model a tap uses straight away, on every device of his; nil asks each time. False when no computer took it.
-    func setGiveDefault(_ picked: GiveModel?) async -> Bool {
+    /// The model a tap uses straight away, on every device of his; nil asks each time. Answers why it was not kept, or nil.
+    func setGiveDefault(_ picked: GiveModel?) async -> String? {
         if fixture {
             giveChoices = giveChoices.map { GiveChoices(models: $0.models, standard: picked) }
-            return true
+            return nil
         }
         var ask: Any = NSNull()
         if let picked { ask = ["account": picked.account, "model": picked.model] as Fields }
-        guard let value = try? await request("helpers.setDefault", [ask]), let choices = GiveChoices(wire: value) else { return false }
-        giveChoices = choices
-        return true
+        do {
+            let value = try await request("helpers.setDefault", [ask])
+            // It answers with the general list: the rows of a project's list he has open stay.
+            if giveChat != "main" { await refreshGive() }
+            else if let choices = GiveChoices(wire: value) { giveChoices = choices }
+            return nil
+        } catch { return Give.notKept(error) }
     }
 
     /// His message to a helper on the model he picked. How it ended; nil for a double tap.

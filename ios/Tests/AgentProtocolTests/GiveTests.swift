@@ -37,6 +37,18 @@ final class GiveTests: XCTestCase {
         XCTAssertEqual(out.lost, "Work account · Alpha 2")
     }
 
+    func testAProjectsOwnModelIsListedButCannotBeTheDefault() throws {
+        let main = try XCTUnwrap(GiveChoices(wire: wire(["default": ["account": "a1", "model": "alpha-2"]])))
+        let own = GiveModel(account: "p", model: "omega", name: "Project account · Omega")
+        let project = GiveChoices(models: [own] + main.models, standard: alpha).beside(main)
+        XCTAssertEqual(project.models.map(\.general), [false, true, true])
+        XCTAssertEqual(project.models.map(\.title), ["Omega", "Beta mini", "Alpha 2"])
+        XCTAssertEqual(Give.direct(project), alpha)
+        XCTAssertEqual(Give.notKept(WireError.rejected("That is not one of your helper models.")), "That is not one of your helper models.")
+        XCTAssertTrue(Give.notKept(WireError.disconnected).contains("online"))
+        XCTAssertTrue(Give.notKept(WireError.rejected("helpers.setDefault is not available on this device")).contains("online"))
+    }
+
     func testADoubleTapStartsOneHelper() {
         var one = Giving(id: "give-1", source: "send-a", name: "Alpha 2", at: 1_000, account: "a1", model: "alpha-2")
         XCTAssertFalse(Give.mayStart([one], source: "send-a", model: beta, now: 900_000))

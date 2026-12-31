@@ -10,6 +10,8 @@ public struct GiveModel: Codable, Equatable, Identifiable, Sendable {
     public let account, model, name: String
     public let ready: Bool
     public let why: String
+    /// One of his general helper models, so it can be the default; a project's own model cannot.
+    public var general = true
     public var id: String { account + " " + model }
     /// "Account · model": the model is what he picks by, the account goes under it.
     public var title: String { name.components(separatedBy: " · ").last ?? name }
@@ -36,6 +38,16 @@ public struct GiveChoices: Codable, Equatable, Sendable {
 
     public init(models: [GiveModel], standard: GiveModel? = nil, lost: String = "") {
         self.models = models; self.standard = standard; self.lost = lost
+    }
+
+    /// A project's list beside the general one: only what is in both can be the default.
+    public func beside(_ main: GiveChoices) -> GiveChoices {
+        let marked = models.map { one in
+            var one = one
+            one.general = main.models.contains { $0.id == one.id }
+            return one
+        }
+        return GiveChoices(models: marked, standard: marked.first { $0.id == standard?.id }, lost: lost)
     }
 
     public init?(wire: Any?) {
@@ -169,6 +181,12 @@ public enum Give {
 
     public static func save(_ all: [Giving]) -> Data? { try? JSONEncoder().encode(trim(all)) }
     public static func load(_ data: Data?) -> [Giving] { data.flatMap { try? JSONDecoder().decode([Giving].self, from: $0) } ?? [] }
+
+    /// Why a default was not kept: the computer's own words when it said no.
+    public static func notKept(_ error: Error) -> String {
+        if case WireError.rejected(let why) = error, !tooOld(error), !why.isEmpty { return why }
+        return "That did not save. Try again when your computer is online."
+    }
 
     public static func tooOld(_ error: Error) -> Bool {
         guard case WireError.rejected(let why) = error else { return false }

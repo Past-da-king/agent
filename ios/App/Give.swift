@@ -167,7 +167,7 @@ struct GiveSheet: View {
     let choose: (SendSource) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var order: [String] = []
-    @State private var problem = false
+    @State private var problem: String?
 
     /// The list keeps the order it opened with: a row must not move under his thumb.
     private var models: [GiveModel] {
@@ -176,7 +176,7 @@ struct GiveSheet: View {
         return kept + all.filter { !order.contains($0.id) }
     }
     private var note: String? {
-        if problem { return "That did not save. Try again when your computer is online." }
+        if let problem { return problem }
         if let lost = model.giveList?.lost, !lost.isEmpty { return "Your default, \(lost), cannot run now. Pick another." }
         return model.online ? nil : "You are offline. It goes out when you reconnect."
     }
@@ -192,7 +192,7 @@ struct GiveSheet: View {
                     .padding(.leading, 12)
                     .overlay(alignment: .leading) { Capsule().fill(palette.accent).frame(width: 3) }
                 if let note {
-                    Label(note, systemImage: problem || model.online ? "exclamationmark.circle" : "clock")
+                    Label(note, systemImage: problem != nil || model.online ? "exclamationmark.circle" : "clock")
                         .font(.footnote).foregroundStyle(palette.muted)
                 }
                 LazyVStack(spacing: 8) { ForEach(models) { row($0) } }
@@ -234,24 +234,27 @@ struct GiveSheet: View {
             .disabled(!one.ready)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("give-" + one.title)
-            Button {
-                Task { problem = await !model.setGiveDefault(chosen ? nil : one) }
-            } label: {
-                HStack(spacing: 5) {
-                    if chosen { Image(systemName: "checkmark") }
-                    Text(chosen ? "Default" : "Set default")
+            // A project's own model runs his message, but the computer keeps only a general one as the default.
+            if one.general || chosen {
+                Button {
+                    Task { problem = await model.setGiveDefault(chosen ? nil : one) }
+                } label: {
+                    HStack(spacing: 5) {
+                        if chosen { Image(systemName: "checkmark") }
+                        Text(chosen ? "Default" : "Set default")
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(palette.accent)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(chosen ? palette.accentSurface : .clear, in: Capsule())
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(palette.accent)
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .background(chosen ? palette.accentSurface : .clear, in: Capsule())
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .disabled(!model.online || (!one.ready && !chosen))
+                .accessibilityLabel(chosen ? "\(one.name) is the default. Clear it" : "Make \(one.name) the default")
+                .accessibilityIdentifier("default-" + one.title)
             }
-            .buttonStyle(.plain)
-            .disabled(!model.online || (!one.ready && !chosen))
-            .accessibilityLabel(chosen ? "\(one.name) is the default. Clear it" : "Make \(one.name) the default")
-            .accessibilityIdentifier("default-" + one.title)
         }
         .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 4)
         .background(palette.quiet, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -415,7 +418,7 @@ struct GiveSettings: View {
                 Text(choices.lost.isEmpty ? "Nothing goes until you tap. The default is the same on all your devices."
                      : "Your default, \(choices.lost), cannot run now. Pick another.")
             }
-            .task { await model.refreshGive() }
+            .task { await model.refreshGive(chat: "main") }
         }
     }
 }
@@ -425,11 +428,12 @@ private struct GiveDefaultSheet: View {
     @ObservedObject var model: ChatModel
     let palette: Palette
     @Environment(\.dismiss) private var dismiss
-    @State private var problem = false
+    @State private var problem: String?
     @State private var saving = false
 
     private var note: String? {
-        if problem || !model.online { return "That needs your computer online. Try again when it is." }
+        if let problem { return problem }
+        if !model.online { return "You are offline. Change it when your computer is back." }
         if let lost = model.giveList?.lost, !lost.isEmpty { return "Your default, \(lost), cannot run now. Pick another." }
         return nil
     }
@@ -444,7 +448,7 @@ private struct GiveDefaultSheet: View {
                 if let note { Label(note, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(palette.muted) }
                 LazyVStack(spacing: 8) {
                     row(nil)
-                    ForEach(model.giveList?.models ?? []) { row($0) }
+                    ForEach((model.giveList?.models ?? []).filter(\.general)) { row($0) }
                 }
             }
             .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 12)
@@ -464,9 +468,9 @@ private struct GiveDefaultSheet: View {
         return Button {
             saving = true
             Task {
-                problem = await !model.setGiveDefault(one)
+                problem = await model.setGiveDefault(one)
                 saving = false
-                if !problem { dismiss() }
+                if problem == nil { dismiss() }
             }
         } label: {
             HStack(spacing: 8) {
