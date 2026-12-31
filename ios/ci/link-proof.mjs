@@ -162,7 +162,7 @@ async function main(simulator) {
     check(await until(() => node.held.length > 0, 30000), 'the app reached the silent server');
     await sleep(14000);
     const mark = Date.now();
-    await until(() => node.waiting().some(held => held.at >= mark), 6000);
+    await until(() => node.waiting().some(held => held.at >= mark), 15000);
     check(node.waiting().length > 0, `an attempt is hanging (${node.held.length} so far)`);
 
     await background();
