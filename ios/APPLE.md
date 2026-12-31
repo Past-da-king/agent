@@ -67,3 +67,7 @@ Source commit `47d493164d72b7e71d285497a6af5e1975e6cb8a`. This documentation ent
 ## Internal TestFlight candidate (31 Dec 2026)
 
 Source commit `3d02085bc12a51993561b6d83c43cf24b9294307` (send one of his messages to another chat). Checks: run 52948795354. This documentation entry triggers the existing internal TestFlight workflow.
+
+## Internal TestFlight candidate (31 Dec 2026, second)
+
+Source commit `076a5683a79e9d1d776a0d3ef9a6d6e10f882edc` (give one of his messages to a helper). Checks: run 52974949996. This documentation entry triggers the existing internal TestFlight workflow.
