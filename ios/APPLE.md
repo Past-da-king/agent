@@ -71,3 +71,7 @@ Source commit `3d02085bc12a51993561b6d83c43cf24b9294307` (send one of his messag
 ## Internal TestFlight candidate (31 Dec 2026, second)
 
 Source commit `076a5683a79e9d1d776a0d3ef9a6d6e10f882edc` (give one of his messages to a helper). Checks: run 52974949996. This documentation entry triggers the existing internal TestFlight workflow.
+
+## Internal TestFlight candidate (31 Dec 2026, third)
+
+Source commit `7fe82a2bd105133b8562fc366d2bcad74830c8a5` (one connection attempt at a time, each with an end, and a fresh one on opening the app). Checks: run 53012030541 on `74056848b7ba99d759dffbff61325e9202b513b1`, the same app code; the source commit adds only checks. This documentation entry triggers the existing internal TestFlight workflow.
