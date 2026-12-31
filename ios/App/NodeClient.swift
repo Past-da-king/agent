@@ -14,6 +14,7 @@ enum LinkStore {
     ]
 
     static func load() -> [Link]? {
+        if let nodes = LinkProof.nodes { return nodes }
         var query = key
         query[kSecReturnData as String] = true
         var item: CFTypeRef?
@@ -23,6 +24,7 @@ enum LinkStore {
     }
 
     static func save(_ link: [Link]) throws {
+        if LinkProof.on { return }
         let data = try JSONEncoder().encode(link)
         let changes = [kSecValueData as String: data]
         let result = SecItemUpdate(key as CFDictionary, changes as CFDictionary)

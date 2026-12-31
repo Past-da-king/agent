@@ -1218,6 +1218,7 @@ final class ChatModel: ObservableObject {
         link = ordered.first
         consumeDraft()
         consumeShared()
+        if !LinkProof.text.isEmpty { await send(LinkProof.text) }
         await connect()
     }
 

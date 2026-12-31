@@ -93,6 +93,7 @@ final class Alerts: NSObject, UIApplicationDelegate, UNUserNotificationCenterDel
 
     /// Politely requests local notification permission once after pairing (never during UI fixtures).
     static func requestIfUndetermined() async {
+        if LinkProof.on { return }
         let center = UNUserNotificationCenter.current()
         let settings = await center.notificationSettings()
         guard settings.authorizationStatus == .notDetermined else {

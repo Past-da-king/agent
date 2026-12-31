@@ -42,6 +42,8 @@ if [[ "$stage" == build || "$stage" == all ]]; then
 fi
 if [[ "$stage" == boot || "$stage" == all ]]; then
   xcrun simctl bootstatus "$simulator" -b
+  # The real app against a server that accepts and then goes silent. One phone is enough: the other job is the slow one.
+  if [[ "${PHONE:-15}" == 17 ]]; then node ci/link-proof.mjs "$simulator"; fi
 fi
 if [[ "$stage" == screens ]]; then
 app=DerivedData/Build/Products/Debug-iphonesimulator/Agent.app
