@@ -22,6 +22,9 @@ final class ChatModel: ObservableObject {
     @Published private(set) var outbox: [OutgoingMessage] = [] { didSet { persistQueue() } }
     private let pathMonitor = NWPathMonitor()
     private var lastPathOK = true
+    /// The road in use now (Wi-Fi or mobile, and its gateway). Empty until iOS has said it once.
+    private var network = ""
+    private var networkChange: Task<Void, Never>?
     private var retryStep = 0
     private static let queueKey = "outbox.queued.v1"
 
@@ -44,14 +47,26 @@ final class ChatModel: ObservableObject {
         guard !fixture else { return }
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let ok = path.status == .satisfied
+            let road = path.availableInterfaces.first.map { "\($0.type) \($0.name) " } ?? ""
+            let network = road + path.gateways.map { "\($0)" }.joined(separator: " ")
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 let regained = ok && !self.lastPathOK
                 self.lastPathOK = ok
-                guard ok, self.link != nil else { return }
-                if regained || !self.online {
+                guard ok else { return }
+                let moved = !self.network.isEmpty && network != self.network
+                self.network = network
+                guard self.link != nil, regained || moved || !self.online else { return }
+                self.networkChange?.cancel()
+                self.networkChange = Task { @MainActor [weak self] in
+                    // One walk out of the house is several changes in a second: they make one new attempt.
+                    try? await Task.sleep(for: .milliseconds(moved ? 700 : 0))
+                    guard !Task.isCancelled, let self, self.mayLink else { return }
+                    if self.attempts.onOldNetwork(self.network, talking: self.client?.heardWithin(LinkAttempts.alive) == true) {
+                        self.giveUpAttempt("the network changed")
+                    }
                     self.retryStep = 0
-                    await self.resume(forceCatchUp: true)
+                    Task { await self.resume(forceCatchUp: true) } // the next change must not stop it half way
                 }
             }
         }
@@ -77,6 +92,9 @@ final class ChatModel: ObservableObject {
     /// ONE long-lived second link to the server while the phone's main link is elsewhere. It is reused for every
     /// poll and rebuilt only when it dies, with backoff. Opening and closing a socket every 12 s is what flapped.
     private var serverNode: NodeClient?
+    /// The spare link while it is still connecting, so leaving the screen can end it.
+    private var spareOpening: NodeClient?
+    private var failBackTry: Task<Void, Never>?
     private var serverNodeFingerprint = ""
     private var serverBackoff = 12.0
     private var failBackNotBefore = Date.distantPast
@@ -1220,6 +1238,8 @@ final class ChatModel: ObservableObject {
         consumeShared()
         LinkProof.mark()
         if !LinkProof.text.isEmpty { await send(LinkProof.text) }
+        // iOS can start the app without showing it. It connects when it comes on screen.
+        if UIApplication.shared.applicationState == .background { backgroundedAt = Date() }
         await connect()
     }
 
@@ -1251,8 +1271,8 @@ final class ChatModel: ObservableObject {
             client?.close()
             client = nil
             connection = .connecting
-            generation += 1
-            connecting = false
+            attempts.retire()
+            routeCheck?.cancel()
             snapshotInProgress = false
             activate(merged.first ?? primary)
             await connect()
@@ -1275,8 +1295,8 @@ final class ChatModel: ObservableObject {
         client?.close()
         client = nil
         connection = .connecting
-        generation += 1
-        connecting = false
+        attempts.retire()
+        routeCheck?.cancel()
         snapshotInProgress = false
         activate(paired)
         await connect()
@@ -1311,11 +1331,14 @@ final class ChatModel: ObservableObject {
         consumeDraft()
     }
 
-    private var generation = 0
+    private let attempts = LinkAttempts()
+    private var routeCheck: Task<NodeClient.ProbeResult, Never>?
+    private var quietCheck: Task<Void, Never>?
     private var hasDraft: Bool { !draft.isEmpty || audio != nil || !files.isEmpty || vaultRef != nil || uncertainSend || !outbox.isEmpty }
 
     private func retryLater() {
         reconnect?.cancel()
+        guard mayLink else { return } // opening the app connects at once
         reconnect = Task { [weak self] in
             // Quick at first for a dropped moment, backing off to 15 s on a long dead spot.
             let delays: [Double] = [1, 2, 3, 5, 8, 12, 15]
@@ -1329,27 +1352,88 @@ final class ChatModel: ObservableObject {
         }
     }
 
-    private var connecting = false
+    /// Off screen iOS freezes the app within seconds, in the middle of whatever it is doing. A connection begun there
+    /// stays half open on the network, so none is, unless something really keeps the app running.
+    private var mayLink: Bool {
+        guard backgroundedAt != nil else { return true }
+        let stay = StayConnected.shared
+        return (stay.on && !stay.needsAlways) || LiveCall.running || PhoneLocationService.shared.live
+    }
 
     func enteredBackground() {
         guard !fixture else { return }
         backgroundedAt = Date()
         BackgroundCursor.markSeen(rows)
         BackgroundRefresh.shared.scheduleNext()
+        guard !mayLink else { return }
+        // Nothing half open may stay behind: the app is about to be frozen with it.
+        if attempts.running, client?.heardWithin(LinkAttempts.alive) != true { giveUpAttempt("the app left the screen") }
+        reconnect?.cancel()
+        reconnect = nil
+        networkChange?.cancel()
+        quietCheck?.cancel()
+        failBackTry?.cancel()
+        serverPoll?.cancel()
+        serverPoll = nil
+        spareOpening?.abort()
+        spareOpening = nil
+    }
+
+    /// The app is on screen. Whatever was still trying to connect from before is dead or on a road that is gone, and
+    /// waiting for it is what kept the phone offline: it goes, and one new attempt starts now.
+    func becameActive() async {
+        guard !fixture else { return }
+        let wasAway = backgroundedAt != nil
+        backgroundedAt = nil
+        BackgroundRefresh.shared.cancelUnfinished()
+        if attempts.leftOver(wasAway: wasAway, talking: client?.heardWithin(LinkAttempts.alive) == true) {
+            giveUpAttempt("the app was opened")
+        }
+        if wasAway || !online { retryStep = 0 }
+        await resume(forceCatchUp: true)
+        if online, serverPoll == nil { startServerPoll() }
+    }
+
+    /// The attempt under way ends here: its sockets close now, and nothing it still answers counts.
+    private func giveUpAttempt(_ why: String) {
+        guard attempts.retire() else { return }
+        routeCheck?.cancel()
+        routeCheck = nil
+        if let client {
+            PhoneLog.link("main", client, "given up, " + why)
+            self.client = nil
+            client.abort()
+        }
+        snapshotInProgress = false
+        connection = .connecting // a new one follows at once, or when the app is opened
+    }
+
+    /// A slow answer from a link that spoke a moment ago is no reason to drop it. Look once more when that moment is
+    /// over and nothing new came, so a link that died with the old network is not kept until the next heartbeat.
+    private func lookAgain(_ node: NodeClient) {
+        quietCheck?.cancel()
+        let heard = node.lastFrameAt
+        quietCheck = Task { [weak self, weak node] in
+            try? await Task.sleep(for: .seconds(max(1, heard.timeIntervalSinceNow + LinkAttempts.alive + 0.5)))
+            guard !Task.isCancelled, let self, let node, self.client === node, node.open, node.lastFrameAt == heard, self.mayLink else { return }
+            Task { await self.resume(forceCatchUp: true) }
+        }
     }
 
     func resume(forceCatchUp: Bool = false) async {
         guard !fixture, link != nil else { return }
         let wasBackgrounded = backgroundedAt != nil
-        backgroundedAt = nil
-        guard !connecting else { return }
+        // A nudge can come while the app is still off screen (Stay connected).
+        if UIApplication.shared.applicationState != .background { backgroundedAt = nil }
+        guard !attempts.running else { return }
 
         if online, let client, client.open {
             if link?.fingerprint != answerOrder.first?.fingerprint && !hasDraft && !thinking && !recording,
                Date().timeIntervalSince(lastReconnectAt) > 60 {
+                // The better computer is asked first and this link stays until it answers.
                 lastReconnectAt = Date()
-                await connect(silent: true)
-                return
+                failBackNotBefore = .distantPast
+                failBack()
             }
             // Fetch missed messages FIRST with a tight timeout so iOS-suspended sockets never stall for 30s.
             let fastTimeout = (wasBackgrounded || forceCatchUp) ? 3 : 8
@@ -1373,7 +1457,7 @@ final class ChatModel: ObservableObject {
                 guard self.client === client else { return }
                 // A slow catch-up is not a dead link. The node spoke in the last 20 s, or answers a ping, so keep
                 // the one main socket. Only a link that is really silent is rebuilt.
-                if client.open, client.heardWithin(20) { return }
+                if client.open, client.heardWithin(LinkAttempts.alive) { lookAgain(client); return }
                 if client.open, (try? await client.call("chat.state", ["main"], timeoutSeconds: 8)) != nil,
                    self.client === client { return }
                 guard self.client === client else { return }
@@ -1384,48 +1468,56 @@ final class ChatModel: ObservableObject {
         await connect(silent: !rows.isEmpty)
     }
 
+    /// In a task of its own: a view that goes away (pull to refresh) must not take the attempt with it.
     func connect(silent: Bool = false) async {
-        guard !connecting, !fixture else { return }
+        await Task { await connectRound(silent: silent) }.value
+    }
+
+    private func connectRound(silent: Bool) async {
+        guard !attempts.running, !fixture else { return }
         reconnect?.cancel()
         reconnect = nil
-        connecting = true
-        let cycle = generation
-        defer { if cycle == generation { connecting = false } }
+        guard mayLink else { return }
+        let round = attempts.start(network: network)
+        defer { attempts.finish(round) }
         heartbeat?.cancel()
         client?.close()
+        client = nil
         snapshotInProgress = false
         if !silent {
             connection = .connecting
             thinking = false
             error = nil
+        } else if !online {
+            connection = .connecting
         }
         // Never move pending or uncertain content to a different node.
         let candidates = hasDraft || recording ? [link].compactMap { $0 } : answerOrder
         var firstError: String?
-        for brain in candidates {
-            guard cycle == generation else { return }
-            let urls = brain.orderedAddresses
-            if urls.count > 1 {
-                switch await NodeClient.probeReachable(urls, fingerprint: brain.fingerprint, timeout: 4) {
-                case .reachable(let reachable):
-                    guard cycle == generation else { return }
-                    let ready = Link(
-                        id: brain.id, address: reachable, fingerprint: brain.fingerprint,
-                        pass: brain.pass, name: brain.name, deviceID: brain.deviceID,
-                        alternatives: urls.filter { $0 != reachable },
-                        priority: brain.priority, pairedAt: brain.pairedAt
-                    )
-                    if await attempt(ready) { return }
-                    if firstError == nil { firstError = self.error }
-                case .failed(let failures):
-                    if firstError == nil { firstError = RouteFailure.summary(failures) }
-                }
-            } else {
-                if await attempt(brain) { return }
-                if firstError == nil { firstError = self.error }
+        let linked = await attempts.run(round, candidates.map(\.orderedAddresses), check: { index, addresses in
+            let check = Task { await NodeClient.probeReachable(addresses, fingerprint: candidates[index].fingerprint, timeout: 6) }
+            self.routeCheck = check
+            switch await check.value {
+            case .reachable(let address): return address
+            case .failed(let failures):
+                guard self.attempts.isCurrent(round) else { return nil }
+                let summary = RouteFailure.summary(failures)
+                PhoneLog.add("link main \(candidates[index].displayName): none of \(addresses.count) addresses answered. " + summary)
+                if firstError == nil { firstError = summary }
+                return nil
             }
-            guard cycle == generation else { return }
-        }
+        }, attempt: { index, address in
+            let brain = candidates[index]
+            let signedIn = await self.attempt(Link(
+                id: brain.id, address: address, fingerprint: brain.fingerprint,
+                pass: brain.pass, name: brain.name, deviceID: brain.deviceID,
+                alternatives: brain.orderedAddresses.filter { $0 != address },
+                priority: brain.priority, pairedAt: brain.pairedAt
+            ), round: round)
+            if !signedIn, firstError == nil { firstError = self.error }
+            return signedIn
+        }, wait: { try? await Task.sleep(for: .seconds($0)) })
+        guard !linked, attempts.isCurrent(round) else { return }
         if let firstError { self.error = firstError }
         connection = .offline
         retryLater()
@@ -1463,20 +1555,25 @@ final class ChatModel: ObservableObject {
         }
         guard let ready = await serverReady() else {
             if !serverHelpers.isEmpty || !serverProjects.isEmpty { serverHelpers = []; serverProjects = [] }
-            serverBackoff = min(serverBackoff * 2, 60)
+            if !Task.isCancelled { serverBackoff = min(serverBackoff * 2, 60) }
             return
         }
+        guard !Task.isCancelled else { return }
         let node: NodeClient
         if let held = serverNode, held.open, serverNodeFingerprint == ready.fingerprint {
             node = held
         } else {
             serverNode?.close(); serverNode = nil
             node = NodeClient(link: ready)
+            spareOpening = node
+            defer { if spareOpening === node { spareOpening = nil } }
             do { try await node.connect(ready) } catch {
+                if spareOpening === node { PhoneLog.link("spare", node, "failed: " + error.localizedDescription) }
                 node.close()
-                serverBackoff = min(serverBackoff * 2, 60)
+                if !Task.isCancelled { serverBackoff = min(serverBackoff * 2, 60) }
                 return
             }
+            guard !Task.isCancelled else { node.close(); return }
             serverNode = node
             serverNodeFingerprint = ready.fingerprint
         }
@@ -1502,6 +1599,8 @@ final class ChatModel: ObservableObject {
         else {
             serverNode?.close()
             node = NodeClient(link: ready)
+            spareOpening = node
+            defer { if spareOpening === node { spareOpening = nil } }
             try await node.connect(ready)
             serverNode = node
             serverNodeFingerprint = ready.fingerprint
@@ -1520,6 +1619,7 @@ final class ChatModel: ObservableObject {
                 do { _ = try await node.call("chat.state", ["main"]) }
                 catch WireError.disconnected {
                     guard !Task.isCancelled, self?.client === node else { return }
+                    if node.open, node.heardWithin(LinkAttempts.alive) { continue } // busy, not gone
                     node.close()
                     node.onClose?()
                     return
@@ -1557,18 +1657,19 @@ final class ChatModel: ObservableObject {
     /// Never while a draft, recording, reply or send is in flight.
     func failBack() {
         guard !fixture, let best = answerOrder.first, best.fingerprint != link?.fingerprint,
-              !hasDraft, !recording, !thinking, !busy, !connecting, Date() >= failBackNotBefore else { return }
+              !hasDraft, !recording, !thinking, !busy, !attempts.running, mayLink, Date() >= failBackNotBefore else { return }
         // Each try waits longer than the last, so a node that answers health but will not hold a link cannot make
         // the phone hop between nodes every poll.
         failBackNotBefore = Date().addingTimeInterval(failBackDelay)
         failBackDelay = min(failBackDelay * 2, 600)
-        Task { @MainActor [weak self] in
+        failBackTry?.cancel()
+        failBackTry = Task { @MainActor [weak self] in
             guard let self else { return }
             guard case .reachable(let reachable) = await NodeClient.probeReachable(best.orderedAddresses, fingerprint: best.fingerprint, timeout: 4) else {
                 return
             }
             guard self.link?.fingerprint != best.fingerprint else { return }
-            guard !self.hasDraft, !self.recording, !self.thinking, !self.busy, !self.connecting,
+            guard !self.hasDraft, !self.recording, !self.thinking, !self.busy, !self.attempts.running, !Task.isCancelled,
                   self.link?.fingerprint != best.fingerprint else { return }
             let ready = Link(
                 id: best.id, address: reachable, fingerprint: best.fingerprint,
@@ -1576,11 +1677,12 @@ final class ChatModel: ObservableObject {
                 alternatives: best.orderedAddresses.filter { $0 != reachable },
                 priority: best.priority, pairedAt: best.pairedAt
             )
-            try? await self.prefer(ready)
+            Task { try? await self.prefer(ready) } // its own task: leaving the screen ends the asking, not the move
         }
     }
 
-    private func attempt(_ link: Link) async -> Bool {
+    /// One connection to one address. True once it signed in: from then on it is the link, and its end is `onClose`.
+    private func attempt(_ link: Link, round: Int) async -> Bool {
         let node = NodeClient(link: link)
         client = node
         lastHelperSeq = nil
@@ -1589,24 +1691,31 @@ final class ChatModel: ObservableObject {
             self.handle(name, payload)
         }
         node.onClose = { [weak self, weak node] in
-            guard let self, self.client === node else { return }
-            self.connection.closed(current: true, tryingNext: self.connecting)
+            guard let self, let node, self.client === node else { return }
+            if !self.attempts.running { PhoneLog.link("main", node, "closed") }
+            self.connection.closed(current: true, tryingNext: self.attempts.running)
             self.heartbeat?.cancel()
             self.thinking = false
-            if !self.connecting { self.retryLater() }
+            if !self.attempts.running { self.retryLater() }
         }
         do {
-            try await node.connect(link)
-            // Fetch missed messages FIRST immediately on reconnect (before secondary syncs) so catch-up is instant.
-            async let stateFetch: Any = node.call("chat.state", ["main"], timeoutSeconds: 6)
-            async let rowsFetch: Any = node.call("data.list", ["chat_item", ["v": 2, "limit": 100]], timeoutSeconds: 8)
-            let state = try await stateFetch as? [String: Any]
-            let initialPage = try? await rowsFetch
-            guard client === node, state != nil else { throw WireError.invalidResponse }
+            // One limit for the network, the certificate and signing in together.
+            let (state, rowsFetch) = try await limited(LinkAttempts.limit) {
+                try await node.connect(link)
+                // Fetch missed messages FIRST immediately on reconnect (before secondary syncs) so catch-up is instant.
+                let rows = Task { @MainActor () -> Any? in
+                    try? await node.call("data.list", ["chat_item", ["v": 2, "limit": 100]], timeoutSeconds: 8)
+                }
+                return (try await node.call("chat.state", ["main"], timeoutSeconds: Int(LinkAttempts.limit)) as? [String: Any], rows)
+            }
+            let initialPage = await rowsFetch.value
+            guard client === node, attempts.isCurrent(round), state != nil else { throw WireError.invalidResponse }
             if self.link?.fingerprint != link.fingerprint && (hasDraft || recording) { throw WireError.disconnected }
             activate(link)
             guard node.open else { throw WireError.disconnected }
             connection.receivedReply(current: client === node)
+            attempts.finish(round)
+            PhoneLog.link("main", node, "the link is up")
             // Back-off resets only after the link has held 30 s, so a link that drops at once keeps backing off.
             stableReset?.cancel()
             stableReset = Task { [weak self, weak node] in
@@ -1625,7 +1734,7 @@ final class ChatModel: ObservableObject {
                 do { try await refresh(node, timeoutSeconds: 8) }
                 catch { if client === node && node.open { self.error = "Chat history could not be refreshed." } }
             }
-            guard client === node, node.open else { return false }
+            guard client === node, node.open else { return true }
             resumeFailedOutgoing()
             Task { @MainActor [weak self, weak node] in
                 guard let self, let node, self.client === node else { return }
@@ -1643,9 +1752,10 @@ final class ChatModel: ObservableObject {
                 await self.registerPush()
                 await Alerts.requestIfUndetermined()
             }
-            return online && node.open && client === node
+            return true
         } catch {
             if client === node {
+                PhoneLog.link("main", node, "failed: " + error.localizedDescription)
                 node.close()
                 self.error = error.localizedDescription
             }
@@ -1743,7 +1853,7 @@ final class ChatModel: ObservableObject {
     ]
 
     private func handle(_ name: String, _ payload: [String: Any]) {
-        if !connecting && client?.open == true && connection != .online { connection.receivedReply(current: true) }
+        if !attempts.running && client?.open == true && connection != .online { connection.receivedReply(current: true) }
         if name.hasSuffix("helpers.cards") { updateHelpers(payload, fromPush: true); return }
         if name.hasSuffix("apps.changed") || name.hasSuffix("profiles.changed") {
             revision += 1

@@ -42,17 +42,33 @@ private typealias NodeTrust = PinnedTrust
 @MainActor
 final class NodeClient {
     private let session: URLSession
+    private let trust: NodeTrust
+    let address: URL
+    private(set) var startedAt = Date()
     private var socket: URLSessionWebSocketTask?
+    private var helloSent = false
+    private var tooSilent = false
     var open: Bool { socket != nil }
     /// When the node last sent us anything (a reply, an event or a pong). A link that spoke recently is alive.
-    private(set) var lastFrameAt = Date()
+    private(set) var lastFrameAt = Date.distantPast
+    private var spoke: Bool { lastFrameAt > .distantPast }
     func heardWithin(_ seconds: TimeInterval) -> Bool { Date().timeIntervalSince(lastFrameAt) < seconds }
     private var pending: [String: CheckedContinuation<Any, Error>] = [:]
     var onEvent: ((String, [String: Any]) -> Void)?
     var onClose: (() -> Void)?
 
     init(link: Link) {
-        session = Self.session(NodeTrust(address: link.address, fingerprint: link.fingerprint))
+        address = link.address
+        let trust = NodeTrust(address: link.address, fingerprint: link.fingerprint)
+        self.trust = trust
+        session = Self.session(trust)
+    }
+
+    /// How far this connection got.
+    var stage: LinkStage {
+        if spoke { return .signedIn }
+        if helloSent { return .open }
+        return trust.fingerprint == nil ? .opening : .certificate
     }
 
     private nonisolated static func session(_ trust: NodeTrust, timeout: TimeInterval = 20) -> URLSession {
@@ -275,14 +291,31 @@ final class NodeClient {
         url.scheme = "wss"
         url.path = "/v1/rpc"
         guard let endpoint = url.url else { throw WireError.invalidOffer }
-        var request = URLRequest(url: endpoint, timeoutInterval: 6)
+        startedAt = Date()
+        var request = URLRequest(url: endpoint, timeoutInterval: LinkAttempts.limit)
         request.setValue("Bearer " + link.pass, forHTTPHeaderField: "Authorization")
         let socket = session.webSocketTask(with: request)
         socket.maximumMessageSize = 80 * 1024 * 1024
         self.socket = socket
         socket.resume()
         Task { await receive(socket) }
-        try await send(["type": "hello", "device": Self.facts(), "tools": Self.advertisedTools()], on: socket)
+        // The road can take the connection and then carry nothing: no certificate, no error, no end. So it is ended here.
+        let silent = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(LinkAttempts.silentLimit))
+            guard !Task.isCancelled, let self, self.stage == .opening else { return }
+            self.tooSilent = true
+            self.abort()
+        }
+        defer { silent.cancel() }
+        do {
+            try await limited(LinkAttempts.limit) {
+                try await self.send(["type": "hello", "device": Self.facts(), "tools": Self.advertisedTools()], on: socket)
+            }
+            helloSent = true
+        } catch {
+            abort()
+            throw tooSilent ? StepTimedOut() : error
+        }
     }
 
     private func send(_ frame: [String: Any], on task: URLSessionWebSocketTask) async throws {
@@ -293,26 +326,41 @@ final class NodeClient {
     func call(_ method: String, _ arguments: [Any], timeoutSeconds: Int? = nil) async throws -> Any {
         guard let socket else { throw WireError.disconnected }
         let id = UUID().uuidString
+        let timeout: Int
+        if let timeoutSeconds {
+            timeout = timeoutSeconds
+        } else {
+            switch method {
+            case "files.savePasted": timeout = 120
+            case "voice.noteAudio": timeout = 180
+            case "vault.totp.enrol": timeout = 150
+            case "voice.takeChunk": timeout = 60
+            case "apps.catalog", "apps.connectLink": timeout = 65
+            default: timeout = 30
+            }
+        }
+        let bytes = try JSONSerialization.data(withJSONObject: ["type": "call", "id": id, "method": method, "args": arguments])
+        // A small request that cannot even leave the phone is on a dead link, so its time runs from the start: waiting
+        // for the send to finish first left it, and the heartbeat, with no limit at all. A file may take long to leave.
+        let large = bytes.count > 64 * 1024
+        let giveUp: @MainActor () -> Void = { [weak self] in
+            self?.pending.removeValue(forKey: id)?.resume(throwing: WireError.disconnected)
+        }
         return try await withCheckedThrowingContinuation { continuation in
             pending[id] = continuation
+            if !large {
+                Task {
+                    try? await Task.sleep(for: .seconds(timeout))
+                    giveUp()
+                }
+            }
             Task {
                 do {
-                    try await send(["type": "call", "id": id, "method": method, "args": arguments], on: socket)
-                    let timeout: Int
-                    if let timeoutSeconds {
-                        timeout = timeoutSeconds
-                    } else {
-                        switch method {
-                        case "files.savePasted": timeout = 120
-                        case "voice.noteAudio": timeout = 180
-                        case "vault.totp.enrol": timeout = 150
-                        case "voice.takeChunk": timeout = 60
-                        case "apps.catalog", "apps.connectLink": timeout = 65
-                        default: timeout = 30
-                        }
+                    try await socket.send(.string(String(decoding: bytes, as: UTF8.self)))
+                    if large {
+                        try await Task.sleep(for: .seconds(timeout))
+                        giveUp()
                     }
-                    try await Task.sleep(for: .seconds(timeout))
-                    pending.removeValue(forKey: id)?.resume(throwing: WireError.disconnected)
                 } catch {
                     pending.removeValue(forKey: id)?.resume(throwing: error)
                 }
@@ -349,14 +397,38 @@ final class NodeClient {
     }
 
     func close() {
-        socket?.cancel(with: .normalClosure, reason: nil)
-        socket = nil
-        for continuation in pending.values { continuation.resume(throwing: WireError.disconnected) }
-        pending.removeAll()
+        // Nobody there to say goodbye to: a wait for the goodbye is what kept a half-open connection on the network.
+        guard spoke else { abort(); return }
+        drop(saying: .normalClosure)
         // Invalidating at once killed the TCP connection before the close frame left: the node logged 1006 for our
         // own close. Let the close handshake finish, then drop the session.
+        // Off screen iOS may freeze the app before two seconds are over, so the goodbye is short there.
         let session = self.session
-        Task { try? await Task.sleep(for: .seconds(2)); session.invalidateAndCancel() }
+        let goodbye = UIApplication.shared.applicationState == .background ? 0.3 : 2
+        Task { try? await Task.sleep(for: .seconds(goodbye)); session.invalidateAndCancel() }
+    }
+
+    /// Ends it now, with nothing left on the network and no `onClose`: for a connection that never got through.
+    func abort() {
+        drop(saying: nil)
+        session.invalidateAndCancel()
+    }
+
+    /// `close` that returns once nothing is left of the connection, for work iOS freezes the moment it says it is done.
+    func shut() async {
+        guard spoke else { abort(); return }
+        drop(saying: .normalClosure)
+        try? await Task.sleep(for: .milliseconds(500))
+        session.invalidateAndCancel()
+    }
+
+    private func drop(saying code: URLSessionWebSocketTask.CloseCode?) {
+        let old = socket
+        socket = nil
+        if let code { old?.cancel(with: code, reason: nil) } else { old?.cancel() }
+        let waiting = Array(pending.values)
+        pending.removeAll()
+        for continuation in waiting { continuation.resume(throwing: WireError.disconnected) }
     }
 }
 

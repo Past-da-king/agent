@@ -157,7 +157,9 @@ private final class LivePCMResampler: @unchecked Sendable {
 // Direct AVAudioSession + AVAudioEngine live voice call matching Android's LiveSession/CallController contract.
 @MainActor
 final class LiveCall: NSObject, ObservableObject {
-    @Published var active = false { didSet { syncLiveActivity() } }
+    @Published var active = false { didSet { Self.running = active; syncLiveActivity() } }
+    /// A call keeps the app running off screen, so its link may be made again there.
+    private(set) static var running = false
     @Published var presented = false
     @Published var phase: LiveCallPhase = .idle { didSet { syncLiveActivity() } }
     @Published var muted = false { didSet { syncLiveActivity() } }

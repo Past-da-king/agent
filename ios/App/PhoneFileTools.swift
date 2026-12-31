@@ -6,10 +6,17 @@ import UniformTypeIdentifiers
 /// A short, private log of what the node asked this phone to do, for phone_logs. Kept in memory, newest last.
 @MainActor
 enum PhoneLog {
-    private(set) static var lines: [(at: Date, text: String)] = []
-    static func add(_ text: String) {
-        lines.append((Date(), String(text.prefix(300))))
-        if lines.count > 400 { lines.removeFirst(lines.count - 400) }
+    private static var log = RepeatingLog()
+    static var lines: [(at: Date, text: String)] { log.lines }
+    static func add(_ text: String) { log.add(text) }
+
+    /// How one connection went: which link, the address, how far it got, how it ended and how long it took. Never the
+    /// pass or the certificate. The same ending over and over is one line with a count.
+    static func link(_ which: String, _ node: NodeClient, _ how: String) {
+        let place = (node.address.host ?? "?") + ":" + String(node.address.port ?? 443)
+        let seconds = String(format: "%.1f", Date().timeIntervalSince(node.startedAt))
+        let line = "link \(which) \(place): \(node.stage.rawValue), \(how)"
+        log.add(line + ", \(seconds) s", key: node.stage == .signedIn ? nil : line)
     }
 }
 
