@@ -354,6 +354,16 @@ class ScreenSessionTest {
         assertTrue(session.open(ScreenCtx(), "Notes").contains("is open on the background screen"))
     }
 
+    @Test fun noAgentPressesOrTypesInsideThisAppItself() = runBlocking {
+        val inside = ScreenSession(phone, apps, ::config, File(ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir, "own" + System.nanoTime()), self = NOTES)
+        val ctx = ScreenCtx()
+        assertTrue("it may look", inside.open(ctx, "Notes").contains("\"New note\""))
+        for (out in listOf(inside.tap(ctx, null, "New note", null, null, false), inside.tap(ctx, null, "", 650, 1450, false), inside.type(ctx, "hello", null, "", false, true), inside.key(ctx, "enter"),
+            inside.swipe(ctx, "", null, 650, 1450, 650, 1450), inside.swipe(ctx, "up", null, null, null, null, null)))
+            assertTrue(out, out.contains("only the user presses, types or swipes"))
+        assertTrue(phone.pressed.isEmpty() && phone.typed.isEmpty()); assertTrue("nor is he asked to allow it", ctx.asked.isEmpty())
+    }
+
     @Test fun anOldHelperFromBeforeAnUpdateIsToldToGo() = runBlocking {
         phone.version = ScreenProtocol.VERSION - 1
         val out = session.open(ScreenCtx(), "Notes")

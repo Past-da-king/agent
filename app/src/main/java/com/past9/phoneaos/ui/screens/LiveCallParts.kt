@@ -24,7 +24,7 @@ import org.json.JSONObject
 object LiveCallParts {
     data class Hand(val request: String, val spoken: String, val includeScreen: Boolean)
 
-    private fun meta(i: ChatItem): JSONObject = runCatching { JSONObject(i.meta) }.getOrDefault(JSONObject())
+    private fun meta(i: ChatItem): JSONObject = i.json
 
     /** The computer's own marking of a live row (`meta.live`, an object with origin/spoken/session) or this phone's (`meta.live` true). */
     private fun liveOf(m: JSONObject): JSONObject? = m.optJSONObject("live") ?: if (m.optBoolean("live")) m else null

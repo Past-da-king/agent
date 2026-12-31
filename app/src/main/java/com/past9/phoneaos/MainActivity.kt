@@ -1070,7 +1070,7 @@ class MainActivity : ComponentActivity() {
                     BrowserScreen(engines, settings.browserProfiles, BrowserActions(
                         onClose = { nav.popBackStack() },
                         onHandBack = {
-                            items.lastOrNull { it.kind == "question" && !org.json.JSONObject(it.meta).has("answer") }?.let { g.runtime.answer(it.id, "Done") }
+                            items.lastOrNull { it.kind == "question" && !it.json.has("answer") }?.let { g.runtime.answer(it.id, "Done") }
                             nav.popBackStack()
                         },
                         onProfile = { p -> scope.launch { runCatching { BrowserService.await(this@MainActivity, "main", p).goto("https://www.google.com") } } },

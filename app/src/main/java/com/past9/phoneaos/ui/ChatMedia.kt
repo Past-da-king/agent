@@ -78,7 +78,7 @@ import java.io.File
  */
 @Composable
 fun MediaChatRow(item: ChatItem, rs: RemoteSession?) {
-    val meta = remember(item.meta) { runCatching { JSONObject(item.meta) }.getOrDefault(JSONObject()) }
+    val meta = remember(item.meta) { item.json }
     val info = remember(meta, rs) { if (rs == null) null else rs.shownFromMeta(meta) }
     val name = info?.name ?: meta.optString("name").ifBlank { "A file" }
     val caption = meta.optString("caption").ifBlank { if (item.text == name) "" else item.text }

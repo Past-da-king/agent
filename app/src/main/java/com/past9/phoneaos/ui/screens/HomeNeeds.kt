@@ -151,7 +151,7 @@ class NeedStore(load: () -> String? = { null }, private val save: (String) -> Un
         fun closed(key: String): Boolean {
             val id = key.drop(1).toLongOrNull() ?: return true
             return when (key.first()) {
-                'q' -> items.firstOrNull { it.id == id }?.let { runCatching { JSONObject(it.meta).has("answer") }.getOrDefault(false) } ?: false
+                'q' -> items.firstOrNull { it.id == id }?.json?.has("answer") ?: false
                 't' -> tasks.firstOrNull { it.id == id }?.let { it.status == "done" } ?: false
                 'b' -> tasks.firstOrNull { it.id == id }?.let { it.status != "blocked" } ?: false
                 else -> true

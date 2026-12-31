@@ -83,6 +83,8 @@ class ScreenSession(
     /** Let this app read these files of the phone: for each, the content address it can open and its type. Done by the app itself, before the helper launches the share (the shell cannot hand out our files). */
     private val grant: (String, List<String>) -> List<Pair<String, String>> = { _, _ -> emptyList() },
     private val now: () -> Long = { System.currentTimeMillis() },
+    /** This app's own package. */
+    private val self: String = com.past9.phoneaos.BuildConfig.APPLICATION_ID,
 ) {
     private val mutex = Mutex()
     private val _state = MutableStateFlow(ScreenState())
@@ -98,6 +100,7 @@ class ScreenSession(
     private val secrets = ArrayList<String>()
 
     companion object {
+        const val OWN_APP = "This is the user's own agent app. Agents may look at it, but only the user presses, types or swipes in it. Do not try another way; use your own tools, or tell the user what to press."
         const val STOPPED = "The user pressed Stop on the background screen. Nothing more may be done there until they allow it again. Do not try another way; tell them it is stopped, and that they clear it in Settings > Background screen (tap the row, or switch it off and on); it also clears by itself two minutes after the screen closed."
         const val TAKEN = "The user has taken over the background screen and is using it themselves. Wait for them (screen_wait), or carry on with other work. Nothing was done."
         const val CLOSED = "Nothing is open on the background screen. Start with screen_open_app."
@@ -267,6 +270,9 @@ class ScreenSession(
     /** Banking and money apps: refused here before the helper is even asked, and again by the helper itself. */
     private fun money(pkg: String, label: String = apps.label(pkg)): String? = if (config().blocklist.blocked(pkg, label) != null) ScreenBlocklist.reason(label.ifBlank { pkg }) else null
 
+    /** Nothing an agent does presses, types or swipes inside this app: a message of his goes to a helper, and a card is answered, by his own tap only. */
+    private fun own(pkg: String): String? = if (pkg == self) OWN_APP else null
+
     private suspend fun approve(ctx: ToolContext, gate: ScreenRules.Gate): String? = when (gate) {
         ScreenRules.Gate.Go -> null
         is ScreenRules.Gate.Refuse -> gate.reason
@@ -345,7 +351,7 @@ class ScreenSession(
         val under = target ?: ScreenTree.at(before, px, py)
         val inside = under?.let { ScreenTree.wordsInside(before, it) }.orEmpty()
         val pkg = front()?.pkg ?: s.pkg
-        money(pkg)?.let { return it }
+        (money(pkg) ?: own(pkg))?.let { return it }
         approve(ctx, ScreenRules.beforePress(apps.label(pkg), rule(pkg), under, inside, before.filter { it.editable && it.text.isNotBlank() && 'p' !in it.flags }.map { it.text }, config().extraWords))?.let { return it }
         // The person may have pressed Stop while the approval card was up.
         blocked(ctx, needOpen = true)?.let { return it }
@@ -368,7 +374,7 @@ class ScreenSession(
     private suspend fun doType(ctx: ToolContext, text: String, target: ScreenElement?, append: Boolean, submit: Boolean, secret: Boolean, by: String = "agent", quick: Boolean = false): Pair<String?, String> {
         val s = _state.value
         val pkg = front()?.pkg ?: s.pkg
-        money(pkg)?.let { return it to "" }
+        (money(pkg) ?: own(pkg))?.let { return it to "" }
         if (rule(pkg) == ScreenRules.Rule.NEVER) return ScreenRules.NEVER_REASON to ""
         val t0 = now()
         val before = elements
@@ -420,7 +426,7 @@ class ScreenSession(
         val code = keys[name.lowercase()] ?: return "Keys: ${keys.keys.joinToString(", ")}."
         val s = _state.value
         val pkg = front()?.pkg ?: s.pkg
-        money(pkg)?.let { return it }
+        (money(pkg) ?: own(pkg))?.let { return it }
         if (rule(pkg) == ScreenRules.Rule.NEVER) return ScreenRules.NEVER_REASON
         val typed = elements.filter { it.editable && it.text.isNotBlank() && 'p' !in it.flags }.map { it.text }
         if (code == 66 && typed.isNotEmpty()) approve(ctx, ScreenRules.beforePress(apps.label(pkg), rule(pkg), null, "", typed, config().extraWords, submit = true))?.let { return it }
@@ -446,7 +452,8 @@ class ScreenSession(
             else -> if (x1 != null && y1 != null && x2 != null && y2 != null) listOf(x1, y1, x2, y2) else return "Give a direction (up, down, left, right) or from and to points."
         }
         val pkg = front()?.pkg ?: s.pkg
-        money(pkg)?.let { return it }
+        // A swipe that ends where it began is a press.
+        (money(pkg) ?: own(pkg))?.let { return it }
         if (rule(pkg) == ScreenRules.Rule.NEVER) return ScreenRules.NEVER_REASON
         val sel = selOf(box)
         if (!ask(op("swipe").put("x1", p[0]).put("y1", p[1]).put("x2", p[2]).put("y2", p[3]).put("ms", 320)).optBoolean("ok")) return "The swipe did not go through."

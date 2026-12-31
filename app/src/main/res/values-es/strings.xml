@@ -91,4 +91,6 @@
     <string name="vg_yes">Si, confirmar con huella</string>
     <string name="vg_yes_enrol">Configurar con huella</string>
     <string name="vg_yes_unlock">Quitar el bloqueo con huella</string>
+    <string name="notif_whatsapp_title">Enviar mensajes de WhatsApp a mi agente</string>
+    <string name="notif_whatsapp_body">Reenvía vistas previas de mensajes a tu agente vinculado cuando el acceso a notificaciones está activado.</string>
 </resources>

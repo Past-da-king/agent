@@ -7,7 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-/** What this phone keeps for "Send to another chat": the copies (and those still waiting to go), the last chats he used, his choice for the chip. */
+/** What this phone keeps for "Send to another chat": the copies (and those still waiting to go), the last chats he used, whether the chip shows. */
 data class SendToState(
     val copies: List<SentCopy> = emptyList(),
     val recent: List<String> = emptyList(),
@@ -15,13 +15,11 @@ data class SendToState(
     val models: Map<String, String> = emptyMap(),
     /** His projects as last seen: he can queue a message for one before the link is back. */
     val projects: List<ProjectInfo> = emptyList(),
-    /** The one-tap chip under his newest message, and where it goes: "" the last chat used, "main", or a project. */
+    /** The "Give to a helper" chip under his newest message (ui/Give.kt). */
     val chip: Boolean = true,
-    val pick: String = "",
 ) {
     fun of(source: String): List<SentCopy> = copies.filter { it.source == source }
     fun targets(main: String, from: String) = SendToChat.targets(projects, main, from, recent)
-    fun direct(main: String, from: String) = SendToChat.direct(projects, main, from, recent, pick)
 }
 
 /** One small file, written whole each time, so a copy he asked for survives a restart. */
@@ -58,7 +56,7 @@ class SendToStore(private val file: File) {
         .put("projects", JSONArray(s.projects.map { p ->
             JSONObject().put("id", p.id).put("name", p.name).put("hidden", p.hidden).put("chats", JSONArray(p.chats))
                 .put("icon", JSONObject().put("glyph", p.glyph).put("color", p.color).put("image", p.image))
-        })).put("chip", s.chip).put("pick", s.pick).toString()
+        })).put("chip", s.chip).toString()
 
     private fun load(): SendToState = runCatching {
         val o = JSONObject(file.readText())
@@ -66,7 +64,7 @@ class SendToStore(private val file: File) {
         SendToState(
             o.optJSONArray("copies")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(SentCopy::of) } }.orEmpty(),
             o.optJSONArray("recent").strings(), models?.keys()?.asSequence()?.associateWith { models.optString(it) }.orEmpty(),
-            RunningList.projects(o.optJSONArray("projects")), o.optBoolean("chip", true), o.optString("pick"),
+            RunningList.projects(o.optJSONArray("projects")), o.optBoolean("chip", true),
         )
     }.getOrDefault(SendToState())
 

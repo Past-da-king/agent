@@ -327,7 +327,7 @@ private fun CallApprovalCard(item: com.past9.phoneaos.data.ChatItem, onAnswer: (
     val parts = item.text.split("|", limit = 3)
     val action = parts.getOrElse(1) { "" }.trim().replaceFirstChar { it.uppercase() }
     val details = parts.getOrElse(2) { "" }.trim()
-    val by = runCatching { org.json.JSONObject(item.meta).optString("whyBy") }.getOrDefault("")
+    val by = item.json.optString("whyBy")
     com.past9.phoneaos.ui.AppCard(container = cs.tertiaryContainer) {
         Text(if (by.isNotBlank()) stringResource(R.string.voice_by_needs_ok, by).uppercase() else stringResource(R.string.voice_needs_ok), style = Eyebrow, color = cs.onTertiaryContainer)
         Spacer(Modifier.height(6.dp))
@@ -355,7 +355,7 @@ private fun CallApprovalCard(item: com.past9.phoneaos.data.ChatItem, onAnswer: (
 @Composable
 fun CallLogRow(item: com.past9.phoneaos.data.ChatItem, agentName: String, startOpen: Boolean = false) {
     val cs = MaterialTheme.colorScheme
-    val meta = remember(item.meta) { runCatching { org.json.JSONObject(item.meta) }.getOrDefault(org.json.JSONObject()) }
+    val meta = remember(item.meta) { item.json }
     val lines = remember(item.meta) {
         meta.optJSONArray("lines")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { it.optString("who") to it.optString("text").trim() } }.orEmpty().filter { it.second.isNotBlank() }
     }

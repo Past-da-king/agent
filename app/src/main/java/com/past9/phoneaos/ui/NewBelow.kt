@@ -31,9 +31,14 @@ object NewBelow {
     val MESSAGE_KINDS = setOf("user", "agent", "report", "voice_note", "voice", "media")
 
     /** Is this row a message a person would count? */
-    fun isMessageRow(kind: String, text: String, meta: String): Boolean {
+    fun isMessageRow(kind: String, text: String, meta: String): Boolean =
+        isMessageRow(kind, text, meta) { runCatching { JSONObject(meta.ifBlank { "{}" }) }.getOrNull() ?: JSONObject() }
+
+    private inline fun isMessageRow(kind: String, text: String, meta: String, parsed: () -> JSONObject): Boolean {
+        // A helper he started writes to him itself (remote/Give.kt): a message like any other.
+        if (kind == "notice") return com.past9.phoneaos.remote.Give.answerOf(meta) != null
         if (kind !in MESSAGE_KINDS) return false
-        val m = runCatching { JSONObject(meta.ifBlank { "{}" }) }.getOrNull() ?: JSONObject()
+        val m = parsed()
         // A helper's own chatter lives inside its card.
         if (m.has("helper")) return false
         // An agent row with nothing to read yet (it is still being written, or it only carried tool calls).
@@ -41,7 +46,7 @@ object NewBelow {
         return true
     }
 
-    fun isMessageRow(item: ChatItem): Boolean = isMessageRow(item.kind, item.text, item.meta)
+    fun isMessageRow(item: ChatItem): Boolean = isMessageRow(item.kind, item.text, item.meta) { item.json }
 
     /** A row as the computer sends it (a project chat reads these as they are). */
     fun isMessageRow(row: JSONObject): Boolean = isMessageRow(row.optString("kind"), row.optString("text"), row.optString("meta"))

@@ -31,10 +31,10 @@ class SendToSessionTest {
     private val calls = CopyOnWriteArrayList<Pair<String, JSONArray>>()
     private val sockets = CopyOnWriteArrayList<WebSocket>()
     private val there = mutableSetOf("/files/quote.pdf", "/files/take-1.wav")
-    @Volatile private var projects = JSONArray("""[{"id":"r","name":"RANDOM","chats":["pcr"]},{"id":"n","name":"Empty one","chats":[]}]""")
+    @Volatile private var projects = JSONArray("""[{"id":"r","name":"Ideas","chats":["pcr"]},{"id":"n","name":"Empty one","chats":[]}]""")
     @Volatile private var staleOnce = false
     @Volatile private var badSignal = 0
-    private val random = SendTarget("r", "pcr", "RANDOM")
+    private val ideas = SendTarget("r", "pcr", "Ideas")
 
     @Before fun setUp() = runBlocking {
         http.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
@@ -91,7 +91,7 @@ class SendToSessionTest {
     }
 
     @Test fun hisExactWordsGoToTheChatAndNothingLandsInTheMainChat() = runBlocking {
-        assertEquals(true, session.sendCopy(row("send-m1", "Compare  three plans\n\n"), random))
+        assertEquals(true, session.sendCopy(row("send-m1", "Compare  three plans\n\n"), ideas))
         assertEquals(SentCopy.State.SENT, settled("m1").state)
         val body = sent.single()
         assertEquals("Compare  three plans\n\n", body.getString("text"))
@@ -109,13 +109,13 @@ class SendToSessionTest {
     }
 
     @Test fun aDoubleTapSendsOnce() = runBlocking {
-        val taps = listOf(async(Dispatchers.IO) { session.sendCopy(row("send-m2", "once"), random) }, async(Dispatchers.IO) { session.sendCopy(row("send-m2", "once"), random) }).awaitAll()
+        val taps = listOf(async(Dispatchers.IO) { session.sendCopy(row("send-m2", "once"), ideas) }, async(Dispatchers.IO) { session.sendCopy(row("send-m2", "once"), ideas) }).awaitAll()
         settled("m2")
         assertEquals(setOf(true, false), taps.toSet()); assertEquals(1, sent.size)
     }
 
     @Test fun aFileTheComputerHasGoesByItsPathAndNothingIsUploaded() = runBlocking {
-        session.sendCopy(row("send-m3", "Check this", """{"attachments":[{"path":"/files/quote.pdf","name":"quote.pdf","mime":"application/pdf"}]}"""), random)
+        session.sendCopy(row("send-m3", "Check this", """{"attachments":[{"path":"/files/quote.pdf","name":"quote.pdf","mime":"application/pdf"}]}"""), ideas)
         settled("m3")
         assertEquals("/files/quote.pdf", sent.single().getJSONArray("attachments").getJSONObject(0).getString("path"))
         assertTrue(calls.none { it.first == "files.savePasted" })
@@ -123,14 +123,14 @@ class SendToSessionTest {
 
     @Test fun aFileOnlyThePhoneStillHasGoesUpAgain() = runBlocking {
         val here = File(app.filesDir, "sent-attachments/m4/0/plan.pdf").apply { parentFile!!.mkdirs(); writeText("the plan") }
-        session.sendCopy(row("send-m4", "Read it", """{"attachments":[{"path":"/files/gone.pdf","name":"plan.pdf"}]}"""), random)
+        session.sendCopy(row("send-m4", "Read it", """{"attachments":[{"path":"/files/gone.pdf","name":"plan.pdf"}]}"""), ideas)
         assertEquals(SentCopy.State.SENT, settled("m4").state)
         assertEquals("/files/again/plan.pdf", sent.single().getJSONArray("attachments").getJSONObject(0).getString("path"))
         assertTrue("the original's own copy is untouched", here.isFile)
     }
 
     @Test fun aFileNobodyHasIsSaidAndNothingIsSentWithoutIt() = runBlocking {
-        session.sendCopy(row("send-m5", "Read it", """{"attachments":[{"path":"/files/gone.pdf","name":"plan.pdf"}]}"""), random)
+        session.sendCopy(row("send-m5", "Read it", """{"attachments":[{"path":"/files/gone.pdf","name":"plan.pdf"}]}"""), ideas)
         val c = settled("m5")
         assertEquals(SentCopy.State.FAILED, c.state); assertEquals("plan.pdf is no longer on the computer.", c.why)
         assertTrue(sent.isEmpty())
@@ -142,22 +142,22 @@ class SendToSessionTest {
 
     @Test fun aFileCheckLostToAWeakSignalIsAskedAgainAndTheMessageStillGoes() = runBlocking {
         badSignal = 2
-        session.sendCopy(row("send-m60", "Check this", """{"attachments":[{"path":"/files/quote.pdf","name":"quote.pdf"}]}"""), random)
+        session.sendCopy(row("send-m60", "Check this", """{"attachments":[{"path":"/files/quote.pdf","name":"quote.pdf"}]}"""), ideas)
         assertEquals(SentCopy.State.SENT, settled("m60").state); assertEquals(1, sent.size)
     }
 
     @Test fun sentAgainFromTheSheetAfterItSeemedToFailItKeepsItsId() = runBlocking {
         // It may have landed with the answer lost: a new id would put it there twice.
         val m = row("send-m50", "Read it", """{"attachments":[{"path":"/files/gone.pdf","name":"plan.pdf"}]}""")
-        session.sendCopy(m, random)
+        session.sendCopy(m, ideas)
         val first = settled("m50"); assertEquals(SentCopy.State.FAILED, first.state)
         there += "/files/gone.pdf"
-        assertEquals(true, session.sendCopy(m, random))
+        assertEquals(true, session.sendCopy(m, ideas))
         assertEquals(SentCopy.State.SENT, settled("m50").state); assertEquals(first.id, sent.single().getString("sendId"))
     }
 
     @Test fun aVoiceMessageTakesItsWordsAndItsRecording() = runBlocking {
-        session.sendCopy(row("send-m6", "Book the hall.", """{"voice":{"file":"take-1.wav"},"dictation":{"id":"1","pending":false},"attachments":[{"path":"/files/take-1.wav","name":"take-1.wav","mime":"audio/wav"}]}"""), random)
+        session.sendCopy(row("send-m6", "Book the hall.", """{"voice":{"file":"take-1.wav"},"dictation":{"id":"1","pending":false},"attachments":[{"path":"/files/take-1.wav","name":"take-1.wav","mime":"audio/wav"}]}"""), ideas)
         settled("m6")
         val body = sent.single()
         assertEquals("Book the hall.", body.getString("text"))
@@ -166,8 +166,8 @@ class SendToSessionTest {
     }
 
     @Test fun aDeletedChatIsSaidAndGetsNothing() = runBlocking {
-        projects = JSONArray("""[{"id":"r","name":"RANDOM","chats":["pcother"]}]""")
-        session.sendCopy(row("send-m7", "hi"), random)
+        projects = JSONArray("""[{"id":"r","name":"Ideas","chats":["pcother"]}]""")
+        session.sendCopy(row("send-m7", "hi"), ideas)
         assertEquals(RemoteSession.CHAT_GONE, settled("m7").why)
         assertTrue(sent.isEmpty())
     }
@@ -182,14 +182,14 @@ class SendToSessionTest {
 
     @Test fun anOldFrameIsSentAgainAsStillWanted() = runBlocking {
         staleOnce = true
-        session.sendCopy(row("send-m9", "hi"), random)
+        session.sendCopy(row("send-m9", "hi"), ideas)
         assertEquals(SentCopy.State.SENT, settled("m9").state); assertTrue(sent.single().getBoolean("fresh"))
     }
 
     @Test fun aCopyLeftWaitingGoesWhenALinkComesUpWithItsOwnId() = runBlocking {
         session.sendToStore.update { it.copy(copies = listOf(
-            SentCopy("copy-one", "m10", "pcr", "r", "RANDOM", System.currentTimeMillis(), text = "from the dead spot", ready = true),
-            SentCopy("copy-half", "m11", "pcr", "r", "RANDOM", System.currentTimeMillis(), text = "files never copied"))) }
+            SentCopy("copy-one", "m10", "pcr", "r", "Ideas", System.currentTimeMillis(), text = "from the dead spot", ready = true),
+            SentCopy("copy-half", "m11", "pcr", "r", "Ideas", System.currentTimeMillis(), text = "files never copied"))) }
         session.resendOutbox()
         assertEquals(SentCopy.State.SENT, settled("m10").state); assertEquals("copy-one", sent.single().getString("sendId"))
         assertEquals("half of a message never goes", SentCopy.State.FAILED, settled("m11").state)

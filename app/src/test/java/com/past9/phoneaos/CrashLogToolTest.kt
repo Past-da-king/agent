@@ -50,6 +50,14 @@ class CrashLogToolTest {
         assertEquals(text, log.readText())
     }
 
+    @Test fun whereANativeCrashWasIsPassedOn() {
+        log.writeText("2026-12-30T21:35:26 before-0.15.147 closed: crashed in native code, on screen, memory 210 MB, status 6\n" +
+            "  native: thread RenderThread, SIGABRT, the screen drawing gave up\n  native: #00 pc 000000000005a3b4 libc.so (abort+164)\n  native: thread RenderThread, SIGABRT, Mum said so\n")
+        val out = read()
+        assertTrue(out, out.contains("before-0.15.147 closed: crashed in native code") && out.contains("the screen drawing gave up") && out.contains("libc.so (abort+164)"))
+        assertFalse(out, out.contains("Mum"))
+    }
+
     @Test fun aLineThatIsNotACodeLineNeverLeavesThePhone() {
         log.writeText("2026-12-30T20:36:43 0.15.141 closed: crashed, on screen, memory 0 MB, status 0\nMum said she is on her way\njava.lang.IllegalStateException: Mum said so\n  at a.b.C.d(C.kt:1)\n  at the shop with Mum\n")
         val out = read()

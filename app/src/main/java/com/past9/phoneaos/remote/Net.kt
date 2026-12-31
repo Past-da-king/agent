@@ -153,7 +153,7 @@ enum class LinkProblem {
             var e: Throwable? = t
             while (e != null) {
                 if (e is CertificateException || e.message?.contains(Pinning.CERT_CHANGED) == true) return CertChanged
-                if (e is java.net.ConnectException || e is java.net.NoRouteToHostException || e is java.net.UnknownHostException || e is java.net.SocketTimeoutException) return Unreachable
+                if (e is java.net.ConnectException || e is java.net.NoRouteToHostException || e is java.net.UnknownHostException || e is java.io.InterruptedIOException) return Unreachable
                 e = e.cause
             }
             return Dropped
@@ -172,7 +172,13 @@ class RpcClient(
     private val pass: String,
     private val hello: () -> JSONObject,
     private val listener: Listener,
+    private val openLimitMs: Long = OPEN_LIMIT_MS,
 ) {
+    companion object {
+        /** The network, the certificate and the upgrade together: long enough for weak mobile data, never for ever. */
+        const val OPEN_LIMIT_MS = 15_000L
+    }
+
     interface Listener {
         fun onOpen(rpc: RpcClient)
         fun onEvent(rpc: RpcClient, name: String, payload: Any?)
@@ -200,8 +206,13 @@ class RpcClient(
             // day, not only on long voice notes). The computer judges deadness first: it pings every 25 s and lets go after
             // 90 s of silence, and its close brings this side back at once. This long ping is only the backstop for a path
             // that swallows everything without a close, and it is far longer than any honest pause in the conversation.
-            ws = http.newBuilder().pingInterval(120, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build().newWebSocket(req, object : WebSocketListener() {
+            ws = http.newBuilder().pingInterval(120, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS)
+                // Without it a computer that took the connection and never showed a certificate was waited for with no
+                // end: the read timeout is off for the open link, and the handshake used the same one. OkHttp stops
+                // this clock once the socket is open.
+                .callTimeout(openLimitMs, TimeUnit.MILLISECONDS).build().newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                if (ended.get()) { webSocket.cancel(); return } // let go of while it opened
                 isOpen = true
                 openedAt = System.currentTimeMillis()
                 sendHello()
@@ -248,7 +259,12 @@ class RpcClient(
     /** Ids of casts still waiting for an answer, so their result is not mistaken for a lost call. */
     private val unclaimed: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
-    fun close() { ws?.close(1000, "bye"); end("closed by the phone", LinkProblem.Dropped) }
+    /** One that is still opening has nobody to say bye to: OkHttp would keep it on the network until it opened. */
+    fun close() {
+        val opening = !isOpen
+        end("closed by the phone", LinkProblem.Dropped)
+        if (opening) ws?.cancel() else ws?.close(1000, "bye")
+    }
 
     internal fun handle(text: String) {
         val o = runCatching { JSONObject(text) }.getOrNull() ?: return

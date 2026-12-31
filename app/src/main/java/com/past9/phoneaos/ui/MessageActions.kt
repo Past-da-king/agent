@@ -17,7 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.Reply
-import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -179,7 +179,9 @@ fun SwipeToReply(enabled: Boolean, onReply: () -> Unit, modifier: Modifier = Mod
 }
 
 /** One row of the message action sheet: an icon, what it does, and a line of why. */
-data class MessageAction(val id: String, val title: String, val line: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val enabled: Boolean = true)
+data class MessageAction(val id: String, val title: String, val line: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val enabled: Boolean = true,
+                         /** A second, smaller button at the end of the row. */
+                         val more: String? = null)
 
 /**
  * The slide-up action menu for one message (never a pop-up dialog): Copy text, Reply, Select text. In this app's own
@@ -203,15 +205,17 @@ fun MessageActionSheet(item: ChatItem, canSelect: Boolean, onAction: (String) ->
             ctx.getString(R.string.chat_copy_whole), if (copied == null) Icons.Rounded.ContentCopy else Icons.Rounded.Check,
         ))
         if (canReply) add(MessageAction("reply", ctx.getString(R.string.chat_reply_action), ctx.getString(R.string.chat_swipe_to_reply), Icons.AutoMirrored.Rounded.Reply))
-        // His own message, on to another chat: the last one he used in one tap, or the whole list.
+        // His own message: to a helper of his, and lower down to another chat.
         if (sendTo != null) {
-            if (com.past9.phoneaos.remote.SendToChat.payload(item) != null) {
-                sendTo.direct?.let { t ->
-                    add(MessageAction("send-direct", ctx.getString(R.string.send_to_name, t.name), ctx.getString(if (sendTo.state.pick.isEmpty()) R.string.send_to_name_sub else R.string.send_to_name_picked), Icons.AutoMirrored.Rounded.Send))
+            val may = com.past9.phoneaos.remote.SendToChat.payload(item) != null
+            val writing = !may && com.past9.phoneaos.remote.SendToChat.isWritingDown(item)
+            if (may || writing) {
+                sendTo.give?.let { g ->
+                    val d = g.choices.default
+                    add(MessageAction("give", ctx.getString(R.string.give_title), if (writing) ctx.getString(R.string.send_to_writing) else d?.name ?: ctx.getString(R.string.give_sub), Icons.Rounded.Bolt, enabled = may,
+                        more = if (d != null) ctx.getString(R.string.give_change) else null))
                 }
-                add(MessageAction("send-to", ctx.getString(R.string.send_to_other), ctx.getString(R.string.send_to_other_sub), Icons.AutoMirrored.Rounded.Chat))
-            } else if (com.past9.phoneaos.remote.SendToChat.isWritingDown(item)) {
-                add(MessageAction("send-to", ctx.getString(R.string.send_to_other), ctx.getString(R.string.send_to_writing), Icons.AutoMirrored.Rounded.Chat, enabled = false))
+                add(MessageAction("send-to", ctx.getString(R.string.send_to_other), ctx.getString(if (writing) R.string.send_to_writing else R.string.send_to_other_sub), Icons.AutoMirrored.Rounded.Chat, enabled = may))
             }
         }
         if (canSelect) add(MessageAction("select", ctx.getString(R.string.chat_select_text), ctx.getString(R.string.chat_select_sub), Icons.Rounded.TextFields))
@@ -227,10 +231,9 @@ fun MessageActionSheet(item: ChatItem, canSelect: Boolean, onAction: (String) ->
                     if (a.id == "copy") {
                         copy(text)
                         copied = Any()
-                    } else if (a.id == "send-direct") {
-                        val t = sendTo?.direct
+                    } else if (a.id == "give") {
                         onDismiss()
-                        if (t != null) sendTo.send(item, t)
+                        sendTo?.give?.tap(item)
                     } else if (a.id == "send-to") {
                         onDismiss()
                         sendTo?.choose?.invoke(item)
@@ -246,6 +249,7 @@ fun MessageActionSheet(item: ChatItem, canSelect: Boolean, onAction: (String) ->
                             Text(a.title, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
                             Text(a.line, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                         }
+                        if (a.more != null) TextButton(onClick = { onDismiss(); sendTo?.give?.choose?.invoke(item) }, enabled = a.enabled, modifier = Modifier.testTag("action-" + a.id + "-more")) { Text(a.more) }
                     }
                 }
             }

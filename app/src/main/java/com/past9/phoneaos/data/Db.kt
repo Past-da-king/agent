@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
+import androidx.room.Ignore
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
@@ -12,8 +13,10 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
+import org.json.JSONObject
 
 /** One row in the chat the user sees. `kind` decides how it renders. */
+@androidx.compose.runtime.Immutable
 @Entity(tableName = "chat_items")
 data class ChatItem(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -23,7 +26,17 @@ data class ChatItem(
     /** Free JSON: tool name, status, options, chosen answer... */
     val meta: String = "{}",
     val createdAt: Long = System.currentTimeMillis(),
-)
+) {
+    @Ignore @Volatile private var parsed: JSONObject? = null
+
+    /**
+     * [meta], parsed once and kept with the row; empty when it is not JSON. To READ only: it is shared, so a change is made
+     * on a JSONObject of its own. The feed parses it off the UI thread before a screen sees the row (data/ChatFeed.kt), and
+     * hands the same row over again while it has not changed. Every screen used to parse it for itself, several times a row
+     * and on the UI thread, which is what the freeze of 29 Dec 2026 was waiting in.
+     */
+    val json: JSONObject get() = parsed ?: (runCatching { JSONObject(meta.ifBlank { "{}" }) }.getOrNull() ?: JSONObject()).also { parsed = it }
+}
 
 /** One provider-neutral message of the model's own transcript (JSON of agent.Msg). */
 @Entity(tableName = "turns")

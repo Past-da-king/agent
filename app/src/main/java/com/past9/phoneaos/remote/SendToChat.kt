@@ -7,7 +7,7 @@ import org.json.JSONObject
 import java.util.Locale
 
 /**
- * One of his messages sent on to another chat (31 Dec 2026): what the quiet "Sent to RANDOM" line under the original
+ * One of his messages sent on to another chat (31 Dec 2026): what the quiet "Sent to ..." line under the original
  * reads from, and, until a computer has it, everything needed to send it again. Kept on this phone only, so nothing
  * about it ever reaches the chat it was sent from or that chat's agent.
  */
@@ -90,26 +90,24 @@ object SendToChat {
     /** What a message carries on: null words and files means there is nothing to send. */
     data class Payload(val text: String, val files: List<JSONObject>)
 
-    private fun json(meta: String) = runCatching { JSONObject(meta.ifBlank { "{}" }) }.getOrNull() ?: JSONObject()
-
     /** The same message is `send-<id>` once the computer has it, and while it waits here (Outbox.echo). */
-    fun key(item: ChatItem): String = json(item.meta).optString("rid").removePrefix("send-").ifBlank { "local-${item.id}" }
+    fun key(item: ChatItem): String = item.json.optString("rid").removePrefix("send-").ifBlank { "local-${item.id}" }
 
     /** His own words: never a row another agent, a call or the app wrote. */
     fun isOwn(item: ChatItem): Boolean {
-        if (item.kind != "user" || !Sender.isHis(item.kind, item.meta, item.text) || Background.of(item.kind, item.text, item.meta)) return false
-        val m = json(item.meta)
-        return Background.senderOf(item.meta).isBlank() && !m.has("live") && !m.optBoolean("call")
+        if (item.kind != "user" || !Sender.isHis(item) || Background.of(item)) return false
+        val m = item.json
+        return Background.senderOf(m).isBlank() && !m.has("live") && !m.optBoolean("call")
     }
 
     /** A dictated or voice message whose words are still being written down on the computer. */
     fun isWritingDown(item: ChatItem): Boolean =
-        Outbox.entry(item.meta) == null && json(item.meta).optJSONObject("dictation")?.optBoolean("pending") == true
+        Outbox.entry(item.meta) == null && item.json.optJSONObject("dictation")?.optBoolean("pending") == true
 
     /** His exact words and every file the computer has of the message, or null when there is nothing to send. */
     fun payload(item: ChatItem): Payload? {
         if (!isOwn(item) || isWritingDown(item)) return null
-        val m = json(item.meta)
+        val m = item.json
         val files = m.optJSONArray("attachments")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
             .filter { it.optString("path").isNotBlank() }
         val unheard = VoiceMessage.isVoice(item.meta) && item.text.startsWith("[voice note, not transcribed]")
@@ -144,22 +142,15 @@ object SendToChat {
         return first + list.filter { t -> first.none { it.project == t.project } }
     }
 
-    /** The one-tap choice: the chat he picked in Settings, else the one he used last. Never one he can no longer see. */
-    fun direct(projects: List<ProjectInfo>, main: String, source: String, recent: List<String>, pick: String): SendTarget? {
-        val list = targets(projects, main, source, recent)
-        val wanted = (if (pick.isEmpty()) emptyList() else listOf(if (pick == MAIN) "" else pick)) + recent
-        return wanted.map(::entry).firstNotNullOfOrNull { w -> list.firstOrNull { it.project == w.first } }
-    }
-
     /**
-     * The message the one-tap chip sits under: his newest one, once an answer is under it and the turn has ended. What
+     * The message the "Give to a helper" chip sits under: his newest one, once an answer is under it and the turn has ended. What
      * the answer says plays no part.
      */
     fun chipRow(items: List<ChatItem>, working: Boolean): Long? {
         if (working) return null
         val at = items.indexOfLast { isOwn(it) }
         if (at < 0) return null
-        val answered = items.drop(at + 1).any { it.kind in setOf("agent", "voice", "report") && !Background.of(it.kind, it.text, it.meta) }
+        val answered = items.drop(at + 1).any { it.kind in setOf("agent", "voice", "report") && !Background.of(it) }
         return if (answered) items[at].id else null
     }
 
@@ -189,13 +180,13 @@ object SendToChat {
         return if (chat in p.chats) Place.READY else if (p.chats.isEmpty()) Place.CREATE else Place.GONE
     }
 
-    /** A model id as a person reads it: "deepseek-v4.1-flash" is "DeepSeek V4.1 Flash". */
+    /** A model id as a person reads it. */
     fun modelName(id: String): String {
         val words = ArrayList<String>()
         for (part in id.substringAfterLast('/').substringBefore(':').split('-', '_', ' ').filter { it.isNotEmpty() }) {
             val last = words.lastOrNull()
             if (last != null && part.length <= 2 && part.all(Char::isDigit) && last.length <= 2 && last.all(Char::isDigit)) { words[words.size - 1] = "$last.$part"; continue }
-            words += when (part.lowercase(Locale.ROOT)) { "gpt" -> "GPT"; "deepseek" -> "DeepSeek"; else -> part.replaceFirstChar { it.uppercase(Locale.ROOT) } }
+            words += when (part.lowercase(Locale.ROOT)) { "gpt" -> "GPT"; else -> part.replaceFirstChar { it.uppercase(Locale.ROOT) } }
         }
         return words.joinToString(" ")
     }
