@@ -38,6 +38,7 @@ run_tests() {
 if [[ "$stage" == build || "$stage" == all ]]; then
   # On a standard runner the first boot migrates system apps. Do not compete with the compiler.
   run_tests build build-for-testing
+  python3 ci/no-screen-recording.py DerivedData/Build/Products/*.xctestrun
 fi
 if [[ "$stage" == boot || "$stage" == all ]]; then
   xcrun simctl bootstatus "$simulator" -b
@@ -46,89 +47,88 @@ if [[ "$stage" == screens ]]; then
 app=DerivedData/Build/Products/Debug-iphonesimulator/Agent.app
 xcrun simctl install "$simulator" "$app"
 xcrun simctl status_bar "$simulator" override --time 09:41 --batteryState charged --batteryLevel 100
-for theme in light dark; do
+# Each screen opens once and is captured in both appearances: opening it again for the second one took half of this
+# step's 25 minutes. The next screen opens in the appearance the last one ended in, so half open in light, half in dark.
+theme=light
+xcrun simctl ui "$simulator" appearance "$theme"
+open_app() {
+  xcrun simctl launch --terminate-running-process "$simulator" com.past9.agent.ios "$@"
+}
+# shoot SECONDS NAME: waits for the screen to settle, then writes NAME with THEME filled in, once per appearance.
+shoot() {
+  sleep "$1"
+  capture "${2/THEME/$theme}"
+  if [[ "$theme" == light ]]; then theme=dark; else theme=light; fi
   xcrun simctl ui "$simulator" appearance "$theme"
-  xcrun simctl launch --terminate-running-process "$simulator" com.past9.agent.ios --ui-fixture
-  sleep 9
-  xcrun simctl io "$simulator" screenshot "artifacts/$theme-pair.png"
-  xcrun simctl launch --terminate-running-process "$simulator" com.past9.agent.ios --ui-fixture --preview-chat
-  sleep 7
-  xcrun simctl io "$simulator" screenshot "artifacts/$theme-chat.png"
-  for view in review chart empty media bg-none bg-two bg-open links; do
-    xcrun simctl launch --terminate-running-process "$simulator" com.past9.agent.ios --ui-fixture "--preview-$view"
-    sleep 4
-    xcrun simctl io "$simulator" screenshot "artifacts/$theme-$view.png"
-  done
-  for proof in settings colours mascots node switch playing offline attach-menu attachments share projects helpers openui-money openui-steps openui-chart openui-table openui-list openui-pie; do
-    args=(--ui-fixture --build5 "--preview-$proof")
-    case "$proof" in
-      settings|colours|mascots) args+=(--area-settings) ;;
-      node) args+=(--area-home) ;;
-      offline) args+=(--area-home --offline) ;;
-      projects) args+=(--area-project) ;;
-      helpers) args+=(--area-helpers) ;;
-    esac
-    xcrun simctl launch --terminate-running-process "$simulator" com.past9.agent.ios "${args[@]}"
-    sleep 4
-    capture="build5-iPhone${PHONE:-15}-$theme-$proof.png"
-    xcrun simctl io "$simulator" screenshot "artifacts/$capture"
-    test -s "artifacts/$capture"
-  done
-  for b6 in home chat connections-collapsed connections-expanded vault browser call share-multi; do
-    args=(--ui-fixture --build6)
-    case "$b6" in
-      home) args+=(--preview-home-b6 --area-home) ;;
-      chat) args+=(--preview-chat-b6) ;;
-      connections-collapsed) args+=(--preview-connections-b6 --area-connections) ;;
-      connections-expanded) args+=(--preview-connections-b6 --area-connections --preview-connections-expanded) ;;
-      vault) args+=(--preview-vault-b6 --area-vault) ;;
-      browser) args+=(--preview-home-b6 --area-home --preview-browser-b6) ;;
-      call) args+=(--preview-home-b6 --area-home --preview-call-b6) ;;
-      share-multi) args+=(--preview-chat-b6 --preview-share-multi) ;;
-    esac
-    xcrun simctl launch --terminate-running-process "$simulator" com.past9.agent.ios "${args[@]}"
-    sleep 4
-    capture="build6-iPhone${PHONE:-15}-$theme-$b6.png"
-    xcrun simctl io "$simulator" screenshot "artifacts/$capture"
-    test -s "artifacts/$capture"
-  done
-  for auth in list empty add scan manual manage settings locked passwords passwords-empty login-sheet login-shown; do
-    args=(--ui-fixture --preview-review --area-authenticator)
-    case "$auth" in
-      list) ;;
-      passwords|passwords-empty|login-sheet|login-shown) args+=("--preview-$auth") ;;
-      *) args+=("--preview-auth-$auth") ;;
-    esac
-    xcrun simctl launch --terminate-running-process "$simulator" com.past9.agent.ios "${args[@]}"
-    sleep 4
-    capture="build13-iPhone${PHONE:-15}-$theme-authenticator-$auth.png"
-    xcrun simctl io "$simulator" screenshot "artifacts/$capture"
-    test -s "artifacts/$capture"
-  done
-  for wake in ring ring-critical explainer; do
-    args=(--ui-fixture --preview-review --area-home)
-    case "$wake" in
-      ring) args+=(--preview-wake-ring) ;;
-      ring-critical) args+=(--preview-wake-ring --wake-critical) ;;
-      explainer) args+=(--preview-wake-explainer) ;;
-    esac
-    xcrun simctl launch --terminate-running-process "$simulator" com.past9.agent.ios "${args[@]}"
-    sleep 5
-    capture="build15-iPhone${PHONE:-15}-$theme-wake-$wake.png"
-    xcrun simctl io "$simulator" screenshot "artifacts/$capture"
-    test -s "artifacts/$capture"
-  done
-  for page in now now2 talk agents today walk; do
-    xcrun simctl launch --terminate-running-process "$simulator" com.past9.agent.ios --ui-fixture "--preview-widgets-$page"
-    sleep 4
-    xcrun simctl io "$simulator" screenshot "artifacts/$theme-widgets-$page.png"
-    test -s "artifacts/$theme-widgets-$page.png"
-  done
-  for area in home chats task connections more approvals helpers project goal memory people devices profiles accounts learned trigger workers wakes live miniapp files recordings settings search profile voice notifications automation models history browser connect vault authenticator; do
-    xcrun simctl launch --terminate-running-process "$simulator" com.past9.agent.ios --ui-fixture --preview-review "--area-$area"
-    sleep 3
-    xcrun simctl io "$simulator" screenshot "artifacts/$theme-area-$area.png"
-  done
+  sleep 2
+  capture "${2/THEME/$theme}"
+}
+capture() {
+  xcrun simctl io "$simulator" screenshot "artifacts/$1"
+  test -s "artifacts/$1"
+}
+open_app --ui-fixture
+shoot 9 "THEME-pair.png"
+open_app --ui-fixture --preview-chat
+shoot 7 "THEME-chat.png"
+for view in review chart empty media bg-none bg-two bg-open links; do
+  open_app --ui-fixture "--preview-$view"
+  shoot 4 "THEME-$view.png"
+done
+for proof in settings colours mascots node switch playing offline attach-menu attachments share projects helpers openui-money openui-steps openui-chart openui-table openui-list openui-pie; do
+  args=(--ui-fixture --build5 "--preview-$proof")
+  case "$proof" in
+    settings|colours|mascots) args+=(--area-settings) ;;
+    node) args+=(--area-home) ;;
+    offline) args+=(--area-home --offline) ;;
+    projects) args+=(--area-project) ;;
+    helpers) args+=(--area-helpers) ;;
+  esac
+  open_app "${args[@]}"
+  shoot 4 "build5-iPhone${PHONE:-15}-THEME-$proof.png"
+done
+for b6 in home chat connections-collapsed connections-expanded vault browser call share-multi; do
+  args=(--ui-fixture --build6)
+  case "$b6" in
+    home) args+=(--preview-home-b6 --area-home) ;;
+    chat) args+=(--preview-chat-b6) ;;
+    connections-collapsed) args+=(--preview-connections-b6 --area-connections) ;;
+    connections-expanded) args+=(--preview-connections-b6 --area-connections --preview-connections-expanded) ;;
+    vault) args+=(--preview-vault-b6 --area-vault) ;;
+    browser) args+=(--preview-home-b6 --area-home --preview-browser-b6) ;;
+    call) args+=(--preview-home-b6 --area-home --preview-call-b6) ;;
+    share-multi) args+=(--preview-chat-b6 --preview-share-multi) ;;
+  esac
+  open_app "${args[@]}"
+  shoot 4 "build6-iPhone${PHONE:-15}-THEME-$b6.png"
+done
+for auth in list empty add scan manual manage settings locked passwords passwords-empty login-sheet login-shown; do
+  args=(--ui-fixture --preview-review --area-authenticator)
+  case "$auth" in
+    list) ;;
+    passwords|passwords-empty|login-sheet|login-shown) args+=("--preview-$auth") ;;
+    *) args+=("--preview-auth-$auth") ;;
+  esac
+  open_app "${args[@]}"
+  shoot 4 "build13-iPhone${PHONE:-15}-THEME-authenticator-$auth.png"
+done
+for wake in ring ring-critical explainer; do
+  args=(--ui-fixture --preview-review --area-home)
+  case "$wake" in
+    ring) args+=(--preview-wake-ring) ;;
+    ring-critical) args+=(--preview-wake-ring --wake-critical) ;;
+    explainer) args+=(--preview-wake-explainer) ;;
+  esac
+  open_app "${args[@]}"
+  shoot 5 "build15-iPhone${PHONE:-15}-THEME-wake-$wake.png"
+done
+for page in now now2 talk agents today walk; do
+  open_app --ui-fixture "--preview-widgets-$page"
+  shoot 4 "THEME-widgets-$page.png"
+done
+for area in home chats task connections more approvals helpers project goal memory people devices profiles accounts learned trigger workers wakes live miniapp files recordings settings search profile voice notifications automation models history browser connect vault authenticator; do
+  open_app --ui-fixture --preview-review "--area-$area"
+  shoot 3 "THEME-area-$area.png"
 done
 fi
 for appearance in light dark; do
