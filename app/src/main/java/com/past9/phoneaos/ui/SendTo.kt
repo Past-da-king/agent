@@ -100,7 +100,7 @@ fun rememberSendTo(chat: String, main: String, openChat: (chat: String, name: St
         runCatching { session.refreshSendProjects() }
         session.events.filter { (e, p) -> RunningFeed.touches(e, p) == 1 }.collectLatest { delay(900); runCatching { session.refreshSendProjects() } }
     }
-    val ui = remember(state, link, chat, main) {
+    val ui = remember(session, state, link, chat, main) {
         SendToUi(chat, main, state, link !is LinkState.Connected, { item, to ->
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             scope.launch { session.sendCopy(item, to) }

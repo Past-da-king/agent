@@ -1543,6 +1543,8 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
             ?.let { retryCopy(it.id); return true }
         val waiting = Outbox.entry(item.meta)
         var queued = false
+        // Busy before it can be seen: a link coming up now must not take it for one the app stopped on.
+        copyBusy += id
         // The tap is claimed first, so a second one cannot start beside the files being copied.
         sendToStore.update { s ->
             queued = SendToChat.maySend(s.copies, key, to.chat, now)
@@ -1550,8 +1552,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
                 copies = s.copies.filterNot { it.source == key && it.chat == to.chat } + SentCopy(id, key, to.chat, to.project, to.name, now, text = words.text, voice = waiting?.voice == true),
                 recent = SendToChat.remember(to, s.recent))
         }
-        if (!queued) return false
-        copyBusy += id
+        if (!queued) { copyBusy -= id; return false }
         try {
             val files = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { keepFiles(id, key, item, words) }
             // Still on this phone with its recording: the copy takes a recording of its own, so either can go first.
@@ -1624,7 +1625,9 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
     /** Copies waiting for a computer go again (the app started, a link came up); one a day old waits for his tap. */
     private suspend fun resendCopies() {
         val now = System.currentTimeMillis()
-        for (c in sendToStore.state.value.copies.filter { it.state == SentCopy.State.WAITING }) {
+        for (id in sendToStore.state.value.copies.filter { it.state == SentCopy.State.WAITING }.map { it.id }) {
+            // Looked at again each time: it may have gone, or got its files, while the one before it was sent.
+            val c = sendToStore.state.value.copies.firstOrNull { it.id == id && it.state == SentCopy.State.WAITING } ?: continue
             // The app stopped while the files were being copied: it never went, and half of it must not.
             if (!c.ready) { if (c.id !in copyBusy) sendToStore.settle(c.id, SentCopy.State.FAILED, "") }
             else if (now - c.at < Outbox.AUTO_RESEND_MS) runCatching { sendCopyNow(c.id) }
@@ -1655,8 +1658,12 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
     }
 
     private suspend fun hasFile(path: String): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        val (api, url) = downloader() ?: throw RpcException("Not connected to a computer right now.")
-        try { api.has(url, path, pass) } catch (e: java.io.IOException) { throw RpcException(e.message ?: "The computer did not answer.") }
+        // No answer is a weak signal, not a no: it is asked again, and SendFlow leaves this computer when that takes too long.
+        while (true) {
+            val (api, url) = downloader() ?: throw RpcException("Not connected to a computer right now.")
+            try { return@withContext api.has(url, path, pass) } catch (e: java.io.IOException) { kotlinx.coroutines.delay(1_000) }
+        }
+        @Suppress("UNREACHABLE_CODE") false
     }
 
     /** His projects from the computer, kept for the picker. Null when it did not answer. */

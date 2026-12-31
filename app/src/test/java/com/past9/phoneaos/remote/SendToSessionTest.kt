@@ -33,6 +33,7 @@ class SendToSessionTest {
     private val there = mutableSetOf("/files/quote.pdf", "/files/take-1.wav")
     @Volatile private var projects = JSONArray("""[{"id":"r","name":"RANDOM","chats":["pcr"]},{"id":"n","name":"Empty one","chats":[]}]""")
     @Volatile private var staleOnce = false
+    @Volatile private var badSignal = 0
     private val random = SendTarget("r", "pcr", "RANDOM")
 
     @Before fun setUp() = runBlocking {
@@ -40,6 +41,7 @@ class SendToSessionTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val url = request.requestUrl!!
                 if (url.encodedPath == "/v1/health") return MockResponse().setBody("""{"id":"pc","ready":true,"meshId":"mesh"}""")
+                if (url.encodedPath == "/v1/file" && badSignal-- > 0) return MockResponse().setResponseCode(502)
                 if (url.encodedPath == "/v1/file") return MockResponse().setResponseCode(if (url.queryParameter("path") in there) 200 else 404).setBody("bytes")
                 return MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
                     override fun onOpen(webSocket: WebSocket, response: Response) { sockets += webSocket }
@@ -136,6 +138,12 @@ class SendToSessionTest {
         there += "/files/gone.pdf"
         session.retryCopy(c.id)
         assertEquals(SentCopy.State.SENT, settled("m5").state); assertEquals(c.id, sent.single().getString("sendId"))
+    }
+
+    @Test fun aFileCheckLostToAWeakSignalIsAskedAgainAndTheMessageStillGoes() = runBlocking {
+        badSignal = 2
+        session.sendCopy(row("send-m60", "Check this", """{"attachments":[{"path":"/files/quote.pdf","name":"quote.pdf"}]}"""), random)
+        assertEquals(SentCopy.State.SENT, settled("m60").state); assertEquals(1, sent.size)
     }
 
     @Test fun sentAgainFromTheSheetAfterItSeemedToFailItKeepsItsId() = runBlocking {
