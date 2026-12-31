@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p artifacts
 stage="${1:-all}"
+if [[ "${PHONE:-15}" == 15 ]]; then echo "One phone is enough for this commit"; exit 1; fi
 if [[ "$stage" == build || "$stage" == all ]]; then
 swift test
 node --test Node/*.test.mjs

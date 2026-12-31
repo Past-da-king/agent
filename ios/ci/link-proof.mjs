@@ -3,6 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, X509Certificate } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
@@ -114,10 +115,16 @@ export async function startNode() {
   });
   await new Promise(done => door.listen(0, '127.0.0.1', done));
   node.port = door.address().port;
+
+  // The app says here when it left the screen and when it came back.
+  node.marks = [];
+  const marks = http.createServer((request, response) => { node.marks.push({ name: request.url.slice(1), at: Date.now() }); response.end(); });
+  await new Promise(done => marks.listen(0, '127.0.0.1', done));
+  node.markPort = marks.address().port;
   node.cut = () => { for (const socket of node.pipes ?? []) socket.destroy(); node.pipes = []; };
   node.waiting = () => node.held.filter(held => !held.closedAt);
   node.live = () => node.links.filter(link => link.signedInAt && !link.closedAt);
-  node.close = () => { node.cut(); server.close(); door.close(); };
+  node.close = () => { node.cut(); server.close(); door.close(); marks.close(); };
   return node;
 }
 
@@ -126,21 +133,30 @@ async function main(simulator) {
   const failed = [];
   const check = (ok, text) => { say(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) failed.push(text); };
   const simctl = (args, env = {}) => execFileSync('xcrun', ['simctl', ...args], { encoding: 'utf8', env: { ...process.env, ...env } });
-  const background = () => simctl(['launch', simulator, 'com.apple.Preferences']);
-  // Signed in counts from the moment the app was asked to the front, so it holds the tool's own second or so too.
+  const change = async (app, name) => {
+    const asked = Date.now();
+    simctl(['launch', simulator, app]);
+    const mark = await until(() => node.marks.find(item => item.name === name && item.at >= asked), 40000);
+    if (!mark) throw new Error(`the app never became ${name}`);
+    return mark.at;
+  };
+  const background = () => change('com.apple.Preferences', 'background');
+  const foreground = () => change(APP, 'active');
+  // Counted from the moment the app itself is on screen again, not from the tool that put it there.
   const signedInAfter = async (from, ms) => {
     const link = await until(() => node.links.find(item => item.signedInAt >= from), ms);
     return link ? (link.signedInAt - from) / 1000 : null;
   };
   const words = seconds => seconds === null ? 'never (25 s)' : seconds.toFixed(1) + ' s';
-  const LIMIT = 4;
+  const LIMIT = 3;
 
   simctl(['install', simulator, BUNDLE]);
+  simctl(['launch', simulator, 'com.apple.Preferences']); // its first start is slow and would be counted below
+  await sleep(5000);
   node.silent = true;
   const nodes = JSON.stringify([{ id: 'proof', address: `https://127.0.0.1:${node.port}`, fingerprint: node.fingerprint, pass: 'proof', name: 'Proof node' }]);
   const pid = Number(simctl(['launch', '--terminate-running-process', simulator, APP],
-    { SIMCTL_CHILD_LINK_PROOF: nodes, SIMCTL_CHILD_LINK_PROOF_TEXT: TEXT }).trim().split(' ').pop());
-  const foreground = () => simctl(['launch', simulator, APP]);
+    { SIMCTL_CHILD_LINK_PROOF: nodes, SIMCTL_CHILD_LINK_PROOF_TEXT: TEXT, SIMCTL_CHILD_LINK_PROOF_MARK: `http://127.0.0.1:${node.markPort}/` }).trim().split(' ').pop());
   try {
     say('the app is open, the server accepts and says nothing');
     check(await until(() => node.held.length > 0, 30000), 'the app reached the silent server');
@@ -149,12 +165,13 @@ async function main(simulator) {
     await until(() => node.waiting().some(held => held.at >= mark), 6000);
     check(node.waiting().length > 0, `an attempt is hanging (${node.held.length} so far)`);
 
-    background();
+    await background();
+    // The worst moment to come back: an attempt has only just begun. An app that begins none off screen has none.
+    await until(() => node.waiting().some(held => Date.now() - held.at < 1000), 12000);
     node.silent = false;
-    let from = Date.now();
-    foreground();
-    let took = await signedInAfter(from, 25000);
-    check(took !== null && took <= LIMIT, `1. off screen and back at once, server healthy again: signed in after ${words(took)} (at most ${LIMIT} s)`);
+    let from = await foreground();
+    let took = await signedInAfter(from - 200, 25000);
+    check(took !== null && took <= LIMIT, `1. off screen and back, server healthy again: signed in after ${words(took)} (at most ${LIMIT} s)`);
     await until(() => node.sends.length > 0, 8000);
     await sleep(4000);
     check(new Set(node.sends).size === 1 && node.rows.length === 1, `2. the waiting message arrived once (${node.sends.length} sends, ${node.rows.length} in the chat)`);
@@ -162,9 +179,9 @@ async function main(simulator) {
     const link = node.live()[0];
     const opened = node.opened;
     await sleep(24000);
-    background();
+    await background();
     await sleep(3000);
-    foreground();
+    await foreground();
     await sleep(6000);
     check(link && !link.closedAt && node.opened === opened, `3. a signed-in link held 24 s and through a short time off screen (${node.opened - opened} new connections)`);
 
@@ -172,17 +189,16 @@ async function main(simulator) {
     node.cut();
     const before = node.held.length;
     await until(() => node.held.length > before, 15000);
-    background();
+    await background();
     await sleep(3000);
     const left = node.waiting().length;
     check(left === 0, `4. off screen for 3 s: ${left} half-open connections left`);
     process.kill(pid, 'SIGSTOP');
     await sleep(6000);
     node.silent = false;
-    from = Date.now();
     process.kill(pid, 'SIGCONT');
-    foreground();
-    took = await signedInAfter(from, 25000);
+    from = await foreground();
+    took = await signedInAfter(from - 200, 25000);
     check(took !== null && took <= LIMIT, `5. frozen 6 s off screen, then opened: signed in after ${words(took)} (at most ${LIMIT} s)`);
     await sleep(3000);
     check(new Set(node.sends).size === 1 && node.rows.length === 1, '6. the message was still sent only once');
